@@ -181,7 +181,7 @@
     // de réglage, c'est ce qui décide du papier et de l'orientation.
     const formats = new Map();   // « largeur hauteur » en mm -> nom de page CSS
     try {
-      doc = await pdfjs.getDocument({ data: octets.slice(0) }).promise;
+      doc = await pdfjs.getDocument({ data: octets.slice(0), isEvalSupported: false }).promise;
       // Assez fin pour que le texte reste net sur le papier, sans faire
       // enfler la page au point de la bloquer sur un gros document.
       // Fine par défaut ; l'utilisateur choisit dans la fenêtre d'impression.
@@ -423,7 +423,7 @@
         const imposes = await imposerPdf(octets, o);
         if (mien !== jeton) return;
         if (doc) { try { doc.destroy(); } catch (_) {} }
-        doc = await pdfjs.getDocument({ data: imposes.slice(0) }).promise;
+        doc = await pdfjs.getDocument({ data: imposes.slice(0), isEvalSupported: false }).promise;
         if (mien !== jeton) { try { doc.destroy(); } catch (_) {} doc = null; return; }
         cacheCle = cle;
         total = doc.numPages;

@@ -141,6 +141,19 @@ async function tournerPage(win, n) {
   verifier(JSON.stringify(fichiers) === JSON.stringify(['essai-modifie.pdf', 'essai.pdf']), 'aucun fichier en plus');
   verifier(/Enregistré : .*essai-modifie\.pdf/.test(await dernier(win)), 'message Enregistré');
 
+  // 2 bis. « Enregistrer » ne réécrit que ce que l'application a ouvert : un chemin
+  //    jamais ouvert ni choisi est refusé, quoi que la page demande.
+  const intrus = path.join(dossier, 'jamais-ouvert.pdf');
+  fs.writeFileSync(intrus, 'original');
+  const intrusCmd = path.join(dossier, 'depose.cmd');
+  const refus = await win.evaluate(async ([a, b]) => [
+    await window.BlonayDesktop.ecrire(a, new Uint8Array([37, 80, 68, 70])),
+    await window.BlonayDesktop.ecrire(b, new Uint8Array([64])),
+  ], [intrus, intrusCmd]);
+  console.log('écriture hors des fichiers ouverts :', JSON.stringify(refus));
+  verifier(refus.every((r) => r && r.ok === false) && fs.readFileSync(intrus, 'utf8') === 'original' && !fs.existsSync(intrusCmd), 'écriture refusée hors des fichiers ouverts');
+  fs.unlinkSync(intrus);
+
   // 3. Récupération : une modification non enregistrée est mise de côté, puis
   //    l'application est tuée (comme un plantage) et relancée.
   await tournerPage(win, 2);

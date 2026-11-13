@@ -40,9 +40,11 @@
     sablier('');
   }
 
+  // isEvalSupported: false — pdf.js ne compile jamais de code tiré d'un PDF
+  // (police piégée, CVE-2024-4367) ; il dessine les glyphes sans eval.
   async function openWithPdfjs(name, bytes, password) {
     try {
-      const doc = await pdfjs.getDocument(Object.assign({ data: new Uint8Array(bytes.slice(0)) }, password ? { password } : {})).promise;
+      const doc = await pdfjs.getDocument(Object.assign({ data: new Uint8Array(bytes.slice(0)), isEvalSupported: false }, password ? { password } : {})).promise;
       return { doc, password: password || null };
     } catch (e) {
       if (e && e.name === 'PasswordException') {

@@ -17,6 +17,11 @@ Aucune donnée ne quitte votre poste : les documents sont lus, modifiés et réa
 dans cette fenêtre. Les réglages mémorisés (vue, zoom, thème) sont enregistrés dans le
 sous-dossier « data » à côté de l'exécutable.
 
+Un PDF reçu ne peut rien exécuter sur le poste : l'application ne compile jamais de
+code tiré d'un document. Et « Enregistrer » ne réécrit qu'un PDF que vous avez ouvert
+ou enregistré ici ; pour tout autre emplacement, c'est « Enregistrer sous… », avec la
+boîte de Windows.
+
 À SAVOIR SUR LE DOSSIER « data »
 Ce que vous mémorisez y est écrit en clair, sans mot de passe : vos tampons, vos
 signatures manuscrites, la liste de vos fichiers récents, et le travail mis de côté

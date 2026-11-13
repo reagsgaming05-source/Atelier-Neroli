@@ -36,6 +36,7 @@
       "main.js",
       "ou-ranger.js",
       "version-posee.js",
+      "ecriture-permise.js",
       "comptes.js",
       "preload.js",
       "choix-preload.js",

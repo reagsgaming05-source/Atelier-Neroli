@@ -280,6 +280,9 @@
             ? 'Ce que vous mémorisez est écrit en clair dans le dossier data/, sans mot de passe : tampons, signatures, fichiers récents, et le travail mis de côté pour la récupération. Quiconque ouvre votre session Windows peut donc reposer votre signature sur un PDF. Verrouillez votre session, et ne mémorisez pas votre signature sur un poste partagé — tracez-la au moment de signer, sans cocher « Mémoriser ».'
             : 'Les tampons et signatures que vous mémorisez restent dans ce navigateur, en clair : quiconque ouvre votre session peut les reposer sur un PDF.',
           'La page ne sait contacter personne : ses règles de sécurité interdisent toute connexion sortante.',
+          state.bureau
+            ? 'Un PDF reçu ne peut rien exécuter : la page ne compile jamais de code tiré d\'un document. « Enregistrer » ne réécrit qu\'un PDF ouvert ou enregistré ici ; ailleurs, c\'est « Enregistrer sous… ».'
+            : 'Un PDF reçu ne peut rien exécuter : la page ne compile jamais de code tiré d\'un document.',
         ].forEach(t => conf.appendChild(note(t)));
         b.append(groupOf('Confidentialité', [conf]));
       },

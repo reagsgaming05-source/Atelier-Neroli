@@ -138,6 +138,15 @@ Ce qu'une relecture complète du logiciel a fait ajouter ensuite :
   masqué ne se laisse pas retoucher autrement (image posée de travers ou
   servant à plusieurs endroits, dégradé, police illisible) ; le journal le
   dit alors.
+- **Un PDF piégé ne peut rien exécuter** : pdf.js est appelé partout avec
+  `isEvalSupported: false` (il dessine les polices sans compiler de code tiré
+  du document, ce qui ferme la faille CVE-2024-4367 de la version 3.11 embarquée,
+  y compris sur la page en ligne qui n'a pas de règle de sécurité), et les pages
+  hors ligne interdisent `eval`. Dans l'application Windows, **« Enregistrer »
+  ne réécrit qu'un PDF que l'application a elle-même ouvert ou enregistré**
+  (`outils/desktop/ecriture-permise.js`) : même une page détournée ne pourrait
+  pas déposer un fichier ailleurs sur le poste. `outils/test/securite.test.js`
+  et le test de fumée le vérifient.
 - **Commentaires déjà présents** dans un PDF reçu : listés, et retirés d'un
   clic (outil Commentaires).
 - **Annuler** une longue opération (OCR, lot, assemblage) : bouton en bas,

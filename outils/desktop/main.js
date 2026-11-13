@@ -30,6 +30,10 @@ const PORTABLE_DIR = process.env.BLONAY_DOSSIER_APP || path.dirname(process.exec
 const { MARQUEUR, COMPTES, cheminReseau, ouRanger, nomDeDossier, listerComptes, POURQUOI } = require('./ou-ranger');
 const { FICHE, sceller, verifier, protege, motDePasseAcceptable } = require('./comptes');
 const { miseAJourPosee, poserLeJeton, retirerLeJeton, autresPostes, nettoyerLesJetons } = require('./version-posee');
+const { registre, refusEcriture } = require('./ecriture-permise');
+// Les fichiers que l'application a elle-même ouverts ou enregistrés : les seuls
+// qu'« Enregistrer » peut réécrire (voir ecriture-permise.js).
+const OUVERTS = registre();
 const EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.webp'];
 
 // Où vont les données : à côté de l'exécutable, ou dans le profil de chacun.
@@ -198,6 +202,7 @@ function lire(chemins) {
     try {
       const b = fs.readFileSync(c);
       out.push({ nom: path.basename(c), octets: new Uint8Array(b.buffer, b.byteOffset, b.length), chemin: c });
+      OUVERTS.retenir(c);
     } catch (e) { console.warn('illisible :', c, e && e.message); }
   }
   return out;
@@ -380,6 +385,7 @@ function setupDownloads() {
     });
     item.once('done', (_e, etat) => {
       if (!contents || contents.isDestroyed()) return;
+      if (etat === 'completed') OUVERTS.retenir(item.getSavePath());
       if (etat === 'completed' && /\.pdf$/i.test(item.getSavePath())) ajouterRecent(item.getSavePath());
       contents.send('blonay:enregistre', etat === 'completed' ? { chemin: item.getSavePath() } : { annule: true });
     });
@@ -403,10 +409,13 @@ function setupIpc() {
     if (w) w.blonayFichiers = [];
     return l;
   });
-  // Enregistrer : réécrire le fichier ouvert, sur place, sans boîte de dialogue.
+  // Enregistrer : réécrire le fichier ouvert, sur place, sans boîte de dialogue —
+  // seulement un PDF que l'application a ouvert ou enregistré, jamais un autre.
   ipcMain.handle('blonay:ecrire', (_e, o) => {
     try {
-      if (!o || typeof o.chemin !== 'string' || !path.isAbsolute(o.chemin) || !o.octets) return { ok: false, erreur: 'chemin invalide' };
+      if (!o || !o.octets) return { ok: false, erreur: 'chemin invalide' };
+      const refus = refusEcriture(o.chemin, { connu: OUVERTS.connait, recents: lireRecents(), existe: fs.existsSync });
+      if (refus) return { ok: false, erreur: refus };
       const tmp = o.chemin + '.blonay-tmp';
       fs.writeFileSync(tmp, Buffer.from(o.octets));
       fs.renameSync(tmp, o.chemin);
