@@ -371,6 +371,12 @@
 </figure>
 
 <div class="note">
+  <div class="titre">Sur un scan : les lettres du scan lui-même</div>
+  <p>Sur une page scannée, lancez d'abord <strong>Outils › Reconnaître le texte</strong>. Corrigez ensuite le mot comme ailleurs (par exemple « Madame » en « Monsieur ») et validez par <kbd>Échap</kbd> : l'application ne réécrit pas le mot dans une police approchée, elle reprend <strong>les lettres du scan</strong> — sur la même ligne d'abord, sinon sur une autre ligne de la page, dans le même corps et la même graisse. Une lettre qui n'existe nulle part sur la page est dessinée dans la police la plus proche, calée sur la hauteur et l'épaisseur du trait mesurées. Le début de la ligne ne bouge pas, la suite garde ses propres pixels et glisse juste de la différence de longueur ; le reste de la page reste identique. Le volet de droite dit combien de lettres viennent du scan. Le nouveau texte part, invisible, sous l'image : la page reste cherchable.</p>
+  <p>Si la correction ajoute un retour à la ligne, touche plusieurs lignes, change la taille ou la couleur, ou ne tient plus dans la ligne, elle est posée avec une police, comme avant, et la barre d'état dit pourquoi.</p>
+</div>
+
+<div class="note">
   <div class="titre">Recouvrir ou effacer</div>
   <p>Par défaut, le texte corrigé est posé par-dessus l'ancien, qui reste dans le fichier. Pour qu'il disparaisse vraiment — et ne se retrouve pas par copier-coller — cochez l'effacement. La page reste nette ; l'application ne la convertit en image qu'en dernier recours, et le journal le signale quand elle a dû le faire.</p>
 </div>

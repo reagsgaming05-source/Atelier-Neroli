@@ -46,7 +46,7 @@
       // autres, et se corrigent de la même façon (le fond est relevé sur
       // l'image, le texte corrigé écrit par-dessus).
       if (!morceaux.length && p.ocr && p.ocr.mots) {
-        p.ocr.mots.forEach(m => morceaux.push({ str: m.t, x: m.x, base: ocrBase(m), size: ocrCorps(m), w: m.w, pol: null }));
+        p.ocr.mots.forEach(m => morceaux.push({ str: m.t, x: m.x, base: ocrBase(m), size: ocrCorps(m), w: m.w, pol: null, ocr: { y: m.y, h: m.h } }));
       }
     } catch (e) { console.error(e); }
     return { blocs: edParagraphes(morceaux, g), polices: Array.from(new Set(polices.values())) };
@@ -67,10 +67,10 @@
         const d = this.bouts[this.bouts.length - 1];
         if (d && d.pol === n.pol && Math.abs(d.size - n.size) < 0.2) {
           d.t += n.str; d.x1 = n.x + n.w;
-          d.pos.push({ t: n.str, x: n.x, w: n.w });
+          d.pos.push({ t: n.str, x: n.x, w: n.w, ocr: n.ocr });
         } else {
           this.bouts.push({ t: n.str, pol: n.pol, size: n.size, x0: n.x, x1: n.x + n.w,
-            pos: [{ t: n.str, x: n.x, w: n.w }] });
+            pos: [{ t: n.str, x: n.x, w: n.w, ocr: n.ocr }] });
         }
         this.droite = Math.max(this.droite, n.x + n.w);
         this.size = Math.max(this.size, n.size);
@@ -706,6 +706,9 @@
     });
     a.origine = { texte: a.text, ancres, styles };
     edPoserOrigine(a, cible);
+    // Sur un scan reconnu par l'OCR : de quoi recopier les lettres du scan
+    // au lieu de réécrire avec une police (voir 97-scan-fidele.js).
+    scanNoter(a, cible, p);
     return a;
   }
 

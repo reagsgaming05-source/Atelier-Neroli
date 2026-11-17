@@ -740,7 +740,9 @@
 
   function fxRetoucher(doc, page, p, cache, renommages) {
     const faits = new Set();
-    const cibles = (p.ann || []).filter(a => a.type === 'edit' && !a.efface && a.origine);
+    // Une correction faite dans les lettres d'un scan se pose en image : elle
+    // n'a pas de texte à réécrire dans le flux.
+    const cibles = (p.ann || []).filter(a => a.type === 'edit' && !a.efface && a.origine && !scanClicheValide(a));
     if (!cibles.length && !fxZonesAVider(p).length && !(renommages && renommages.size)) return faits;
     let flux = null, shows = null;
     try {

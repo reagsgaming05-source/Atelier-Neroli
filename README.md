@@ -83,6 +83,12 @@ demandé à l'ouverture.
   entièrement sur le poste : le texte sert à la recherche, au remplacement,
   au tableau et à la correction dans l'éditeur, et repart dans le PDF exporté,
   invisible mais sélectionnable et cherchable ;
+- **corriger un mot sur un scan à l'identique** : une fois la page reconnue,
+  le mot corrigé est recomposé avec les lettres du scan lui-même (même ligne,
+  sinon même corps et même graisse ailleurs sur la page), la suite de la ligne
+  glisse avec ses propres pixels, et le reste de la page ne bouge pas ; une
+  lettre absente de la page est dessinée dans la police la plus proche, calée
+  sur la hauteur et le trait mesurés ;
 - **comparer deux versions** : pages côte à côte, mots retirés et ajoutés
   en couleur, page par page.
 

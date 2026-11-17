@@ -130,6 +130,8 @@
         s.a.runs = neufs;
         recalcRuns(s.a);
         state.touched = true;
+        // Sur un scan, la correction se fait dans les lettres du scan.
+        if (s.a.scan) scanApresSaisie(s.a, edPage());
       }
     }
     s.zone.remove();

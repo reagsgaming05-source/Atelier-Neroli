@@ -114,6 +114,12 @@ documents, Fichier › Ajouter au document… ou le bouton « Ajouter un documen
 Onglets : Fichier › Ouvrir ouvre chaque document dans son onglet (Ctrl+T nouvel onglet,
 Ctrl+W fermer, Ctrl+Tab suivant) ; une page glissée sur un autre onglet y déménage.
 
+Corriger un mot sur un scan : reconnaître d'abord le texte (Outils), puis corriger le mot
+dans l'éditeur comme d'habitude. À la validation (Échap), le mot est recomposé avec les
+lettres du scan lui-même, la suite de la ligne glisse avec ses propres pixels et le reste
+de la page ne bouge pas. Une lettre absente de la page est dessinée dans la police la
+plus proche, à la même taille et à la même graisse.
+
 Menu Outils : reconnaître le texte d'un scan (OCR, français et allemand, sur le poste),
 rechercher / remplacer / caviarder partout, copier un tableau vers Excel, comparer deux
 versions (texte, et aspect en rouge ; reconnaissance à la demande pour un scan), constituer

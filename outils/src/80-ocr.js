@@ -125,7 +125,12 @@
     try {
       const page = await src.pdfjs.getPage(p.index + 1);
       const tc = await page.getTextContent();
-      return !tc.items.some(it => it.str && it.str.trim());
+      // Un texte à l'envers par rapport à la page affichée ne compte pas :
+      // c'est la couche OCR d'un scanner qui a lu la feuille tête en bas,
+      // illisible, et la page reste à reconnaître.
+      const vp = page.getViewport({ scale: 1, rotation: pageGeom(p).total });
+      return !tc.items.some(it => it.str && it.str.trim()
+        && !morceauGeom(pdfjs.Util.transform(vp.transform, it.transform), it.width > 0 ? it.width : 0).envers);
     } catch (_) { return false; }
   }
   // Le texte reconnu, écrit invisible sur la page exportée : le PDF devient
@@ -137,6 +142,9 @@
     // lui, garde son texte reconnu.
     const masques = (p.ann || []).filter(a => a.type === 'redact' || (a.type === 'edit' && a.efface))
       .map(a => ({ x: a.x - 0.5, y: a.y - 0.5, w: (a.w || 0) + 1, h: (a.type === 'redact' ? (a.h || 0) : (a.h0 || annHauteur(a))) + 1 }));
+    // Sous une correction faite dans les lettres du scan, c'est le nouveau
+    // texte qui part invisible : l'ancien mot ne doit plus se trouver.
+    (p.ann || []).filter(scanClicheValide).forEach(a => masques.push({ x: a.cliche.x, y: a.cliche.y, w: a.cliche.w, h: a.cliche.h }));
     const g = pageGeom(p);
     const font = await getFont(doc, fonts, 'Helvetica', false, false);
     page.pushOperators(PDFLib.setTextRenderingMode(PDFLib.TextRenderingMode.Invisible));

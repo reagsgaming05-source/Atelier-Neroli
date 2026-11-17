@@ -279,6 +279,15 @@
         fiche.append(d, v);
       });
       ed.side.appendChild(fiche);
+      // Sur un scan reconnu : la correction se fait dans les lettres du scan.
+      if (sel.scan) {
+        const c = scanClicheValide(sel) ? sel.cliche : null;
+        ed.side.appendChild(note(c
+          ? 'Correction faite dans les lettres du scan : ' + (c.lettres - c.dessinees) + ' sur ' + c.lettres
+            + ' reprises de la page' + (c.dessinees ? ', les autres dessinées dans la police la plus proche, à la même taille et à la même graisse.' : '.')
+            + ' Changer la taille, le gras ou la couleur revient à une police.'
+          : 'Page scannée : en validant (Échap), les lettres du mot corrigé sont reprises du scan lui-même, et la suite de la ligne glisse juste de ce qu\'il faut.'));
+      }
       if (enSaisie) {
         ed.side.appendChild(note('Écrivez directement sur la page. La barre en haut règle la taille, le gras et la couleur de la partie sélectionnée. Échap valide.'));
       } else {

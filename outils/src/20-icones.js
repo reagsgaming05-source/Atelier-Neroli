@@ -104,6 +104,19 @@
     if (a.type === 'edit') {
       const gEl = document.createElementNS(SVGNS, 'g');
       gEl.setAttribute('data-ann', a.id);
+      // Une correction faite dans les lettres du scan : son cliché, et rien
+      // d'autre (sauf pendant la saisie, où l'on écrit dans le cadre).
+      if (scanClicheValide(a) && !(forEditor && ed.saisie && ed.saisie.a === a)) {
+        const c = a.cliche;
+        const im = document.createElementNS(SVGNS, 'image');
+        im.setAttribute('x', c.x); im.setAttribute('y', c.y);
+        im.setAttribute('width', c.w); im.setAttribute('height', c.h);
+        im.setAttribute('preserveAspectRatio', 'none');
+        im.setAttribute('data-cliche', '1');
+        im.setAttribute('href', c.img);
+        gEl.appendChild(im);
+        return gEl;
+      }
       const fond = document.createElementNS(SVGNS, 'rect');
       fond.setAttribute('x', a.x); fond.setAttribute('y', a.y);
       fond.setAttribute('width', Math.max(0, a.w)); fond.setAttribute('height', Math.max(0, annHauteur(a)));

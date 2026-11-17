@@ -198,6 +198,24 @@
         } else {
           page.drawRectangle({ x: r.x, y: r.y, width: r.w, height: r.h, color: pdfColor(an.color || '#000000'), opacity: an.type === 'highlight' ? (an.opacity == null ? 0.35 : an.opacity) : 1 });
         }
+      } else if (an.type === 'edit' && scanClicheValide(an)) {
+        // Corrigée dans les lettres du scan : le cliché à sa place, et le
+        // nouveau texte écrit invisible dessous pour rester cherchable.
+        const c = an.cliche;
+        const img = await embedDataUrl(doc, images, c.img);
+        const coin = toUser(c.x, c.y + c.h, g);
+        page.drawImage(img, { x: coin.x, y: coin.y, width: c.w, height: c.h, rotate: PDFLib.degrees(g.total) });
+        const inv = c.invisible;
+        const t = inv && winAnsi(inv.t);
+        if (t) {
+          const font = await getFont(doc, fonts, 'Helvetica', false, false);
+          const w1 = font.widthOfTextAtSize(t, 1);
+          if (w1 > 0) {
+            page.pushOperators(PDFLib.setTextRenderingMode(PDFLib.TextRenderingMode.Invisible));
+            drawDisplayText(page, g, { text: t, x: inv.x, y: inv.base, size: Math.max(3, Math.min(an.size * 1.3, inv.w / w1)), font, color: '#000000', align: 'left' });
+            page.pushOperators(PDFLib.setTextRenderingMode(PDFLib.TextRenderingMode.Fill));
+          }
+        }
       } else if (an.type === 'edit') {
         const r = rectToUser({ x: an.x, y: an.y, w: an.w, h: annHauteur(an) }, g);
         if (r.w > 0 && r.h > 0) page.drawRectangle({ x: r.x, y: r.y, width: r.w, height: r.h, color: pdfColor(an.bg || '#FFFFFF') });
@@ -368,6 +386,8 @@
           ctx.fillStyle = an.color || '#000';
           ctx.fillRect(an.x * s, an.y * s, an.w * s, an.h * s);
         }
+      } else if (an.type === 'edit' && scanClicheValide(an)) {
+        try { ctx.drawImage(await loadImage(an.cliche.img), an.cliche.x * s, an.cliche.y * s, an.cliche.w * s, an.cliche.h * s); } catch (_) {}
       } else if (an.type === 'edit') {
         ctx.fillStyle = an.bg || '#FFFFFF';
         ctx.fillRect(an.x * s, an.y * s, an.w * s, annHauteur(an) * s);
