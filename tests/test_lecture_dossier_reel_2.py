@@ -153,5 +153,14 @@ def test_plus_que_le_nombre_d_eleves_les_profs_en_ont_pris_aussi(tmp_path):
     assert t.include and t.mode == "prorata" and any("24 (couverts)" in n for n in t.notes)
 
 
+def test_piece_comptable_de_decompte_n_est_jamais_une_depense():
+    """Leçon L5 : « PIECE COMPTABLE … DECOMPTE course d'école 159.20 » (écriture de la caisse) était
+    comptée deux fois (159.20 + 159.20). Une pièce comptable n'est jamais une dépense."""
+    d = analyser(["pcecomptable", "PIECE COMPTABLE 71", "DOIT - N° du compte SOMME AVOIR - N° du compte",
+                  "51000.3662.00 CHF 159.20 9100.104", "Libellé", "DECOMPTE course d'école 29.05.2026",
+                  "Total CHF 159.20"])
+    assert d.pieces and not any(p.include for p in d.pieces)
+
+
 def test_rubrique_carte_d_un_restaurant_italien():
     assert guess_rubrique(normalize("trattoria del ponte modena italie"), "autre") == "Nourriture"

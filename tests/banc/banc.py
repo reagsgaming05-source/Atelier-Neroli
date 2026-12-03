@@ -111,8 +111,9 @@ def main(argv: list[str]) -> int:
     base = Path(argv[1])
     cache = Path(argv[argv.index("--cache") + 1]) if "--cache" in argv else None
     detail = "--detail" in argv
-    choix = [a for a in argv[2:] if not a.startswith("--") and (cache is None or a != str(cache))]
     travail = Path(argv[argv.index("--travail") + 1]) if "--travail" in argv else base / "_banc"
+    valeurs = {argv[i + 1] for i, a in enumerate(argv[:-1]) if a in ("--cache", "--travail")}
+    choix = [a for a in argv[2:] if not a.startswith("--") and a not in valeurs]
     resultats = []
     for pdf, xlsx in paires(base):
         if choix and pdf.stem not in choix:
@@ -127,6 +128,11 @@ def main(argv: list[str]) -> int:
         r = comparer(pdf.stem, excel, d)
         r.update(pages=len(pages), duree=time.time() - t + duree_ocr, effectifs_lus=lu, effectifs=excel["effectifs"], dossier=d)
         resultats.append(r)
+    # un PDF sans justificatif (le décompte imprimé seul) ne se compare pas
+    sans = [r for r in resultats if not r["dossier"].pieces or r["pages"] <= 1]
+    for r in sans:
+        print(f"\n## {r['nom']} — {r['pages']} page(s) : pas de justificatifs dans le PDF, laissé de côté.")
+    resultats = [r for r in resultats if r not in sans]
     au_centime = 0
     for r in resultats:
         ok = r["total_excel"] is not None and abs(r["total_excel"] - r["total_logiciel"]) < 0.005

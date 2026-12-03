@@ -480,7 +480,7 @@ def ecarter_hors_depenses(dossier: Dossier) -> None:
         motif = motif_hors_depense(n)
         page = textes_pages.get(p.page, "")
         if not motif and any(k in page for k in ("demande de remboursement", "caisse de classe")) or (
-            not motif and "piece comptable" in page and "avance" in page
+            not motif and ("piece comptable" in page or "pcecomptable" in page)
         ):
             # document d'une page entière, découpé en morceaux : le motif vaut pour toute la page
             motif = motif_hors_depense(page)

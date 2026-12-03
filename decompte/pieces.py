@@ -351,6 +351,8 @@ def lire_voyage_groupe(lines: list[str]) -> Optional[VoyageGroupe]:
 HORS_DEPENSE = [
     (("demande de remboursement",), "Demande de remboursement : elle reprend des tickets comptés un par un, ce n'est pas une pièce de plus"),
     (("piece comptable", "avance"), "Pièce comptable d'avance : une avance n'est pas une dépense"),
+    (("piece comptable",), "Pièce comptable (écriture de la caisse, décompte ou avance) : jamais une dépense"),
+    (("pcecomptable",), "Pièce comptable (écriture de la caisse, décompte ou avance) : jamais une dépense"),
     (("caisse de classe",), "Caisse de classe (recettes) : pas une dépense"),
     (("coordinate bonifico",), "Coordonnées bancaires pour un virement : pas une pièce de plus"),
     (("riepilogo di viaggio",), "Liste des voyageurs : annexe d'un billet, pas une pièce de plus"),
