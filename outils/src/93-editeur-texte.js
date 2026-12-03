@@ -731,13 +731,15 @@
     ed.sheet.style.width = cssW + 'px';
     ed.sheet.style.height = cssH + 'px';
     ed.svg.setAttribute('viewBox', '0 0 ' + g.Wd.toFixed(2) + ' ' + g.Hd.toFixed(2));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Un point de couleur par pixel de l'écran, comme en lecture (voir lectureEchellePixels).
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const echelle = Math.min(cssW * dpr / g.Wd, Math.sqrt(16777216 / Math.max(1, g.Wd * g.Hd)));
     const src = srcById(p.src);
     try {
       const page = await src.pdfjs.getPage(p.index + 1);
-      const vp = page.getViewport({ scale: z * dpr, rotation: g.total });
-      ed.canvas.width = Math.max(1, Math.ceil(vp.width));
-      ed.canvas.height = Math.max(1, Math.ceil(vp.height));
+      const vp = page.getViewport({ scale: echelle, rotation: g.total });
+      ed.canvas.width = Math.max(1, Math.round(vp.width));
+      ed.canvas.height = Math.max(1, Math.round(vp.height));
       const ctx = ed.canvas.getContext('2d', { alpha: false });
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, ed.canvas.width, ed.canvas.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;

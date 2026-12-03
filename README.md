@@ -304,7 +304,9 @@ l'archive que `Compress-Archive` vient d'écrire.
   un autre onglet y déménage.
 - **Lire** (Ctrl+1) : le document page à page ou deux pages côte à côte, zoom de 50 à 400 %
   (Ctrl + molette, Ctrl +/−, Ctrl 0 pour la page entière), signets (volet *Plan*, Ctrl+B),
-  recherche, remplacement et caviardage (Ctrl+F).
+  recherche, remplacement et caviardage (Ctrl+F). Les pages sont dessinées à la finesse
+  de l'écran, zoom de Windows compris (125 %, 150 %…), et restent nettes à 400 % ; à
+  l'ouverture, la page sous les yeux arrive d'abord, les suivantes ensuite.
 - **Organiser** (Ctrl+2) : glisser les pages, sélection au lasso, pivoter, supprimer, dupliquer,
   insérer des pages vierges, retirer les pages vides d'un scan, diviser, redimensionner.
 - **Corriger et annoter** : double-clic sur une page ouvre l'éditeur — correction du texte en
@@ -382,6 +384,19 @@ et donc sans réseau : ils tiennent les promesses qu'une relecture ne suffit pas
 mot caviardé qui quitte vraiment le fichier, un sommaire de dossier à jour dans le PDF
 enregistré, un lien interne qui suit sa page. Ils tournent sur Linux à chaque poussée, et la
 version Windows n'est empaquetée que s'ils passent.
+
+**Vitesse.** `node outils/desktop/mesure-vitesse.js [BlonayPDF.exe]` chronomètre le premier
+lancement (dossier sans `data/`), les lancements suivants, et l'ouverture au double-clic d'un
+document de 250 pages et d'un scan de 20 pages A4 à 300 dpi, fabriqués sur place avec des mots
+inventés. La CI Windows mesure ainsi chaque version et celle publiée avant elle, sur la même
+machine, et range les deux tableaux dans le résumé de l'exécution. Ce qui a été gagné, et
+qu'un test tient désormais : la fenêtre se montre dès que la page est lue (elle attendait le
+premier dessin complet), le document du double-clic se lit sans retenir la fenêtre, `net use`
+n'est plus lancé pour le disque système, les formats de pages sont lus avant d'afficher (plus de
+page peinte deux fois), les pages se peignent une à une en commençant par celle sous les yeux,
+et pdf-lib ne relit plus un document qui n'a pas de formulaire. Les pages loin de la vue
+rendent leur image, ce qui permet de les dessiner à la finesse exacte de l'écran
+(`test-e2e/ouverture.spec.js`, `test-e2e/nettete.spec.js`).
 
 Le lanceur Go en un seul fichier (`outils/application/lanceur/`, fenêtre WebView2, 4 Mo) reste
 disponible en solution de repli : `sh outils/application/lanceur/construire.sh`.

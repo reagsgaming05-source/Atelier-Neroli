@@ -12,6 +12,10 @@ Le travail en cours est mis de côté quelques secondes après chaque changement
 « data\recuperation ») et effacé à l'enregistrement : si l'application s'arrête
 brutalement, il est proposé au lancement suivant, modifications comprises.
 
+Les pages se dessinent à la finesse de l'écran, zoom de Windows compris (125 %, 150 %…),
+et restent nettes quand on agrandit. À l'ouverture, la page affichée arrive d'abord, les
+suivantes ensuite : un gros scan se lit sans attendre la fin.
+
 Aucune installation : tout est inclus dans le dossier. Aucun navigateur n'est utilisé.
 Aucune donnée ne quitte votre poste : les documents sont lus, modifiés et réassemblés
 dans cette fenêtre. Les réglages mémorisés (vue, zoom, thème) sont enregistrés dans le

@@ -28,8 +28,20 @@
 
   const lectureDeux = () => state.dispo === 'deux' && state.pages.length > 1;
 
+  // Netteté : la toile porte exactement un point de couleur par pixel de
+  // l'écran, zoom de Windows compris (125 %, 150 %, 200 %…). Plafonnée à
+  // seize millions de pixels par page, comme la visionneuse de pdf.js : au
+  // tiers de ce qu'elle était, une page en pleine largeur sur un écran
+  // agrandi était dessinée trop petite puis étirée — floue et pixelisée.
+  const PIXELS_MAX = 16777216;
+  const lectureNettete = () => Math.min(3, window.devicePixelRatio || 1);
+  function lectureEchellePixels(g) {
+    const voulue = Math.max(1, Math.round(g.Wd * lectureZ)) * lectureNettete() / g.Wd;
+    return Math.min(voulue, Math.sqrt(PIXELS_MAX / Math.max(1, g.Wd * g.Hd)));
+  }
+
   function lectureCle(p) {
-    return [pkey(p), p.rot, Math.round(lectureZ * 100), p.ann.length, p.piece || '', p.ocr ? 'ocr' + (p.ocr.mots ? p.ocr.mots.length : 0) : '', (p.retraits || []).join('+'),
+    return [pkey(p), p.rot, Math.round(lectureZ * 100), Math.round(lectureNettete() * 100), p.ann.length, p.piece || '', p.ocr ? 'ocr' + (p.ocr.mots ? p.ocr.mots.length : 0) : '', (p.retraits || []).join('+'),
       p.ann.map(a => a.id + ':' + Math.round((a.x || 0) * 10) + ':' + (a.text || '').length).join()].join('|');
   }
 
@@ -102,7 +114,25 @@
     if (!suivante) return;
     lectureFile.delete(suivante.p.id);
     lectureActif = suivante.p.id;
-    lecturePeindreMaintenant(suivante.f, suivante.p).catch(e => signaler('Lecture', e)).then(() => { lectureActif = null; lecturePomper(); });
+    lecturePeindreMaintenant(suivante.f, suivante.p).catch(e => signaler('Lecture', e)).then(() => { lectureActif = null; lectureLiberer(); lecturePomper(); });
+  }
+  // Des pages nettes prennent de la place en mémoire : celles qui sont loin
+  // de la vue rendent leur image, et se repeignent quand on y revient.
+  function lectureLiberer() {
+    if (!el.canvas) return;
+    const cadre = el.canvas.getBoundingClientRect();
+    const loin = cadre.height * 3 + 2400;
+    for (const id of Array.from(peintes.keys())) {
+      const f = feuilles.get(id);
+      if (!f || enCours.has(id) || lectureFile.has(id)) continue;
+      const r = f.getBoundingClientRect();
+      if (Math.abs(r.top + r.height / 2 - (cadre.top + cadre.height / 2)) < loin) continue;
+      const cv = f.querySelector('canvas');
+      if (cv) { cv.width = 1; cv.height = 1; }
+      const att = f.querySelector('.attente');
+      if (att) att.hidden = false;
+      peintes.delete(id);
+    }
   }
   async function lecturePeindreMaintenant(f, p) {
     const cle = lectureCle(p);
@@ -110,17 +140,16 @@
     peintes.set(p.id, cle);
     const g = pageGeom(p);
     const cv = f.querySelector('canvas');
-    // Assez fin pour un écran fin, sans faire exploser la mémoire sur un
-    // gros document.
-    const net = Math.min(2, window.devicePixelRatio || 1);
-    const px = Math.min(net * lectureZ, Math.sqrt(4.2e6 / Math.max(1, g.Wd * g.Hd)));
+    const px = lectureEchellePixels(g);
     try {
       const src = srcById(p.src);
       if (!src || !src.pdfjs) throw new Error('document indisponible');
       const page = await src.pdfjs.getPage(p.index + 1);
       const vp = page.getViewport({ scale: px, rotation: g.total });
-      cv.width = Math.max(1, Math.ceil(vp.width));
-      cv.height = Math.max(1, Math.ceil(vp.height));
+      // Arrondi au plus proche, pas au-dessus : un pixel de trop forçait le
+      // navigateur à rééchantillonner toute l'image, et le texte bavait.
+      cv.width = Math.max(1, Math.round(vp.width));
+      cv.height = Math.max(1, Math.round(vp.height));
       const cx = cv.getContext('2d', { alpha: false });
       cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
       const tache = page.render({ canvasContext: cx, viewport: vp });

@@ -254,6 +254,7 @@
             ? 'Récupération : le travail en cours est mis de côté quelques secondes après chaque changement ; après un arrêt brutal, il est proposé au lancement suivant.'
             : 'Dans l\'application Windows, le travail en cours est mis de côté après chaque changement et proposé au lancement suivant si l\'application s\'est arrêtée brutalement.',
           'En mode Lire, le texte se sélectionne et se copie, y compris sur un scan reconnu.',
+          'Les pages se dessinent à la finesse de votre écran, zoom de Windows compris (125 %, 150 %…), et restent nettes quand on agrandit. À l\'ouverture, la page sous vos yeux arrive d\'abord, les suivantes ensuite.',
           'Caviarder ou effacer du texte garde la page vectorielle : les lettres sont retirées du fichier, et si une image passe sous le rectangle, seule cette image est refaite — pas la page entière. Le texte du reste de la page reste net et sélectionnable.',
           'Les commentaires déjà présents dans un PDF reçu se listent et se retirent (outil Commentaires, ou depuis le volet Document).',
           'Les longues opérations (OCR, lots, assemblage) s\'interrompent : bouton Annuler en bas, ou Échap.',

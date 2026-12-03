@@ -228,9 +228,13 @@
     if (!src) { thumbs.delete(k); return; }
     try {
       const page = await src.pdfjs.getPage(idx + 1);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // Nette jusqu'à la plus grande taille de vignette : 300 px réglés, que
+      // la grille étire pour remplir la rangée (450 px couvrent l'étirement
+      // courant). Calculée sur le grand côté et pour 300 px, une page en
+      // hauteur n'avait que 212 px de large, étirée ensuite à 350 ou plus.
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
       const base = page.getViewport({ scale: 1 });
-      const scale = Math.min(3, (300 * dpr) / Math.max(base.width, base.height));
+      const scale = Math.min(4, (450 * dpr) / Math.max(1, base.width));
       const vp = page.getViewport({ scale });
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.ceil(vp.width));
@@ -238,7 +242,7 @@
       const ctx = canvas.getContext('2d', { alpha: false });
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.82));
+      const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.92));
       page.cleanup();
       if (!blob) throw new Error('toBlob');
       thumbs.set(k, { status: 'done', url: URL.createObjectURL(blob) });

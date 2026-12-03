@@ -303,10 +303,17 @@
     el.pageNum.addEventListener('change', allerPage);
     el.pageNum.addEventListener('focus', () => el.pageNum.select());
     let redim = null;
+    let densite = window.devicePixelRatio || 1;
     window.addEventListener('resize', () => {
       if (state.vue !== 'lecture' || !state.pages.length) return;
       clearTimeout(redim);
-      redim = setTimeout(() => { if (state.zoomLecture === 'largeur' || state.zoomLecture === 'page' || lectureDeux()) lectureRendu(); }, 180);
+      // Fenêtre passée sur un écran d'une autre densité (ou zoom de Windows
+      // changé) : les pages se repeignent à la nouvelle finesse.
+      redim = setTimeout(() => {
+        const autre = (window.devicePixelRatio || 1) !== densite;
+        densite = window.devicePixelRatio || 1;
+        if (autre || state.zoomLecture === 'largeur' || state.zoomLecture === 'page' || lectureDeux()) lectureRendu();
+      }, 180);
     });
     el.filename.addEventListener('input', () => { state.filenameDirty = el.filename.value.trim() !== ''; });
     el.filename.addEventListener('blur', () => { if (!el.filename.value.trim()) { state.filenameDirty = false; el.filename.value = defaultBase(); } });
