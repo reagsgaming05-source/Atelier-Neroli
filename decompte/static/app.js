@@ -754,7 +754,9 @@
       document.body.append(a); a.click(); a.remove();
       excelFait = { nom, quand: new Date().toISOString(), total: dossier.total, empreinte: V.empreinte(dossier) };
       renderExcelEtat();
-      planifierSauvegarde(0);
+      // gardé tout de suite, et la liste des décomptes le dit (« Excel créé » au lieu d'« en cours »)
+      aGarder = true;
+      sauvegarderMaintenant().then(() => chargerListe());
     } catch (err) { alert("Le fichier Excel n'a pas pu être créé : " + err.message); } finally { btn.disabled = false; }
   });
   $("#btn-add-piece").addEventListener("click", () => ajouterPiece(""));

@@ -113,6 +113,7 @@ def test_la_page_charge_la_liste_a_verifier_et_demande_les_effectifs():
     assert 'id="eff-verifies"' in html and 'id="a-verifier"' in html and 'id="excel-etat"' in html
     assert "V.avantExcel(dossier, verifs)" in js, "le fichier Excel se créait sans regarder les effectifs"
     assert "verifs, excel: excelFait" in js, "vérifications et Excel créé sont gardés avec le décompte"
+    assert "sauvegarderMaintenant().then(() => chargerListe());" in js, "la liste disait encore « en cours » après l'Excel"
     assert "Réessayer avec le même fichier" in js, "après une lecture impossible, il fallait rechercher le fichier"
 
 
