@@ -85,6 +85,19 @@ _progression: dict[str, dict] = {}
 SUIVI_RE = re.compile(r"^[0-9a-z]{6,32}$")
 
 
+def message_lecture(exc: Exception) -> str:
+    """Ce que la personne lit quand la lecture échoue. « Tesseract process timeout » s'affichait
+    tel quel, après huit minutes d'attente sur un dossier de 85 pages : rien ne disait pourquoi,
+    ni quoi faire. Le détail technique reste dans decompte.log."""
+    texte = str(exc)
+    if "timeout" in texte.lower():
+        return ("La lecture d'une page a pris plus de deux minutes et a été abandonnée : le PC était sans doute très occupé. "
+                "Fermez les autres programmes, puis « Réessayer avec le même fichier ».")
+    if "tesseract" in texte.lower():
+        return f"Le lecteur des scans (Tesseract) a échoué : {texte}"
+    return f"Analyse impossible : {texte}"
+
+
 @app.get("/api/analyse/progression/{cle}")
 def progression(cle: str) -> dict:
     return _progression.get(cle) or {"page": 0, "pages": 0, "secondes": 0}
@@ -119,7 +132,7 @@ async def analyse(file: UploadFile = File(...), type_activite: str | None = Form
         )
     except Exception as exc:  # noqa: BLE001 — on veut remonter le message à l'écran
         log.exception("analyse impossible")
-        raise HTTPException(500, f"Analyse impossible : {exc}") from exc
+        raise HTTPException(500, message_lecture(exc)) from exc
     finally:
         if cle:
             _progression.pop(cle, None)

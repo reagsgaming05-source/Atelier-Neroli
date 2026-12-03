@@ -170,6 +170,24 @@ def test_la_lecture_dit_ou_elle_en_est(client, monkeypatch):
     assert client.get("/api/analyse/progression/abcdef12").json()["pages"] == 0, "oubliée une fois la lecture finie"
 
 
+def test_une_lecture_abandonnee_se_dit_en_francais(client, monkeypatch):
+    """Vrai dossier de 85 pages, page 59 : « Analyse impossible : Tesseract process timeout »
+    s'affichait tel quel après huit minutes d'attente."""
+    import io
+
+    import decompte.app as mod
+
+    def faux(*a, **kw):
+        raise RuntimeError("Tesseract process timeout")
+
+    monkeypatch.setattr(mod, "analyse_pdf", faux)
+    r = client.post("/api/analyse", files={"file": ("d.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")})
+    assert r.status_code == 500
+    detail = r.json()["detail"]
+    assert "Tesseract process timeout" not in detail
+    assert "plus de deux minutes" in detail and "Réessayer" in detail
+
+
 @avec_node
 def test_texte_dattente_pendant_la_lecture():
     lignes = STATIC / "lignes.js"
