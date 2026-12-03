@@ -148,6 +148,15 @@ def test_colonne_h_comme_sur_les_decomptes_faits_a_la_main():
     assert ws["H16"].value == 450.0
 
 
+def test_effectifs_dans_les_cases_d11_e11_f11():
+    """F11 (titré·e·s) = enseignant·e·s DGEO + J+S ; D11 (non titré·e·s) = moniteurs J+S + autres ;
+    E11 = élèves ; G11 reste la formule du modèle (somme)."""
+    d = make("camp", [DecompteRow(rubrique="Activité", libelle="Pce 1", mode="prorata", cout_total=1000.0)])
+    d.effectifs = Effectifs(eleves=17, enseignants_dgeo=2, enseignants_js=1, moniteurs_js=2, autres=3)
+    ws = load(build_workbook(d))
+    assert (ws["D11"].value, ws["E11"].value, ws["F11"].value, ws["G11"].value) == (5, 17, 3, "=SUM(D11:F11)")
+
+
 def test_montants_comptes_en_entier_dans_la_colonne_i():
     from decompte.excel import _direct_formula
 
