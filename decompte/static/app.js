@@ -531,11 +531,11 @@
     const fields = el("div", { class: "fields" }, [
       f("Fournisseur", "vendor"),
       f("Date", "date", { date: true }),
-      // changer la devise redessine la fiche (les champs « Montant CHF imprimé » et « Taux »
+      // changer la devise redessine la fiche (les champs « Montant débité en CHF » et « Taux »
       // n'apparaissent qu'en EUR) et suit les tarifs, comme dans l'application fenêtrée
       f("Devise", "currency", { select: [["CHF", "CHF"], ["EUR", "EUR"]], rerender: true, after: () => { for (const fl of p.fares) fl.currency = p.currency; renderDossier(); } }),
       f("Total du justificatif", "total", { type: "number" }),
-      ...(p.currency === "EUR" ? [f("Montant CHF imprimé (si présent)", "total_chf", { type: "number" }), f("Taux sur le justificatif", "rate", { type: "number" })] : []),
+      ...(p.currency === "EUR" ? [f("Montant débité en CHF (ticket ou relevé, frais compris)", "total_chf", { type: "number" }), f("Taux sur le justificatif", "rate", { type: "number" })] : []),
       f("Rubrique du décompte", "rubrique", { select: optionsRubrique(rubs, p.rubrique).map(r => [r, r]) }),
       f("Calcul", "mode", { select: MODES }),
     ]);
