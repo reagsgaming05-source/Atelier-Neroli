@@ -150,11 +150,13 @@ footer.note { color: var(--muted); font-size: 12px; text-align: center; margin-t
 .viewer-lu dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
 .viewer-lu dt { color: var(--muted); }
 .viewer-lu dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-/* l'aperçu et ce qui a été lu restent côte à côte jusqu'à 560 px : à 1366 px, le volet du
-   formulaire laisse ~690 px à la page, et l'aperçu passait au-dessus des champs */
+/* aperçu un peu plus haut ; côte à côte avec les champs au-dessus de 800 px (en dessous, la
+   fiche déborderait : à 1366 px, le volet du formulaire laisse ~690 px à la page, et c'est la
+   visionneuse qui montre l'image à côté de ce qui a été retenu) */
 .piece { grid-template-columns: 210px 1fr; }
+.piece .body { min-width: 0; }
 .thumb { width: 210px; height: 190px; }
-@media (max-width: 560px) { .piece { grid-template-columns: 1fr; } }
+@media (max-width: 800px) { .piece { grid-template-columns: 1fr; } }
 @media (max-width: 800px) { .viewer .content { grid-template-columns: 1fr; } }
 
 /* ne pas compter, avec son motif, en un clic */
