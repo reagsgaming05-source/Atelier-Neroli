@@ -98,3 +98,41 @@ test('passerelle : le volet suit le décompte enregistré ou repris, pas seuleme
     await new Promise((r) => target.close(r));
   }
 });
+
+// Dossier sorti du copieur (aucun texte) qui commence par le formulaire de la commune, comme le
+// vrai dossier de 85 pages : la première page partait « parce que c'est d'habitude la pièce
+// comptable », et avec elle les effectifs et le tableau des dépenses.
+const mots = (texte) => texte.split(' ').map((str, i) => ({ str, x: 40 + (i % 8) * 60, y: 60 + Math.floor(i / 8) * 14, w: 50, h: 10 }));
+async function scanSansTexte(n) { const d = await PDFDocument.create(); for (let i = 0; i < n; i++) d.addPage([595, 842]); return Buffer.from(await d.save()); }
+
+test('dossier scanné sans texte : le formulaire en première page, lu sur l\'image, est gardé', async () => {
+  const bytes = await scanSansTexte(3);
+  const lues = [];
+  const res = await D.clean(bytes, { skipFirst: true, lireImage: async (page) => { lues.push(page.pageNumber); return mots('Formulaire de décompte camp & course pour les écoles de Blonay - St-Légier Nombre de participants Elèves Enseignants DGEO'); } });
+  assert.deepEqual(lues, [1], 'seule la première page est lue sur l\'image');
+  assert.deepEqual(res.removed, [], 'le formulaire de la commune était retiré comme « pièce comptable »');
+  assert.equal(res.supposee, false);
+  assert.match(res.reason, /gardée/);
+});
+
+test('dossier scanné sans texte : une vraie pièce comptable en première page, lue sur l\'image, est retirée', async () => {
+  const bytes = await scanSansTexte(3);
+  const res = await D.clean(bytes, { skipFirst: true, lireImage: async () => mots('PIECE COMPTABLE 12 DOIT SOMME AVOIR 51000.3662.00 CHF 143.95 9100.104 Libellé DECOMPTE') });
+  assert.deepEqual(res.removed, [1]);
+  assert.equal(res.supposee, false, 'reconnue, pas supposée');
+});
+
+test('dossier scanné sans texte : lecture de l\'image impossible, la page est retirée comme avant, dite supposée', async () => {
+  const bytes = await scanSansTexte(2);
+  const res = await D.clean(bytes, { skipFirst: true, lireImage: async () => { throw new Error('OCR indisponible'); } });
+  assert.deepEqual(res.removed, [1]);
+  assert.equal(res.supposee, true);
+});
+
+test('passerelle : la réponse de la page garde « supposée » (la page DGEO ne prétend plus avoir lu « PIÈCE COMPTABLE »)', async () => {
+  const r = await D.repondre({ id: 7, bytes: await scanSansTexte(2), skipFirst: true }, {});
+  assert.equal(r.id, 7);
+  assert.deepEqual(r.removed, [1]);
+  assert.equal(r.supposee, true);
+  assert.ok(r.bytes, 'le PDF sans sa première page part à Décompte DGEO');
+});

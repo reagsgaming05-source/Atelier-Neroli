@@ -1352,14 +1352,30 @@
   /* ---------------- Récapitulatif des décomptes ---------------- */
   // Les pièces DECOMPTE de l'année, filtrées (courses d'école / camps / les deux), cochées ou non,
   // puis un PDF : n° de chaque décompte, montant, total.
-  const recap = { filter: 'course', selected: new Set(), seen: new Set() };
+  // Tous les décomptes d'abord : avec « Courses d'école » choisi d'office, le camp que l'on venait
+  // de passer en caisse n'y était pas (« Aucun décompte »), et rien ne disait qu'il fallait
+  // changer de filtre. Chaque filtre dit combien il en montre.
+  const recap = { filter: 'tous', selected: new Set(), seen: new Set() };
   const RECAP_LABEL = { course: "Courses d'école", camp: 'Camps', tous: "Courses d'école et camps" };
-  function recapPieces() {
-    return state.reg.pieces.filter((p) => p.type === 'DECOMPTE' && (recap.filter === 'tous' || kindOfObjet(p.objet) === (recap.filter === 'camp' ? 'Camp' : "Course d'école")));
+  const recapDuFiltre = (filtre) => state.reg.pieces.filter((p) => p.type === 'DECOMPTE' && (filtre === 'tous' || kindOfObjet(p.objet) === (filtre === 'camp' ? 'Camp' : "Course d'école")));
+  function recapPieces() { return recapDuFiltre(recap.filter); }
+  /**
+   * La part de l'État (total du décompte DGEO) d'une pièce DECOMPTE, d'après le décompte qui l'a
+   * créée ; null si on ne la connaît pas (pièce saisie à la main, ou fichier HTML seul). Le
+   * récapitulatif ne montrait que le montant de la caisse : ce que l'État doit rembourser pour
+   * l'année ne se lisait nulle part, et un décompte refait ne s'y voyait pas.
+   */
+  function partEtat(p) {
+    // le décompte le plus récent de cette pièce : un décompte refait (dossier redéposé) puis
+    // rattaché à la pièce existante remplace l'ancien, dont la part de l'État restait affichée
+    const l = (state.dgeo.list || []).slice().sort((x, y) => String(y.capturedAt || '').localeCompare(String(x.capturedAt || '')));
+    const d = l.find((x) => x.pieceId === p.id) || (p.ref ? l.find((x) => x.saisi && String(x.numero || x.filename || '').trim() === String(p.ref).trim()) : null);
+    return d && d.total != null && !Number.isNaN(Number(d.total)) ? Number(d.total) : null;
   }
   function renderRecap() {
     if (!els.recapBody || !state.reg) return;
     els.recapYear.textContent = String(state.reg.annee);
+    for (const n of els.recapFilter.querySelectorAll('[data-recap-n]')) n.textContent = `(${recapDuFiltre(n.dataset.recapN).length})`;
     const pieces = recapPieces();
     // une pièce vue pour la première fois est cochée d'office
     for (const p of pieces) if (!recap.seen.has(p.id)) { recap.seen.add(p.id); recap.selected.add(p.id); }
@@ -1367,14 +1383,19 @@
       const on = recap.selected.has(p.id);
       return `<tr data-id="${p.id}" class="${on ? '' : 'off'}"><td class="sel"><input type="checkbox" data-recap="${p.id}"${on ? ' checked' : ''} aria-label="Reprendre la pièce n° ${p.no}"></td>` +
         `<td>${p.no == null ? '' : p.no}</td><td>${escapeHtml(P.isoToDisplay(p.date))}</td><td class="libelle" title="${escapeHtml(F.recapDescription(p))}">${escapeHtml(F.recapDescription(p))}</td>` +
-        `<td>${escapeHtml(p.personne)}</td><td>${p.ref ? `<span class="tag">${escapeHtml(p.ref)}</span>` : ''}</td><td class="legend">${p.sens === 'debit' ? 'entrée' : 'sortie'}</td><td class="num">${fmtCHF(p.montant)}</td></tr>`;
-    }).join('') || `<tr><td colspan="8" class="legend">Aucun décompte ${recap.filter === 'course' ? 'de course d\'école' : recap.filter === 'camp' ? 'de camp' : ''} dans le journal ${state.reg.annee}. Les pièces de type DECOMPTE apparaissent ici.</td></tr>`;
+        `<td>${escapeHtml(p.personne)}</td><td>${p.ref ? `<span class="tag">${escapeHtml(p.ref)}</span>` : ''}</td><td class="legend">${p.sens === 'debit' ? 'entrée' : 'sortie'}</td>` +
+        `<td class="num legend">${partEtat(p) == null ? '–' : fmtCHF(partEtat(p))}</td><td class="num">${fmtCHF(p.montant)}</td></tr>`;
+    }).join('') || `<tr><td colspan="9" class="legend">Aucun décompte ${recap.filter === 'course' ? 'de course d\'école' : recap.filter === 'camp' ? 'de camp' : ''} dans le journal ${state.reg.annee}. Les pièces de type DECOMPTE apparaissent ici.</td></tr>`;
     const sel = pieces.filter((p) => recap.selected.has(p.id));
     const total = P.round2(sel.reduce((s, p) => s + (Number(p.montant) || 0), 0));
-    els.recapSummary.innerHTML = pieces.length ? `<b>${sel.length}</b> sur ${pieces.length} décompte(s) coché(s) · total <b>${fmtCHF(total)}</b>` : '';
+    const etats = sel.map(partEtat);
+    const connus = etats.filter((x) => x != null);
+    const totalEtat = P.round2(connus.reduce((s, x) => s + x, 0));
+    els.recapSummary.innerHTML = pieces.length ? `<b>${sel.length}</b> sur ${pieces.length} décompte(s) coché(s) · total caisse <b>${fmtCHF(total)}</b>` +
+      (connus.length ? ` · part de l'État <b>${fmtCHF(totalEtat)}</b>${connus.length < sel.length ? ` (${sel.length - connus.length} inconnue${sel.length - connus.length > 1 ? 's' : ''})` : ''}` : '') : '';
     els.btnRecapPdf.disabled = !sel.length;
   }
-  els.recapFilter.addEventListener('change', () => { const r = els.recapFilter.querySelector('input:checked'); recap.filter = r ? r.value : 'course'; renderRecap(); });
+  els.recapFilter.addEventListener('change', () => { const r = els.recapFilter.querySelector('input:checked'); recap.filter = r ? r.value : 'tous'; renderRecap(); });
   els.btnRecapAll.addEventListener('click', () => { for (const p of recapPieces()) recap.selected.add(p.id); renderRecap(); });
   els.btnRecapNone.addEventListener('click', () => { for (const p of recapPieces()) recap.selected.delete(p.id); renderRecap(); });
   els.recapBody.addEventListener('change', (ev) => {
@@ -1388,7 +1409,8 @@
     if (!pieces.length) { notice('warn', 'Aucun décompte coché.'); return; }
     const title = `Récapitulatif des décomptes – ${RECAP_LABEL[recap.filter]} ${state.reg.annee}`;
     try {
-      const res = await F.buildRecapPdf(pieces, state.reg, { title });
+      const partsEtat = new Map(); for (const p of pieces) { const x = partEtat(p); if (x != null) partsEtat.set(p.id, x); }
+      const res = await F.buildRecapPdf(pieces, state.reg, { title, partsEtat: partsEtat.size ? partsEtat : null });
       const name = `${title}.pdf`;
       const saved = await saveBlob(new Blob([res.bytes], { type: 'application/pdf' }), name);
       if (saved === 'cancelled') return;
@@ -1850,6 +1872,13 @@
     window.CaisseDgeo.onNew((d) => {
       refreshDgeo().then(() => {
         if (!d || d.saisi) return;
+        const deja = pieceDejaEnCaisse(d);
+        if (deja) {
+          notice('warn', `<b>Décompte ${escapeHtml(dgeoLabel(d))} refait</b> : sa ${escapeHtml(decrirePiece(deja))} est déjà dans le journal. Part de l'État maintenant : CHF ${d.total != null ? fmtCHF(d.total) : '–'}.`,
+            { id: `dgeo:${d.id}`, actions: [{ texte: `Ouvrir la pièce n° ${deja.no}`, principal: true, faire: () => rattacherDecompte(d, deja) }] });
+          dgeoAnnonces.add(d.id);
+          return;
+        }
         // Le message se voit depuis Décompte DGEO même (sous sa page) et mène à la suite : sans lui,
         // qui ne connaissait pas ce pont retapait le décompte à la main, ou l'oubliait.
         notice('ok', `<b>Décompte ${escapeHtml(dgeoLabel(d))} terminé</b>${d.excel ? ` — fichier Excel enregistré : <code>${escapeHtml(d.excel)}</code>` : ''}.<br>`
@@ -1861,6 +1890,34 @@
     refreshDgeo();
   }
   const dgeoAnnonces = new Set(); // décomptes dont le message « terminé » est à l'écran
+  /**
+   * La pièce DECOMPTE déjà passée en caisse pour ce dossier, s'il y en a une : même n° de décompte
+   * (réf. DGEO), ou pièce liée à ce décompte. Un dossier déposé une seconde fois dans Décompte DGEO
+   * (pour le corriger, ou par erreur) devient un nouveau décompte « à saisir » : « Créer la pièce »
+   * faisait alors une seconde pièce pour la même course, comptée deux fois dans le journal et
+   * dans le récapitulatif, sans un mot.
+   */
+  function pieceDejaEnCaisse(d) {
+    if (!state.reg || !d) return null;
+    const ref = String(d.numero || d.filename || '').trim();
+    return state.reg.pieces.find((p) => p.type === 'DECOMPTE' && ((d.pieceId && p.id === d.pieceId) || (ref && String(p.ref || '').trim() === ref))) || null;
+  }
+  const decrirePiece = (p) => `pièce n° ${p.no}${p.date ? ` du ${P.isoToDisplay(p.date)}` : ''}, CHF ${fmtCHF(p.montant)}`;
+  /** Le décompte refait est le même que celui de cette pièce : il s'y rattache, et la pièce s'ouvre pour vérifier son montant. */
+  async function rattacherDecompte(d, p) {
+    if (!abandonnerFiche()) return;
+    if (window.CaisseDgeo) { try { await window.CaisseDgeo.mark(d.id, { saisi: true, pieceId: p.id }); } catch (e) { /* ignore */ } }
+    await refreshDgeo();
+    if (A.showPanel) A.showPanel('panelSaisie');
+    state.editingId = p.id; state.pending = []; state.retires = new Set(); state.dgeo.current = null;
+    fillForm(p);
+    els.ficheTitle.textContent = `n° ${p.no} (modification)`;
+    montrerErreurs([]);
+    afficherMode();
+    renderJournal();
+    notice('warn', `Décompte ${escapeHtml(dgeoLabel(d))} rattaché à sa ${escapeHtml(decrirePiece(p))}. La part de l'État est maintenant de CHF ${d.total != null ? fmtCHF(d.total) : '–'} : vérifiez le montant de la pièce, puis enregistrez.`);
+    $('ficheCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   /** « Créer la pièce maintenant » : la Saisie des pièces, et la fiche pré-remplie depuis ce décompte. */
   function creerPieceDecompte(id) {
     if (A.showPanel) A.showPanel('panelSaisie');
@@ -1871,6 +1928,7 @@
     if (!window.CaisseDgeo) return;
     try { state.dgeo.list = await window.CaisseDgeo.list(); } catch (e) { state.dgeo.list = []; }
     renderDgeo();
+    renderRecap(); // la part de l'État vient de ces décomptes
   }
   function renderDgeo() {
     const pending = state.dgeo.list.filter((d) => !d.saisi);
@@ -1879,11 +1937,13 @@
     if (window.CaisseAvis && window.CaisseAvis.retirer) for (const id of dgeoAnnonces) if (!pending.some((d) => d.id === id)) { window.CaisseAvis.retirer(`dgeo:${id}`); dgeoAnnonces.delete(id); }
     if (!pending.length) { els.dgeoPending.classList.add('hidden'); els.dgeoPending.innerHTML = ''; return; }
     els.dgeoPending.innerHTML = `<div class="legend">Décompte${pending.length > 1 ? 's' : ''} terminé${pending.length > 1 ? 's' : ''} dans Décompte DGEO, à passer en pièce comptable :</div>` +
-      pending.slice().reverse().map((d) => `<div class="item"><span class="what"><b>${escapeHtml(dgeoLabel(d))}</b>` +
-        `<span class="legend"> · part État ${d.total != null ? fmtCHF(d.total) : '–'}${d.form_total != null ? ` · dépenses du formulaire ${fmtCHF(d.form_total)}` : ''}${d.date_debut ? ` · ${escapeHtml(d.date_debut)}${d.date_fin && d.date_fin !== d.date_debut ? `–${escapeHtml(d.date_fin)}` : ''}` : ''}</span></span>` +
-        `<button type="button" class="small" data-dgeo-use="${escapeHtml(d.id)}">Créer la pièce</button>` +
+      pending.slice().reverse().map((d) => { const deja = pieceDejaEnCaisse(d); return `<div class="item"><span class="what"><b>${escapeHtml(dgeoLabel(d))}</b>` +
+        `<span class="legend"> · part État ${d.total != null ? fmtCHF(d.total) : '–'}${d.form_total != null ? ` · dépenses du formulaire ${fmtCHF(d.form_total)}` : ''}${d.date_debut ? ` · ${escapeHtml(d.date_debut)}${d.date_fin && d.date_fin !== d.date_debut ? `–${escapeHtml(d.date_fin)}` : ''}` : ''}</span>` +
+        `${deja ? `<span class="deja"> Déjà en caisse : ${escapeHtml(decrirePiece(deja))}. Décompte refait ?</span>` : ''}</span>` +
+        (deja ? `<button type="button" class="small primary" data-dgeo-rattacher="${escapeHtml(d.id)}" title="C'est le même décompte : ouvrir la pièce n° ${deja.no} pour vérifier son montant">Ouvrir la pièce n° ${deja.no}</button>` : '') +
+        `<button type="button" class="small" data-dgeo-use="${escapeHtml(d.id)}">${deja ? 'Créer une autre pièce' : 'Créer la pièce'}</button>` +
         `${d.excel ? `<button type="button" class="small" data-dgeo-excel="${escapeHtml(d.id)}">Ouvrir l'Excel</button>` : ''}` +
-        `<button type="button" class="small" data-dgeo-forget="${escapeHtml(d.id)}" title="Ne pas créer de pièce pour ce décompte">Ignorer</button></div>`).join('');
+        `<button type="button" class="small" data-dgeo-forget="${escapeHtml(d.id)}" title="Ne pas créer de pièce pour ce décompte">Ignorer</button></div>`; }).join('');
     els.dgeoPending.classList.remove('hidden');
   }
   els.dgeoPending.addEventListener('click', async (ev) => {
@@ -1892,6 +1952,10 @@
     if (b.dataset.dgeoUse) {
       const d = state.dgeo.list.find((x) => x.id === b.dataset.dgeoUse);
       if (d) useDecompte(d);
+    } else if (b.dataset.dgeoRattacher) {
+      const d = state.dgeo.list.find((x) => x.id === b.dataset.dgeoRattacher);
+      const deja = d && pieceDejaEnCaisse(d);
+      if (deja) await rattacherDecompte(d, deja);
     } else if (b.dataset.dgeoExcel) {
       // true, ou { message } : la liste est partagée, le fichier a pu être enregistré sur un autre poste
       const r = await window.CaisseDgeo.openExcel(b.dataset.dgeoExcel);
@@ -1904,7 +1968,10 @@
   });
   /** Remplit la fiche depuis un décompte DGEO ; la personne vérifie le montant, le sens et le compte, puis enregistre. */
   function useDecompte(d) {
-    if (!state.reg || !abandonnerFiche()) return null;
+    if (!state.reg) return null;
+    const deja = pieceDejaEnCaisse(d);
+    if (deja && !confirm(`Le décompte ${dgeoLabel(d)} a déjà sa pièce dans le journal ${state.reg.annee} : ${decrirePiece(deja)}.\n\nCréer une seconde pièce pour le même décompte ?\n\nOK : créer une seconde pièce.   Annuler : ne rien créer (« Ouvrir la pièce n° ${deja.no} » permet de corriger la première).`)) return null;
+    if (!abandonnerFiche()) return null;
     const { piece, amounts, amountSource } = R.pieceFromDecompte(d, state.reg);
     if (P.correctPerson && piece.personne) { const c = P.correctPerson(piece.personne, P.buildIndex(vocab())); if (c) piece.personne = c; }
     piece.libelle = R.composeLibelle(piece);

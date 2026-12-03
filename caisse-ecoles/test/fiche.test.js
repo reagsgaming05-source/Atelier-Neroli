@@ -343,6 +343,7 @@ async function ficheSimulee(opts) {
     CaisseApp: opts.app, // aides de app.js (saveBlob…), absentes par défaut
     CaissePdf: { buildPdf: async () => ({ bytes: new Uint8Array([37, 80, 68, 70]), pages: 1, skipped: [] }), recapDescription: (p) => p.libelle || '' },
     CaisseExcel: {},
+    CaisseDgeo: opts.dgeo, // pont avec Décompte DGEO (preload.js), absent par défaut
   };
   sandbox.window = sandbox;
   sandbox.self = sandbox;
@@ -842,5 +843,70 @@ test('la fiche : exemples marqués « ex. », facultatifs dits, l\'essentiel d\'
   const journal = html.slice(html.indexOf('id="journalCard"'));
   assert.ok(journal.indexOf('for="regPdfFrom"') < journal.indexOf('id="regPdfFrom"') && journal.indexOf('id="regPdfFrom"') < journal.indexOf('id="btnRegPdf"'),
     'on choisit les pièces à imprimer avant de cliquer');
+});
+
+/* ------------------------------------------------------------------ */
+/* Un décompte refait alors que sa pièce est déjà dans le journal       */
+/* ------------------------------------------------------------------ */
+
+function pontSimule(liste) {
+  const marques = [];
+  return {
+    marques,
+    list: async () => liste.map((d) => Object.assign({}, d)),
+    mark: async (id, info) => { marques.push([id, info]); const d = liste.find((x) => x.id === id); if (d) Object.assign(d, info); return true; },
+    forget: async () => true, show: () => {}, onNew: () => {}, openExcel: async () => true,
+  };
+}
+const decompteDgeo = (id, extra) => Object.assign({ id, numero: 'BER120626', filename: 'BER120626.pdf', type_activite: 'course', classe: '6P/2', activite: 'Lausanne', enseignant: 'A. Berger', date_debut: '12.06.2026', date_fin: '12.06.2026', total: 15.2, form_total: 242.4, form_expenses: [{ paye_enseignant: 132 }], saisi: false, pieceId: null }, extra || {});
+
+test('un dossier redéposé dans Décompte DGEO ne fait pas une seconde pièce DECOMPTE sans le dire', async () => {
+  const liste = [decompteDgeo('aaaaaaaaaaaa', { capturedAt: '2026-06-20T10:00:00.000Z' })];
+  const pont = pontSimule(liste);
+  let reponse = true;
+  const f = await ficheSimulee({ dgeo: pont, reponse: () => reponse });
+  await pause(30);
+  // première fois : la pièce est créée et enregistrée
+  f.S.useDecompte(liste[0]);
+  f.remplir({ pCompte: '51000.3662.00' });
+  await f.enregistrer();
+  const premiere = f.S.state.reg.pieces.find((p) => p.type === 'DECOMPTE');
+  assert.ok(premiere, 'la première pièce DECOMPTE est enregistrée');
+  assert.equal(liste[0].saisi, true);
+  // le même dossier, redéposé puis refait : nouvel identifiant, même n° de décompte
+  liste.push(decompteDgeo('bbbbbbbbbbbb', { total: 21.2, capturedAt: '2026-09-02T08:00:00.000Z' }));
+  await f.S.refreshDgeo();
+  const attente = f.el('dgeoPending').innerHTML;
+  assert.match(attente, /Déjà en caisse : pièce n° \d+/, 'la liste « à passer en pièce » ne disait pas que ce décompte y est déjà');
+  assert.match(attente, /data-dgeo-rattacher="bbbbbbbbbbbb"/, 'on peut ouvrir la pièce existante au lieu d\'en créer une autre');
+  // « Créer la pièce » quand même : la question est posée, et Annuler ne crée rien
+  reponse = false;
+  const avant = f.questions.length;
+  assert.equal(f.S.useDecompte(liste[1]), null);
+  assert.equal(f.questions.length, avant + 1);
+  assert.match(f.questions[avant], /a déjà sa pièce/);
+  assert.equal(f.S.state.reg.pieces.filter((p) => p.type === 'DECOMPTE').length, 1);
+  // « Ouvrir la pièce n° … » : le décompte refait est rattaché à la pièce existante, ouverte en modification
+  f.cliquerDans('dgeoPending', { dgeoRattacher: 'bbbbbbbbbbbb' });
+  await pause(40);
+  assert.equal(JSON.stringify(pont.marques.slice(-1)[0]), JSON.stringify(['bbbbbbbbbbbb', { saisi: true, pieceId: premiere.id }]));
+  assert.equal(f.S.state.editingId, premiere.id, 'la pièce existante s\'ouvre pour vérifier son montant');
+  assert.match(f.el('recapBody').innerHTML, /<td class="num legend">21\.20<\/td>/, 'le récapitulatif montrait encore la part de l\'État de l\'ancien décompte');
+});
+
+test('récapitulatif : le camp que l\'on vient de passer en caisse y est, sans changer de filtre', async () => {
+  const liste = [decompteDgeo('cccccccccccc', { numero: 'DUP220626', type_activite: 'camp', activite: 'Camp vert à Leysin', classe: '8P/1', total: 544.1 })];
+  const f = await ficheSimulee({ dgeo: pontSimule(liste) });
+  await pause(30);
+  f.S.useDecompte(liste[0]);
+  f.remplir({ pCompte: '51000.3662.00' });
+  await f.enregistrer();
+  const html = f.el('recapBody').innerHTML;
+  assert.doesNotMatch(html, /Aucun décompte/, 'filtre « Courses d\'école » d\'office : le camp n\'apparaissait pas');
+  assert.match(html, /DUP220626/);
+  assert.match(html, /<td class="num legend">544\.10<\/td>/, 'la part de l\'État (total du décompte DGEO) ne se lisait nulle part');
+  assert.match(f.el('recapSummary').innerHTML, /part de l'État <b>544\.10<\/b>/);
+  const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
+  assert.match(page, /name="recapFilter" value="tous" checked/, 'le filtre coché d\'office montre tous les décomptes');
 });
 

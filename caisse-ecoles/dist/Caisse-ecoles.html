@@ -583,6 +583,7 @@ h3.regbloc .legend { font-weight: 400; }
 .dgeo-pending .item + .item { border-top: 1px solid var(--accent-soft-2); }
 .dgeo-pending .item .what { flex: 1 1 280px; }
 .dgeo-pending .item .what b { color: var(--accent); }
+.dgeo-pending .item .deja { display: block; color: var(--warn, #9a5b00); font-weight: 600; }
 
 /* ---------------------------------------------------------------- écran des pièces scannées */
 /* Quel papier va où : en tête de Pièces scannées et de la Boîte de réception, les trois chemins
@@ -1554,9 +1555,9 @@ table.denoms tfoot tr.grand td { font-size: 17px; color: var(--accent); padding-
     <div class="hint" style="margin-bottom:12px">Chaque décompte passé en pièce DECOMPTE dans Caisse écoles (année du journal ouvert) apparaît ici. Cochez ceux à reprendre, puis générez le document : n° de chaque décompte, montant et total, prêt à être remis avec les pièces.</div>
     <div class="toolbar top">
       <div class="choice seg" id="recapFilter" style="margin:0">
-        <label><input type="radio" name="recapFilter" value="course" checked> Courses d'école</label>
-        <label><input type="radio" name="recapFilter" value="camp"> Camps</label>
-        <label><input type="radio" name="recapFilter" value="tous"> Les deux</label>
+        <label><input type="radio" name="recapFilter" value="tous" checked> Tous <span class="legend" data-recap-n="tous"></span></label>
+        <label><input type="radio" name="recapFilter" value="course"> Courses d'école <span class="legend" data-recap-n="course"></span></label>
+        <label><input type="radio" name="recapFilter" value="camp"> Camps <span class="legend" data-recap-n="camp"></span></label>
       </div>
       <button type="button" class="small ghost" id="btnRecapAll">Tout cocher</button>
       <button type="button" class="small ghost" id="btnRecapNone">Tout décocher</button>
@@ -1565,7 +1566,7 @@ table.denoms tfoot tr.grand td { font-size: 17px; color: var(--accent); padding-
     </div>
     <div class="table-wrap">
       <table class="entries journal" id="recapTable">
-        <thead><tr><th></th><th>N°</th><th>Date</th><th>Décompte</th><th>Enseignant-e</th><th>Réf. DGEO</th><th>Sens</th><th class="num">Montant</th></tr></thead>
+        <thead><tr><th></th><th>N°</th><th>Date</th><th>Décompte</th><th>Enseignant-e</th><th>Réf. DGEO</th><th>Sens</th><th class="num" title="Total du décompte DGEO : ce que l'État rembourse à la commune">Part État</th><th class="num" title="Montant de la pièce dans la caisse">Montant caisse</th></tr></thead>
         <tbody id="recapBody"></tbody>
       </table>
     </div>
@@ -20710,7 +20711,17 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     const normal = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const left = 56; const right = A4[0] - 56; const top = A4[1] - 56; const bottom = 60;
-    const cols = [
+    // opts.partsEtat : Map id de pièce → part de l'État (total du décompte DGEO), colonne en plus
+    const etat = opts.partsEtat || null;
+    const cols = etat ? [
+      { key: 'no', label: 'N°', w: 30, align: 'right' },
+      { key: 'date', label: 'Date', w: 58 },
+      { key: 'desc', label: 'Décompte', w: 150 },
+      { key: 'personne', label: 'Enseignant-e', w: 74 },
+      { key: 'ref', label: 'Réf. DGEO', w: 58 },
+      { key: 'etat', label: 'Part État', w: 56, align: 'right' },
+      { key: 'montant', label: 'Montant CHF', w: right - left - (30 + 58 + 150 + 74 + 58 + 56), align: 'right' },
+    ] : [
       { key: 'no', label: 'N°', w: 34, align: 'right' },
       { key: 'date', label: 'Date', w: 62 },
       { key: 'desc', label: 'Décompte', w: 188 },
@@ -20718,6 +20729,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       { key: 'ref', label: 'Réf. DGEO', w: 58 },
       { key: 'montant', label: 'Montant CHF', w: right - left - (34 + 62 + 188 + 84 + 58), align: 'right' },
     ];
+    const col = (k) => cols.findIndex((c) => c.key === k);
     const rows = pieces.slice().sort((a, b) => (a.no == null ? 1e9 : a.no) - (b.no == null ? 1e9 : b.no)).map((p) => ({
       no: p.no == null ? '' : String(p.no),
       date: P.isoToDisplay(p.date),
@@ -20725,9 +20737,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       personne: p.personne || '',
       ref: p.ref || '',
       montant: fmtCHF(p.montant).replace('CHF ', ''),
+      etat: etat && etat.has(p.id) ? fmtCHF(etat.get(p.id)).replace('CHF ', '') : '–',
+      etatValue: etat && etat.has(p.id) ? Number(etat.get(p.id)) || 0 : null,
       sens: p.sens,
       value: Number(p.montant) || 0,
     }));
+    const totalEtat = etat ? P.round2(rows.reduce((s, r) => s + (r.etatValue || 0), 0)) : null;
     const total = P.round2(rows.reduce((s, r) => s + r.value, 0));
     const sorties = P.round2(rows.filter((r) => r.sens === 'credit').reduce((s, r) => s + r.value, 0));
     const entrees = P.round2(rows.filter((r) => r.sens === 'debit').reduce((s, r) => s + r.value, 0));
@@ -20755,22 +20770,23 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     }
     header();
     for (const r of rows) {
-      const descLines = wrap(normal, size, r.desc, cols[2].w - 2 * pad);
-      const persLines = wrap(normal, size, r.personne, cols[3].w - 2 * pad);
+      const descLines = wrap(normal, size, r.desc, cols[col('desc')].w - 2 * pad);
+      const persLines = wrap(normal, size, r.personne, cols[col('personne')].w - 2 * pad);
       const n = Math.max(1, descLines.length, persLines.length);
       const h = n * lineH + pad;
       if (y - h < bottom + 30) header();
-      rightText(normal, r.no, cellX(0) + cols[0].w - pad, y - lineH + 3);
-      text(normal, r.date, cellX(1) + pad, y - lineH + 3);
-      descLines.forEach((l, k) => text(normal, l, cellX(2) + pad, y - lineH * (k + 1) + 3));
-      persLines.forEach((l, k) => text(normal, l, cellX(3) + pad, y - lineH * (k + 1) + 3));
-      text(normal, r.ref, cellX(4) + pad, y - lineH + 3, 8.5, GREY);
+      rightText(normal, r.no, cellX(col('no')) + cols[col('no')].w - pad, y - lineH + 3);
+      text(normal, r.date, cellX(col('date')) + pad, y - lineH + 3);
+      descLines.forEach((l, k) => text(normal, l, cellX(col('desc')) + pad, y - lineH * (k + 1) + 3));
+      persLines.forEach((l, k) => text(normal, l, cellX(col('personne')) + pad, y - lineH * (k + 1) + 3));
+      text(normal, r.ref, cellX(col('ref')) + pad, y - lineH + 3, 8.5, GREY);
+      if (etat) rightText(normal, r.etat, cellX(col('etat')) + cols[col('etat')].w - pad, y - lineH + 3, size, GREY);
       rightText(r.sens === 'debit' ? normal : bold, r.montant, right - pad, y - lineH + 3);
       y -= h;
       page.drawLine({ start: { x: left, y: y + 1 }, end: { x: right, y: y + 1 }, thickness: 0.4, color: rgb(0.85, 0.87, 0.9) });
     }
     // total
-    if (y - 2 * lineH - 10 < bottom + 30) header();
+    if (y - 3 * lineH - 10 < bottom + 30) header();
     y -= 6;
     page.drawLine({ start: { x: left, y: y + 2 }, end: { x: right, y: y + 2 }, thickness: 1, color: BLACK });
     y -= lineH + 2;
@@ -20780,6 +20796,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       y -= lineH;
       text(normal, `dont sorties de caisse ${fmtCHF(sorties)} et entrées en caisse ${fmtCHF(entrees)}`, left + pad, y, 8.5, GREY);
     }
+    if (etat) {
+      y -= lineH;
+      text(normal, `Part de l'État (décomptes DGEO) : ${fmtCHF(totalEtat)}`, left + pad, y, 8.5, GREY);
+    }
     // pieds de page
     pages.forEach((pg, i) => {
       const s = safe(normal, `${title} – page ${i + 1} / ${pages.length}`);
@@ -20787,7 +20807,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       pg.drawText(safe(normal, 'Caisse écoles – Compta Blonay'), { x: left, y: 30, size: 8, font: normal, color: GREY });
     });
     const bytes = await doc.save();
-    return { bytes, pages: doc.getPageCount(), total, sorties, entrees };
+    return { bytes, pages: doc.getPageCount(), total, sorties, entrees, totalEtat };
   }
 
   /**
@@ -20951,8 +20971,25 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   const PIECE_RE = /PI[EÈ]CE\s*COMPTABLE/i;
   const COLS_RE = /\b(DOIT|AVOIR|SOMME)\b/i;
 
-  /** Pour chaque page : { index, text, form, hasText } ; form = fiche PIÈCE COMPTABLE reconnue. */
-  async function inspect(bytes) {
+  // Reconnaissance stricte : cette page sera RETIRÉE du dossier avant l'analyse de Décompte DGEO.
+  // L'analyseur des pièces scannées, lui, accepte une page qui contient seulement « doit »,
+  // « avoir » et « somme » — trois mots ordinaires qui suffisaient à faire disparaître le
+  // formulaire de couverture d'une course d'école.
+  function estPieceComptable(text, words, vp, numero) {
+    if (!PIECE_RE.test(text)) return false;
+    let lu = false;
+    try { lu = !!P.analyzePage({ pageNumber: numero, width: vp.width, height: vp.height, words }); } catch (e) { lu = false; }
+    return lu || COLS_RE.test(text);
+  }
+
+  /**
+   * Pour chaque page : { index, text, form, hasText } ; form = fiche PIÈCE COMPTABLE reconnue.
+   * opts.lireImage(pdfPage, viewport) : lecture de l'image (OCR) d'une page sans texte, qui rend
+   * des mots en points PDF ({ str, x, y, h }). Un dossier sortant du copieur n'a aucun texte : la
+   * première page est alors lue sur l'image (pages[0].lue = true) plutôt que supposée.
+   */
+  async function inspect(bytes, opts) {
+    opts = opts || {};
     const doc = await pdfjsLib.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, verbosity: 0 }).promise;
     const pages = [];
     try {
@@ -20962,17 +20999,20 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         const tc = await page.getTextContent();
         const words = P.itemsFromTextContent(tc, vp, pdfjsLib.Util);
         const text = words.map((w) => w.str).join(' ');
-        // Reconnaissance stricte : cette page sera RETIRÉE du dossier avant l'analyse de Décompte
-        // DGEO. L'analyseur des pièces scannées, lui, accepte une page qui contient seulement
-        // « doit », « avoir » et « somme » — trois mots ordinaires qui suffisaient à faire
-        // disparaître le formulaire de couverture d'une course d'école.
-        let form = PIECE_RE.test(text);
-        if (form) {
-          let lu = false;
-          try { lu = !!P.analyzePage({ pageNumber: i, width: vp.width, height: vp.height, words }); } catch (e) { lu = false; }
-          form = lu || COLS_RE.test(text);
-        }
-        pages.push({ index: i - 1, text, form, hasText: text.replace(/\s+/g, '').length > 20 });
+        pages.push({ index: i - 1, text, form: estPieceComptable(text, words, vp, i), hasText: text.replace(/\s+/g, '').length > 20 });
+      }
+      // Scan sans aucun texte (copieur) : la première page était retirée « parce que c'est
+      // d'habitude la pièce comptable ». Un vrai dossier arrive pourtant souvent sans elle, et
+      // c'est alors le formulaire de la commune (effectifs, dépenses) qui disparaissait ; il
+      // fallait tout faire relire, deux fois le temps pour 85 pages. On la lit donc sur l'image.
+      if (opts.lireImage && pages.length > 1 && !pages.some((p) => p.hasText)) {
+        try {
+          const page = await doc.getPage(1);
+          const vp = page.getViewport({ scale: 1 });
+          const words = (await opts.lireImage(page, vp)) || [];
+          const text = words.map((w) => w.str).join(' ');
+          Object.assign(pages[0], { text, lue: true, form: estPieceComptable(text, words, vp, 1) });
+        } catch (e) { pages[0].lueErreur = e && e.message ? e.message : String(e); }
       }
     } finally {
       try { if (doc.destroy) await doc.destroy(); } catch (e) { /* ignore */ }
@@ -20982,7 +21022,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 
   /**
    * Retire les pages de pièce comptable du dossier. opts.skipFirst : si aucune page n'a de texte
-   * lisible, retirer la première page (le dossier scanné commence toujours par la pièce comptable).
+   * lisible et que la première ne peut pas être lue sur l'image (opts.lireImage absent ou en
+   * échec), retirer la première page (c'est d'habitude la pièce comptable).
    * Renvoie { bytes, removed: [n° de page, base 1], total, reason, supposee } ; bytes inchangé si
    * rien n'est retiré. supposee : la page a été retirée sans avoir été reconnue (scan sans texte) —
    * la page de Décompte DGEO le dit, puisque ce peut être le formulaire de couverture.
@@ -20990,17 +21031,18 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   async function clean(bytes, opts) {
     opts = opts || {};
     let pages;
-    try { pages = await inspect(bytes); } catch (e) { return { bytes, removed: [], total: 0, reason: `PDF illisible (${e && e.message ? e.message : e})` }; }
+    try { pages = await inspect(bytes, opts); } catch (e) { return { bytes, removed: [], total: 0, reason: `PDF illisible (${e && e.message ? e.message : e})` }; }
     const total = pages.length;
     let removed = pages.filter((p) => p.form).map((p) => p.index);
     let reason = removed.length ? (removed.length > 1 ? 'pièces comptables reconnues' : 'pièce comptable reconnue') : '';
+    if (pages[0] && pages[0].lue) reason = pages[0].form ? 'pièce comptable reconnue sur l\'image de la première page' : 'première page lue sur l\'image : ce n\'est pas une pièce comptable, elle est gardée';
     let supposee = false;
-    if (!removed.length && total > 1 && opts.skipFirst && !pages.some((p) => p.hasText)) {
+    if (!removed.length && total > 1 && opts.skipFirst && !pages.some((p) => p.hasText) && !(pages[0] && pages[0].lue)) {
       removed = [0];
       reason = 'première page retirée (dossier scanné sans texte lisible)';
       supposee = true;
     }
-    if (!removed.length) return { bytes, removed: [], total, reason: 'aucune pièce comptable reconnue' };
+    if (!removed.length) return { bytes, removed: [], total, reason: reason || 'aucune pièce comptable reconnue', supposee: false };
     if (removed.length >= total) return { bytes, removed: [], total, reason: 'toutes les pages sont des pièces comptables : dossier transmis tel quel' };
     const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
     const out = await PDFDocument.create();
@@ -21011,7 +21053,23 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     return { bytes: outBytes, removed: removed.map((i) => i + 1), total, reason, supposee };
   }
 
-  return { inspect, clean };
+  /**
+   * Réponse à la passerelle de Décompte DGEO (main.js, « dgeo:clean-result ») pour une demande
+   * { id, bytes, skipFirst }. « supposee » y est transmis : la page de Décompte DGEO dit alors que
+   * la page a été retirée sans avoir été reconnue. Ce drapeau se perdait en route, et la page
+   * affirmait « PIÈCE COMPTABLE lu sur la page » pour un formulaire retiré à l'aveugle.
+   */
+  async function repondre(req, opts) {
+    const result = { id: req.id, bytes: null, removed: [], total: 0, reason: '', supposee: false };
+    try {
+      const r = await clean(req.bytes, { skipFirst: !!req.skipFirst, lireImage: opts && opts.lireImage });
+      result.removed = r.removed; result.total = r.total; result.reason = r.reason; result.supposee = !!r.supposee;
+      if (r.removed.length) result.bytes = r.bytes;
+    } catch (e) { result.reason = `nettoyage impossible : ${e && e.message ? e.message : e}`; }
+    return result;
+  }
+
+  return { inspect, clean, repondre };
 });
 
 </script>
@@ -24606,15 +24664,18 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     // dossier PDF déposé dans Décompte DGEO : la passerelle le confie à cette page, qui retire les
     // pages « PIÈCE COMPTABLE » (src/dossier.js) avant l'analyse
     if (window.CaisseDgeo.onClean && window.CaisseDossier) {
-      window.CaisseDgeo.onClean(async (req) => {
-        const result = { id: req.id, bytes: null, removed: [], total: 0, reason: '' };
-        try {
-          const r = await window.CaisseDossier.clean(req.bytes, { skipFirst: !!req.skipFirst });
-          result.removed = r.removed; result.total = r.total; result.reason = r.reason;
-          if (r.removed.length) result.bytes = r.bytes;
-        } catch (e) { result.reason = `nettoyage impossible : ${e && e.message ? e.message : e}`; }
-        window.CaisseDgeo.cleanResult(result);
-      });
+      // Dossier sorti du copieur, sans texte : la première page est lue sur l'image (OCR de cette
+      // page) avant d'être retirée. On la retirait « parce que c'est d'habitude la pièce
+      // comptable », et c'était souvent le formulaire de la commune qui disparaissait.
+      let moteurDossier = null;
+      const lireImage = O && O.available && O.available() ? async (pdfPage) => {
+        if (!moteurDossier) moteurDossier = O.createEngine();
+        const engine = await moteurDossier;
+        const raw = await O.renderPage(pdfPage, O.SCALE);
+        let pre = null;
+        return O.readFullPage(engine, () => pre || (pre = O.preprocessCanvas(raw)));
+      } : null;
+      window.CaisseDgeo.onClean(async (req) => { window.CaisseDgeo.cleanResult(await window.CaisseDossier.repondre(req, { lireImage })); });
     }
     const cleanInfo = document.getElementById('dgeoCleanInfo');
     if (window.CaisseDgeo.onCleaned && cleanInfo) {
@@ -26466,14 +26527,30 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   /* ---------------- Récapitulatif des décomptes ---------------- */
   // Les pièces DECOMPTE de l'année, filtrées (courses d'école / camps / les deux), cochées ou non,
   // puis un PDF : n° de chaque décompte, montant, total.
-  const recap = { filter: 'course', selected: new Set(), seen: new Set() };
+  // Tous les décomptes d'abord : avec « Courses d'école » choisi d'office, le camp que l'on venait
+  // de passer en caisse n'y était pas (« Aucun décompte »), et rien ne disait qu'il fallait
+  // changer de filtre. Chaque filtre dit combien il en montre.
+  const recap = { filter: 'tous', selected: new Set(), seen: new Set() };
   const RECAP_LABEL = { course: "Courses d'école", camp: 'Camps', tous: "Courses d'école et camps" };
-  function recapPieces() {
-    return state.reg.pieces.filter((p) => p.type === 'DECOMPTE' && (recap.filter === 'tous' || kindOfObjet(p.objet) === (recap.filter === 'camp' ? 'Camp' : "Course d'école")));
+  const recapDuFiltre = (filtre) => state.reg.pieces.filter((p) => p.type === 'DECOMPTE' && (filtre === 'tous' || kindOfObjet(p.objet) === (filtre === 'camp' ? 'Camp' : "Course d'école")));
+  function recapPieces() { return recapDuFiltre(recap.filter); }
+  /**
+   * La part de l'État (total du décompte DGEO) d'une pièce DECOMPTE, d'après le décompte qui l'a
+   * créée ; null si on ne la connaît pas (pièce saisie à la main, ou fichier HTML seul). Le
+   * récapitulatif ne montrait que le montant de la caisse : ce que l'État doit rembourser pour
+   * l'année ne se lisait nulle part, et un décompte refait ne s'y voyait pas.
+   */
+  function partEtat(p) {
+    // le décompte le plus récent de cette pièce : un décompte refait (dossier redéposé) puis
+    // rattaché à la pièce existante remplace l'ancien, dont la part de l'État restait affichée
+    const l = (state.dgeo.list || []).slice().sort((x, y) => String(y.capturedAt || '').localeCompare(String(x.capturedAt || '')));
+    const d = l.find((x) => x.pieceId === p.id) || (p.ref ? l.find((x) => x.saisi && String(x.numero || x.filename || '').trim() === String(p.ref).trim()) : null);
+    return d && d.total != null && !Number.isNaN(Number(d.total)) ? Number(d.total) : null;
   }
   function renderRecap() {
     if (!els.recapBody || !state.reg) return;
     els.recapYear.textContent = String(state.reg.annee);
+    for (const n of els.recapFilter.querySelectorAll('[data-recap-n]')) n.textContent = `(${recapDuFiltre(n.dataset.recapN).length})`;
     const pieces = recapPieces();
     // une pièce vue pour la première fois est cochée d'office
     for (const p of pieces) if (!recap.seen.has(p.id)) { recap.seen.add(p.id); recap.selected.add(p.id); }
@@ -26481,14 +26558,19 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       const on = recap.selected.has(p.id);
       return `<tr data-id="${p.id}" class="${on ? '' : 'off'}"><td class="sel"><input type="checkbox" data-recap="${p.id}"${on ? ' checked' : ''} aria-label="Reprendre la pièce n° ${p.no}"></td>` +
         `<td>${p.no == null ? '' : p.no}</td><td>${escapeHtml(P.isoToDisplay(p.date))}</td><td class="libelle" title="${escapeHtml(F.recapDescription(p))}">${escapeHtml(F.recapDescription(p))}</td>` +
-        `<td>${escapeHtml(p.personne)}</td><td>${p.ref ? `<span class="tag">${escapeHtml(p.ref)}</span>` : ''}</td><td class="legend">${p.sens === 'debit' ? 'entrée' : 'sortie'}</td><td class="num">${fmtCHF(p.montant)}</td></tr>`;
-    }).join('') || `<tr><td colspan="8" class="legend">Aucun décompte ${recap.filter === 'course' ? 'de course d\'école' : recap.filter === 'camp' ? 'de camp' : ''} dans le journal ${state.reg.annee}. Les pièces de type DECOMPTE apparaissent ici.</td></tr>`;
+        `<td>${escapeHtml(p.personne)}</td><td>${p.ref ? `<span class="tag">${escapeHtml(p.ref)}</span>` : ''}</td><td class="legend">${p.sens === 'debit' ? 'entrée' : 'sortie'}</td>` +
+        `<td class="num legend">${partEtat(p) == null ? '–' : fmtCHF(partEtat(p))}</td><td class="num">${fmtCHF(p.montant)}</td></tr>`;
+    }).join('') || `<tr><td colspan="9" class="legend">Aucun décompte ${recap.filter === 'course' ? 'de course d\'école' : recap.filter === 'camp' ? 'de camp' : ''} dans le journal ${state.reg.annee}. Les pièces de type DECOMPTE apparaissent ici.</td></tr>`;
     const sel = pieces.filter((p) => recap.selected.has(p.id));
     const total = P.round2(sel.reduce((s, p) => s + (Number(p.montant) || 0), 0));
-    els.recapSummary.innerHTML = pieces.length ? `<b>${sel.length}</b> sur ${pieces.length} décompte(s) coché(s) · total <b>${fmtCHF(total)}</b>` : '';
+    const etats = sel.map(partEtat);
+    const connus = etats.filter((x) => x != null);
+    const totalEtat = P.round2(connus.reduce((s, x) => s + x, 0));
+    els.recapSummary.innerHTML = pieces.length ? `<b>${sel.length}</b> sur ${pieces.length} décompte(s) coché(s) · total caisse <b>${fmtCHF(total)}</b>` +
+      (connus.length ? ` · part de l'État <b>${fmtCHF(totalEtat)}</b>${connus.length < sel.length ? ` (${sel.length - connus.length} inconnue${sel.length - connus.length > 1 ? 's' : ''})` : ''}` : '') : '';
     els.btnRecapPdf.disabled = !sel.length;
   }
-  els.recapFilter.addEventListener('change', () => { const r = els.recapFilter.querySelector('input:checked'); recap.filter = r ? r.value : 'course'; renderRecap(); });
+  els.recapFilter.addEventListener('change', () => { const r = els.recapFilter.querySelector('input:checked'); recap.filter = r ? r.value : 'tous'; renderRecap(); });
   els.btnRecapAll.addEventListener('click', () => { for (const p of recapPieces()) recap.selected.add(p.id); renderRecap(); });
   els.btnRecapNone.addEventListener('click', () => { for (const p of recapPieces()) recap.selected.delete(p.id); renderRecap(); });
   els.recapBody.addEventListener('change', (ev) => {
@@ -26502,7 +26584,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (!pieces.length) { notice('warn', 'Aucun décompte coché.'); return; }
     const title = `Récapitulatif des décomptes – ${RECAP_LABEL[recap.filter]} ${state.reg.annee}`;
     try {
-      const res = await F.buildRecapPdf(pieces, state.reg, { title });
+      const partsEtat = new Map(); for (const p of pieces) { const x = partEtat(p); if (x != null) partsEtat.set(p.id, x); }
+      const res = await F.buildRecapPdf(pieces, state.reg, { title, partsEtat: partsEtat.size ? partsEtat : null });
       const name = `${title}.pdf`;
       const saved = await saveBlob(new Blob([res.bytes], { type: 'application/pdf' }), name);
       if (saved === 'cancelled') return;
@@ -26964,6 +27047,13 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     window.CaisseDgeo.onNew((d) => {
       refreshDgeo().then(() => {
         if (!d || d.saisi) return;
+        const deja = pieceDejaEnCaisse(d);
+        if (deja) {
+          notice('warn', `<b>Décompte ${escapeHtml(dgeoLabel(d))} refait</b> : sa ${escapeHtml(decrirePiece(deja))} est déjà dans le journal. Part de l'État maintenant : CHF ${d.total != null ? fmtCHF(d.total) : '–'}.`,
+            { id: `dgeo:${d.id}`, actions: [{ texte: `Ouvrir la pièce n° ${deja.no}`, principal: true, faire: () => rattacherDecompte(d, deja) }] });
+          dgeoAnnonces.add(d.id);
+          return;
+        }
         // Le message se voit depuis Décompte DGEO même (sous sa page) et mène à la suite : sans lui,
         // qui ne connaissait pas ce pont retapait le décompte à la main, ou l'oubliait.
         notice('ok', `<b>Décompte ${escapeHtml(dgeoLabel(d))} terminé</b>${d.excel ? ` — fichier Excel enregistré : <code>${escapeHtml(d.excel)}</code>` : ''}.<br>`
@@ -26975,6 +27065,34 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     refreshDgeo();
   }
   const dgeoAnnonces = new Set(); // décomptes dont le message « terminé » est à l'écran
+  /**
+   * La pièce DECOMPTE déjà passée en caisse pour ce dossier, s'il y en a une : même n° de décompte
+   * (réf. DGEO), ou pièce liée à ce décompte. Un dossier déposé une seconde fois dans Décompte DGEO
+   * (pour le corriger, ou par erreur) devient un nouveau décompte « à saisir » : « Créer la pièce »
+   * faisait alors une seconde pièce pour la même course, comptée deux fois dans le journal et
+   * dans le récapitulatif, sans un mot.
+   */
+  function pieceDejaEnCaisse(d) {
+    if (!state.reg || !d) return null;
+    const ref = String(d.numero || d.filename || '').trim();
+    return state.reg.pieces.find((p) => p.type === 'DECOMPTE' && ((d.pieceId && p.id === d.pieceId) || (ref && String(p.ref || '').trim() === ref))) || null;
+  }
+  const decrirePiece = (p) => `pièce n° ${p.no}${p.date ? ` du ${P.isoToDisplay(p.date)}` : ''}, CHF ${fmtCHF(p.montant)}`;
+  /** Le décompte refait est le même que celui de cette pièce : il s'y rattache, et la pièce s'ouvre pour vérifier son montant. */
+  async function rattacherDecompte(d, p) {
+    if (!abandonnerFiche()) return;
+    if (window.CaisseDgeo) { try { await window.CaisseDgeo.mark(d.id, { saisi: true, pieceId: p.id }); } catch (e) { /* ignore */ } }
+    await refreshDgeo();
+    if (A.showPanel) A.showPanel('panelSaisie');
+    state.editingId = p.id; state.pending = []; state.retires = new Set(); state.dgeo.current = null;
+    fillForm(p);
+    els.ficheTitle.textContent = `n° ${p.no} (modification)`;
+    montrerErreurs([]);
+    afficherMode();
+    renderJournal();
+    notice('warn', `Décompte ${escapeHtml(dgeoLabel(d))} rattaché à sa ${escapeHtml(decrirePiece(p))}. La part de l'État est maintenant de CHF ${d.total != null ? fmtCHF(d.total) : '–'} : vérifiez le montant de la pièce, puis enregistrez.`);
+    $('ficheCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   /** « Créer la pièce maintenant » : la Saisie des pièces, et la fiche pré-remplie depuis ce décompte. */
   function creerPieceDecompte(id) {
     if (A.showPanel) A.showPanel('panelSaisie');
@@ -26985,6 +27103,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (!window.CaisseDgeo) return;
     try { state.dgeo.list = await window.CaisseDgeo.list(); } catch (e) { state.dgeo.list = []; }
     renderDgeo();
+    renderRecap(); // la part de l'État vient de ces décomptes
   }
   function renderDgeo() {
     const pending = state.dgeo.list.filter((d) => !d.saisi);
@@ -26993,11 +27112,13 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (window.CaisseAvis && window.CaisseAvis.retirer) for (const id of dgeoAnnonces) if (!pending.some((d) => d.id === id)) { window.CaisseAvis.retirer(`dgeo:${id}`); dgeoAnnonces.delete(id); }
     if (!pending.length) { els.dgeoPending.classList.add('hidden'); els.dgeoPending.innerHTML = ''; return; }
     els.dgeoPending.innerHTML = `<div class="legend">Décompte${pending.length > 1 ? 's' : ''} terminé${pending.length > 1 ? 's' : ''} dans Décompte DGEO, à passer en pièce comptable :</div>` +
-      pending.slice().reverse().map((d) => `<div class="item"><span class="what"><b>${escapeHtml(dgeoLabel(d))}</b>` +
-        `<span class="legend"> · part État ${d.total != null ? fmtCHF(d.total) : '–'}${d.form_total != null ? ` · dépenses du formulaire ${fmtCHF(d.form_total)}` : ''}${d.date_debut ? ` · ${escapeHtml(d.date_debut)}${d.date_fin && d.date_fin !== d.date_debut ? `–${escapeHtml(d.date_fin)}` : ''}` : ''}</span></span>` +
-        `<button type="button" class="small" data-dgeo-use="${escapeHtml(d.id)}">Créer la pièce</button>` +
+      pending.slice().reverse().map((d) => { const deja = pieceDejaEnCaisse(d); return `<div class="item"><span class="what"><b>${escapeHtml(dgeoLabel(d))}</b>` +
+        `<span class="legend"> · part État ${d.total != null ? fmtCHF(d.total) : '–'}${d.form_total != null ? ` · dépenses du formulaire ${fmtCHF(d.form_total)}` : ''}${d.date_debut ? ` · ${escapeHtml(d.date_debut)}${d.date_fin && d.date_fin !== d.date_debut ? `–${escapeHtml(d.date_fin)}` : ''}` : ''}</span>` +
+        `${deja ? `<span class="deja"> Déjà en caisse : ${escapeHtml(decrirePiece(deja))}. Décompte refait ?</span>` : ''}</span>` +
+        (deja ? `<button type="button" class="small primary" data-dgeo-rattacher="${escapeHtml(d.id)}" title="C'est le même décompte : ouvrir la pièce n° ${deja.no} pour vérifier son montant">Ouvrir la pièce n° ${deja.no}</button>` : '') +
+        `<button type="button" class="small" data-dgeo-use="${escapeHtml(d.id)}">${deja ? 'Créer une autre pièce' : 'Créer la pièce'}</button>` +
         `${d.excel ? `<button type="button" class="small" data-dgeo-excel="${escapeHtml(d.id)}">Ouvrir l'Excel</button>` : ''}` +
-        `<button type="button" class="small" data-dgeo-forget="${escapeHtml(d.id)}" title="Ne pas créer de pièce pour ce décompte">Ignorer</button></div>`).join('');
+        `<button type="button" class="small" data-dgeo-forget="${escapeHtml(d.id)}" title="Ne pas créer de pièce pour ce décompte">Ignorer</button></div>`; }).join('');
     els.dgeoPending.classList.remove('hidden');
   }
   els.dgeoPending.addEventListener('click', async (ev) => {
@@ -27006,6 +27127,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (b.dataset.dgeoUse) {
       const d = state.dgeo.list.find((x) => x.id === b.dataset.dgeoUse);
       if (d) useDecompte(d);
+    } else if (b.dataset.dgeoRattacher) {
+      const d = state.dgeo.list.find((x) => x.id === b.dataset.dgeoRattacher);
+      const deja = d && pieceDejaEnCaisse(d);
+      if (deja) await rattacherDecompte(d, deja);
     } else if (b.dataset.dgeoExcel) {
       // true, ou { message } : la liste est partagée, le fichier a pu être enregistré sur un autre poste
       const r = await window.CaisseDgeo.openExcel(b.dataset.dgeoExcel);
@@ -27018,7 +27143,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   });
   /** Remplit la fiche depuis un décompte DGEO ; la personne vérifie le montant, le sens et le compte, puis enregistre. */
   function useDecompte(d) {
-    if (!state.reg || !abandonnerFiche()) return null;
+    if (!state.reg) return null;
+    const deja = pieceDejaEnCaisse(d);
+    if (deja && !confirm(`Le décompte ${dgeoLabel(d)} a déjà sa pièce dans le journal ${state.reg.annee} : ${decrirePiece(deja)}.\n\nCréer une seconde pièce pour le même décompte ?\n\nOK : créer une seconde pièce.   Annuler : ne rien créer (« Ouvrir la pièce n° ${deja.no} » permet de corriger la première).`)) return null;
+    if (!abandonnerFiche()) return null;
     const { piece, amounts, amountSource } = R.pieceFromDecompte(d, state.reg);
     if (P.correctPerson && piece.personne) { const c = P.correctPerson(piece.personne, P.buildIndex(vocab())); if (c) piece.personne = c; }
     piece.libelle = R.composeLibelle(piece);

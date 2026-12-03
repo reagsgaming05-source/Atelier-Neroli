@@ -2609,15 +2609,18 @@
     // dossier PDF déposé dans Décompte DGEO : la passerelle le confie à cette page, qui retire les
     // pages « PIÈCE COMPTABLE » (src/dossier.js) avant l'analyse
     if (window.CaisseDgeo.onClean && window.CaisseDossier) {
-      window.CaisseDgeo.onClean(async (req) => {
-        const result = { id: req.id, bytes: null, removed: [], total: 0, reason: '' };
-        try {
-          const r = await window.CaisseDossier.clean(req.bytes, { skipFirst: !!req.skipFirst });
-          result.removed = r.removed; result.total = r.total; result.reason = r.reason;
-          if (r.removed.length) result.bytes = r.bytes;
-        } catch (e) { result.reason = `nettoyage impossible : ${e && e.message ? e.message : e}`; }
-        window.CaisseDgeo.cleanResult(result);
-      });
+      // Dossier sorti du copieur, sans texte : la première page est lue sur l'image (OCR de cette
+      // page) avant d'être retirée. On la retirait « parce que c'est d'habitude la pièce
+      // comptable », et c'était souvent le formulaire de la commune qui disparaissait.
+      let moteurDossier = null;
+      const lireImage = O && O.available && O.available() ? async (pdfPage) => {
+        if (!moteurDossier) moteurDossier = O.createEngine();
+        const engine = await moteurDossier;
+        const raw = await O.renderPage(pdfPage, O.SCALE);
+        let pre = null;
+        return O.readFullPage(engine, () => pre || (pre = O.preprocessCanvas(raw)));
+      } : null;
+      window.CaisseDgeo.onClean(async (req) => { window.CaisseDgeo.cleanResult(await window.CaisseDossier.repondre(req, { lireImage })); });
     }
     const cleanInfo = document.getElementById('dgeoCleanInfo');
     if (window.CaisseDgeo.onCleaned && cleanInfo) {

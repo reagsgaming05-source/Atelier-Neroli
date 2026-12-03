@@ -654,9 +654,9 @@
     <div class="hint" style="margin-bottom:12px">Chaque décompte passé en pièce DECOMPTE dans Caisse écoles (année du journal ouvert) apparaît ici. Cochez ceux à reprendre, puis générez le document : n° de chaque décompte, montant et total, prêt à être remis avec les pièces.</div>
     <div class="toolbar top">
       <div class="choice seg" id="recapFilter" style="margin:0">
-        <label><input type="radio" name="recapFilter" value="course" checked> Courses d'école</label>
-        <label><input type="radio" name="recapFilter" value="camp"> Camps</label>
-        <label><input type="radio" name="recapFilter" value="tous"> Les deux</label>
+        <label><input type="radio" name="recapFilter" value="tous" checked> Tous <span class="legend" data-recap-n="tous"></span></label>
+        <label><input type="radio" name="recapFilter" value="course"> Courses d'école <span class="legend" data-recap-n="course"></span></label>
+        <label><input type="radio" name="recapFilter" value="camp"> Camps <span class="legend" data-recap-n="camp"></span></label>
       </div>
       <button type="button" class="small ghost" id="btnRecapAll">Tout cocher</button>
       <button type="button" class="small ghost" id="btnRecapNone">Tout décocher</button>
@@ -665,7 +665,7 @@
     </div>
     <div class="table-wrap">
       <table class="entries journal" id="recapTable">
-        <thead><tr><th></th><th>N°</th><th>Date</th><th>Décompte</th><th>Enseignant-e</th><th>Réf. DGEO</th><th>Sens</th><th class="num">Montant</th></tr></thead>
+        <thead><tr><th></th><th>N°</th><th>Date</th><th>Décompte</th><th>Enseignant-e</th><th>Réf. DGEO</th><th>Sens</th><th class="num" title="Total du décompte DGEO : ce que l'État rembourse à la commune">Part État</th><th class="num" title="Montant de la pièce dans la caisse">Montant caisse</th></tr></thead>
         <tbody id="recapBody"></tbody>
       </table>
     </div>
