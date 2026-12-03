@@ -25,6 +25,42 @@ def test_take_adult_fares_plein_first_then_demi_capped_by_titres():
     assert take_adult_fares(fares, 0) == []
 
 
+def test_depense_des_seuls_enseignants_comptee_en_entier():
+    """R3 : ce qui ne concerne que les enseignant·e·s (« repas prof midi ») se compte en entier, en
+    saisie directe. Décompte fait à la main : « Pce 2 (3.60+20.30) » en Nourriture, direct. Le
+    logiciel n'avait que les tarifs par personne ou la règle de trois (3.60 + 20.30 partagés entre
+    41 personnes : 2.91)."""
+    cafe, repas = (piece(i, kind="facture", total=t, rubrique="Nourriture", numero="2", mode="entier") for i, t in ((1, 3.6), (2, 20.3)))
+    d = dossier([cafe, repas, piece(3, kind="facture", total=2303.9, rubrique="Nourriture", numero="1")], titres=5, eleves=34, autres=2, type_activite="camp")
+    assert [(r.rubrique, r.mode, r.libelle, r.cout_direct) for r in d.rows] == [
+        ("Nourriture", "direct", "Pce 2 (3.60+20.30)", 23.9), ("Nourriture", "prorata", "Pce 1", None)]
+    assert d.rows[0].formule == "3.60 + 20.30"
+    assert d.resultats[2].montant == 20.3 and "en entier" in d.resultats[2].texte
+    # un seul montant : « Pce 8 », comme à la main
+    d = dossier([piece(8, kind="facture", total=56.0, rubrique="Activité", mode="entier")], titres=5, eleves=34, autres=2)
+    assert [(r.libelle, r.cout_direct) for r in d.rows] == [("Pce 8", 56.0)]
+    # sans titré·e, rien
+    d = dossier([piece(8, kind="facture", total=56.0, rubrique="Activité", mode="entier")], titres=0, eleves=34, autres=2)
+    assert d.rows == [] and d.total == 0
+
+
+def test_facture_retenue_en_partie():
+    """R2 : facture mixte, seule la visite guidée compte (les entrées des élèves non). Décompte fait à
+    la main : « (200x0.9231) » dans la ligne Activité. Le logiciel ne connaissait que le total de la
+    pièce."""
+    musee = piece(21, kind="facture", total=545.0, currency="EUR", rubrique="Activité", montant_retenu=200.0)
+    d = dossier([piece(20, kind="facture", total=276.03, rubrique="Activité"), musee], titres=2, eleves=23, autres=0, taux_eur_chf=0.9231)
+    assert [(r.libelle, r.cout_total) for r in d.rows] == [("Pces 20-21 (276.03+(200.00x0.9231))", 460.65)]
+    assert "partie retenue 200.00 sur 545.00 EUR" in d.resultats[21].texte
+    # montant CHF débité connu (501.45 pour 545 EUR) : la partie est convertie au taux de ce débit
+    musee.total_chf = 501.45
+    compute_rows(d)
+    assert [(r.libelle, r.cout_total) for r in d.rows] == [("Pces 20-21 (276.03+(200.00x0.9201))", 460.05)]
+    # en francs : 60.00 retenus sur 336.00
+    d = dossier([piece(27, kind="facture", total=336.0, rubrique="Activité", montant_retenu=60.0)], titres=2, eleves=23, autres=0)
+    assert [(r.libelle, r.cout_total) for r in d.rows] == [("Pce 27", 60.0)]
+
+
 def test_effectifs_titres_et_total_des_personnes():
     """Titré·e·s = enseignant·e·s DGEO + enseignant·e·s J+S ; total = élèves + titré·e·s + moniteurs J+S
     + autres. 1000.00 ÷ (17 + 3 + 2 + 3) × 3 = 120.00."""

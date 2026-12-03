@@ -95,7 +95,11 @@ def propose(dossier: Dossier) -> None:
         adults = p.adult_fares()
         invites = [f for f in p.fares if f.category == "invite"]
         kids = [f for f in p.fares if f.category == "enfant"]
-        if adults:
+        if p.mode == "entier":
+            # dépense des seul·e·s enseignant·e·s, désignée à la lecture : comptée en entier
+            p.include = _montant_retenu(p) is not None
+            p.exclusion_reason = None if p.include else "Montant total illisible : à saisir ou à exclure"
+        elif adults:
             p.mode = "direct"
             p.include = True
             p.exclusion_reason = None
@@ -308,6 +312,31 @@ def _resultat_direct(taken: list[tuple[int, float, str]], rate: Optional[float],
     return ResultatPiece(montant=arrondi(montant), texte=texte)
 
 
+def _groupe(groups, rub: str, mode: str) -> dict:
+    return groups.setdefault((rub, mode), {"numeros": [], "ids": [], "parts": OrderedDict(), "entiers": [], "amounts": [], "details": [], "totals": []})
+
+
+def _montant_retenu(p: Piece) -> Optional[float]:
+    """Ce qui compte de la pièce, dans sa devise : la partie retenue (facture mixte), sinon le total."""
+    return p.montant_retenu if p.montant_retenu is not None else p.total
+
+
+def _en_chf(p: Piece, montant: float, rate: Optional[float], dossier: Dossier) -> tuple[float, str, bool]:
+    """Montant retenu en CHF, son texte dans le libellé, et s'il montre une conversion.
+
+    Pièce en EUR dont le montant CHF payé est connu (imprimé, relevé du même montant) et retenue en
+    entier : ce montant, tel quel, comme à la main. Convertie au taux, ou retenue en partie : la
+    conversion se voit, « 200.00x0.9231 »."""
+    if p.currency != "EUR":
+        chf = arrondi(montant)
+        return chf, _fmt(chf), False
+    chf = arrondi(montant * rate)
+    partielle = p.montant_retenu is not None and (p.total is None or abs(p.montant_retenu - p.total) > 0.004)
+    if _chf_debite(p, dossier) and not partielle:
+        return chf, _fmt(chf), False
+    return chf, f"{_fmt(montant)}x{_taux(rate, montant)}", True
+
+
 def compute_rows(dossier: Dossier) -> None:
     n = dossier.effectifs.titres
     warnings = [w for w in dossier.warnings if not w.startswith("[calcul]")]
@@ -328,8 +357,6 @@ def compute_rows(dossier: Dossier) -> None:
         if not p.numero:
             warnings.append("[calcul] Un justificatif compté est sans numéro : écrivez le n° inscrit sur le ticket (section 3).")
         rub = normalize_rubrique(p.rubrique, dossier.type_activite)
-        key = (rub, p.mode)
-        g = groups.setdefault(key, {"numeros": [], "ids": [], "parts": OrderedDict(), "amounts": [], "details": [], "totals": []})
         rate = _eur_rate_for(p, dossier)
         # (un tarif en EUR sur un billet lu en CHF faisait échouer tout le recalcul : « Le calcul
         # n'a pas pu être refait », faute de taux pour le convertir)
@@ -337,60 +364,59 @@ def compute_rows(dossier: Dossier) -> None:
             warnings.append(f"[calcul] Justificatif n° {num} en EUR sans taux de change : non compté. Indiquez le taux EUR → CHF (section 2).")
             resultats[p.id] = ResultatPiece(texte="indiquez le taux EUR → CHF (section 2).")
             continue
-        g["numeros"].append(num)
-        g["ids"].append(p.id)
         mode = p.mode
-        taken: list[tuple[int, float, str]] = []
-        adults_on_ticket = 0
         if mode == "direct":
             taken = take_adult_fares(p.fares, n)
             adults_on_ticket = sum(f.qty for f in p.adult_fares())
-            if not taken and n > 0:
-                # prix adulte inconnu : la pièce passe par la règle de trois sur son total (colonne H + formule)
+            if taken or n == 0:
+                g = _groupe(groups, rub, "direct")
+                g["numeros"].append(num)
+                g["ids"].append(p.id)
+                for q, unit, cur in taken:
+                    k = (unit, cur, rate if cur == "EUR" else None)
+                    g["parts"][k] = g["parts"].get(k, 0) + q
+                # coût total des billets (affiché à la page pour information ; la colonne H de l'Excel reste vide)
                 if p.total is not None:
-                    warnings.append(f"[calcul] Justificatif n° {num} : aucun tarif adulte lisible, son total ({_fmt(p.total)}) est partagé en règle de trois.")
-                    mode = "prorata"
-                else:
-                    warnings.append(f"[calcul] Justificatif n° {num} : aucun tarif adulte retenu et total illisible : non compté.")
-                    resultats[p.id] = ResultatPiece(texte="aucun tarif adulte lu, et le total est illisible.")
-                    # retirée du groupe : sinon son numéro figurait dans le libellé de la ligne
-                    # (« Pces 1-2 ») alors qu'elle ne compte pour rien
-                    g["numeros"].pop()
-                    g["ids"].pop()
-                    continue
-        if mode != p.mode:
-            g["numeros"].pop(); g["ids"].pop()
-            key = (rub, mode)
-            g = groups.setdefault(key, {"numeros": [], "ids": [], "parts": OrderedDict(), "amounts": [], "details": [], "totals": []})
+                    g["totals"].append(arrondi(p.total * rate) if p.currency == "EUR" else arrondi(p.total))
+                resultats[p.id] = _resultat_direct(taken, rate, n, adults_on_ticket) if taken else ResultatPiece(montant=0.0, texte=f"{_ens(n)} : rien pour l'État.")
+                continue
+            # prix adulte inconnu : la pièce passe par la règle de trois sur son total (colonne H + formule)
+            if p.total is None:
+                # (sans être annoncée dans le libellé de la ligne, puisqu'elle ne compte pour rien)
+                warnings.append(f"[calcul] Justificatif n° {num} : aucun tarif adulte retenu et total illisible : non compté.")
+                resultats[p.id] = ResultatPiece(texte="aucun tarif adulte lu, et le total est illisible.")
+                continue
+            warnings.append(f"[calcul] Justificatif n° {num} : aucun tarif adulte lisible, son total ({_fmt(p.total)}) est partagé en règle de trois.")
+            mode = "prorata"
+        avant = "Aucun tarif adulte lisible, le total est partagé : " if mode != p.mode else ""
+        montant = _montant_retenu(p)
+        if montant is None:
+            warnings.append(f"[calcul] Justificatif n° {num} : total illisible, non compté.")
+            resultats[p.id] = ResultatPiece(texte="total illisible, à saisir ci-dessus.")
+            continue
+        chf, texte, conversion = _en_chf(p, montant, rate, dossier)
+        if p.currency == "EUR":
+            avant += f"{_fmt(montant)} EUR = {_fmt(chf)} CHF ; "
+        if p.montant_retenu is not None and p.total is not None and abs(p.montant_retenu - p.total) > 0.004:
+            avant = f"partie retenue {_fmt(p.montant_retenu)} sur {_fmt(p.total)} {p.currency or 'CHF'} ; " + avant
+        if mode == "entier":
+            # dépense des seul·e·s enseignant·e·s : comptée en entier, en saisie directe
+            g = _groupe(groups, rub, "direct")
             g["numeros"].append(num)
             g["ids"].append(p.id)
-        avant = "Aucun tarif adulte lisible, le total est partagé : " if mode != p.mode else ""
-        if mode == "direct":
-            for q, unit, cur in taken:
-                k = (unit, cur, rate if cur == "EUR" else None)
-                g["parts"][k] = g["parts"].get(k, 0) + q
-            # coût total des billets (affiché à la page pour information ; la colonne H de l'Excel reste vide)
-            if p.total is not None:
-                g["totals"].append(arrondi(p.total * rate) if p.currency == "EUR" else arrondi(p.total))
-            resultats[p.id] = _resultat_direct(taken, rate, n, adults_on_ticket) if taken else ResultatPiece(montant=0.0, texte=f"{_ens(n)} : rien pour l'État.")
-        else:
-            if p.total is None:
-                warnings.append(f"[calcul] Justificatif n° {num} : total illisible, non compté.")
-                resultats[p.id] = ResultatPiece(texte="total illisible, à saisir ci-dessus.")
-                g["numeros"].pop()
-                g["ids"].pop()
+            if n == 0:
+                resultats[p.id] = ResultatPiece(montant=0.0, texte=f"{_ens(n)} : rien pour l'État.")
                 continue
-            if p.currency == "EUR":
-                chf = arrondi(p.total * rate)
-                # le montant débité tel quel, comme à la main ; sinon la conversion « 45.00x0.9387 »
-                debite = _chf_debite(p, dossier)
-                g["details"].append((num, _fmt(chf) if debite else f"{_fmt(p.total)}x{_taux(rate, p.total)}", not debite, chf))
-                g["amounts"].append(chf)
-                resultats[p.id] = _resultat_partage(chf, dossier, f"{avant}{_fmt(p.total)} EUR = {_fmt(chf)} CHF ; ")
-            else:
-                g["amounts"].append(arrondi(p.total))
-                g["details"].append((num, _fmt(arrondi(p.total)), False, arrondi(p.total)))
-                resultats[p.id] = _resultat_partage(arrondi(p.total), dossier, avant)
+            formule = f"{_fmt(montant)} EUR*{_taux(rate, montant)}" if conversion else _fmt(chf)
+            g["entiers"].append((num, chf, f"({texte})" if conversion else texte, formule))
+            resultats[p.id] = ResultatPiece(montant=chf, texte=f"{avant}{_fmt(chf)} en entier : dépense des enseignant·e·s seul·e·s")
+            continue
+        g = _groupe(groups, rub, "prorata")
+        g["numeros"].append(num)
+        g["ids"].append(p.id)
+        g["amounts"].append(chf)
+        g["details"].append((num, texte, conversion, chf))
+        resultats[p.id] = _resultat_partage(chf, dossier, avant)
 
     rows: list[DecompteRow] = []
     order = rubriques_for(dossier.type_activite)
@@ -398,7 +424,7 @@ def compute_rows(dossier: Dossier) -> None:
         if not g["ids"]:
             continue
         if mode == "direct":
-            terms = []
+            terms, formules = [], []
             total = 0.0
             for (unit, cur, rate), q in g["parts"].items():
                 if cur == "EUR":
@@ -407,12 +433,20 @@ def compute_rows(dossier: Dossier) -> None:
                 else:
                     chf = arrondi(q * unit)
                     terms.append(f"{q}*{_fmt(unit)}")
+                formules.append(terms[-1])
+                total += chf
+            # montants comptés en entier, dans l'ordre des numéros : « Pce 2 (3.60+20.30) »
+            for _, chf, texte, formule in sorted(g["entiers"], key=lambda x: _ordre_numero(x[0])):
+                terms.append(texte)
+                formules.append(formule)
                 total += chf
             if not terms:
                 continue
-            libelle = _libelle("+".join(terms), g["numeros"])
+            # un seul montant entier, en francs : le libellé n'a pas à le répéter (« Pce 8 »)
+            seul = not g["parts"] and len(g["entiers"]) == 1 and not g["entiers"][0][2].startswith("(")
+            libelle = _libelle("" if seul else "+".join(terms), g["numeros"])
             cout_total = arrondi(sum(g["totals"])) if g["totals"] else None
-            rows.append(DecompteRow(rubrique=rub, libelle=libelle, mode="direct", cout_total=cout_total, cout_direct=arrondi(total), pieces=g["ids"], formule=" + ".join(terms)))
+            rows.append(DecompteRow(rubrique=rub, libelle=libelle, mode="direct", cout_total=cout_total, cout_direct=arrondi(total), pieces=g["ids"], formule=" + ".join(formules)))
         else:
             total = arrondi(sum(g["amounts"]))
             # Les montants dans l'ordre des numéros de pièce, comme les numéros du libellé : « Pces 2+4

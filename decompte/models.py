@@ -78,6 +78,10 @@ FareCategory = Literal["plein", "demi", "enfant", "invite", "autre"]
 Currency = Literal["CHF", "EUR"]
 PieceKind = Literal["billet", "facture", "recepisse", "recu_carte", "taux_change", "autre"]
 Mode = Literal["direct", "prorata"]
+# Calcul d'une pièce : tarifs par personne (direct), montant partagé (prorata), ou montant entier
+# (entier : une dépense des seul·e·s enseignant·e·s, « repas prof midi », voiture de camp). Une pièce
+# « entier » donne une ligne en saisie directe dans l'Excel.
+PieceMode = Literal["direct", "prorata", "entier"]
 
 # La course d'école a droit à « Nourriture » comme le camp : un repas au restaurant ou de
 # grosses courses pour la classe y vont, pas dans « Autre ». Le modèle n'impose rien —
@@ -119,7 +123,11 @@ class Piece(BaseModel):
     rate: Optional[float] = None  # taux EUR→CHF trouvé sur la pièce
     fares: list[FareLine] = Field(default_factory=list)
     rubrique: str = "Autre"
-    mode: Mode = "prorata"
+    mode: PieceMode = "prorata"
+    # Partie du total retenue, dans la devise de la pièce (None : tout le total). Une facture mixte ne
+    # compte que pour ce qui concerne aussi les enseignant·e·s : la visite guidée (200 EUR) d'une
+    # facture qui compte aussi les entrées des élèves (545 EUR).
+    montant_retenu: Optional[float] = None
     include: bool = True
     exclusion_reason: Optional[str] = None
     notes: list[str] = Field(default_factory=list)

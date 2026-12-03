@@ -148,6 +148,17 @@ def test_colonne_h_comme_sur_les_decomptes_faits_a_la_main():
     assert ws["H16"].value == 450.0
 
 
+def test_montants_comptes_en_entier_dans_la_colonne_i():
+    from decompte.excel import _direct_formula
+
+    # « Pce 2 (3.60+20.30) » : la somme en formule ; « Pce 8 » : le montant seul (56), comme à la main
+    assert _direct_formula(DecompteRow(rubrique="Nourriture", libelle="Pce 2 (3.60+20.30)", mode="direct", cout_direct=23.9, formule="3.60 + 20.30")) == "=ROUND(3.60+20.30,2)"
+    assert _direct_formula(DecompteRow(rubrique="Voiture de camp", libelle="Pce 8", mode="direct", cout_direct=56.0, formule="56.00")) == 56.0
+    # partie d'une facture en EUR comptée en entier : la conversion reste dans la formule
+    assert _direct_formula(DecompteRow(rubrique="Activité", libelle="Pce 4", mode="direct", cout_direct=196.62,
+                                       formule="2*6.00 + 200.00 EUR*0.9231")) == "=ROUND(2*6.00+ROUND(200.00*0.9231,2),2)"
+
+
 def test_impression_en_tete_du_modele_et_une_page():
     import zipfile
 

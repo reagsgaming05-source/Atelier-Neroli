@@ -138,8 +138,10 @@ def _direct_formula(row) -> "str | float":
     detail = (row.formule or "").replace(" ", "")
     if not detail or len(detail) > 500:
         return amount
-    termes, total = [], Decimal(0)
     seul = "+" not in detail
+    if seul and "*" not in detail:
+        return amount  # un seul montant compté en entier (voiture de camp : 56) : le nombre, comme à la main
+    termes, total = [], Decimal(0)
     for term in detail.split("+"):
         eur = "EUR" in term
         expr = term.replace("EUR", "").replace("CHF", "")
