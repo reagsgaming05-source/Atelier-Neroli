@@ -2,8 +2,8 @@ from decompte.models import DecompteRow, Dossier, Effectifs, FareLine, Piece
 from decompte.rules import compute_rows, compute_total, propose, round_005, take_adult_fares
 
 
-def piece(id, kind="billet", fares=None, total=None, currency="CHF", rubrique="Transport", **kw):
-    return Piece(id=id, numero=str(id), page=1, bbox=(0, 0, 1, 1), kind=kind, fares=fares or [], total=total,
+def piece(id, kind="billet", fares=None, total=None, currency="CHF", rubrique="Transport", numero=None, **kw):
+    return Piece(id=id, numero=str(id) if numero is None else numero, page=1, bbox=(0, 0, 1, 1), kind=kind, fares=fares or [], total=total,
                  currency=currency, rubrique=rubrique, **kw)
 
 
@@ -246,3 +246,35 @@ def test_taux_du_libelle_assez_precis_pour_retrouver_la_part():
     # un taux qui tombe juste garde ses quatre décimales
     d = dossier([piece(1, fares=[fare("plein", 2, 10.0, "EUR")], total=20.0, currency="EUR")], titres=2, eleves=18, autres=0, taux_eur_chf=0.95)
     assert d.rows[0].libelle == "2*10.00 EUR*0.9500 (Pce 1)"
+
+
+# ---------------------------------------------------------------------------
+# Numéros de pièces dans le libellé
+# ---------------------------------------------------------------------------
+
+
+def test_libelle_montants_dans_l_ordre_des_numeros():
+    """Pièce n° 4 à 10.00 lue avant la pièce n° 2 à 20.00 : le libellé écrivait « 10.00 + 20.00
+    (Pces 2, 4) », et on lisait 10.00 pour la pièce 2."""
+    d = dossier([piece(1, kind="facture", total=10.0, rubrique="Activité", numero="4"),
+                 piece(2, kind="facture", total=20.0, rubrique="Activité", numero="2")], titres=2, eleves=19, autres=0)
+    assert d.rows[0].libelle == "20.00 + 10.00 (Pces 2, 4)"
+    # « ? » (sans numéro) à la fin, après les numéros dans l'ordre
+    d = dossier([piece(1, kind="facture", total=10.0, rubrique="Activité", numero="3"),
+                 piece(2, kind="facture", total=20.0, rubrique="Activité", numero=""),
+                 piece(3, kind="facture", total=30.0, rubrique="Activité", numero="1")], titres=2, eleves=19, autres=0)
+    assert d.rows[0].libelle == "30.00 + 10.00 + 20.00 (Pces 1, 3, ?)"
+    # une pièce en EUR garde sa conversion, à sa place
+    d = dossier([piece(1, kind="facture", total=100.0, rubrique="Activité", numero="5"),
+                 piece(2, kind="facture", total=45.0, currency="EUR", total_chf=42.3, rubrique="Activité", numero="2")], titres=2, eleves=19, autres=0)
+    assert d.rows[0].libelle == "45.00 EUR = 42.30 CHF + 100.00 (Pces 2, 5)"
+
+
+def test_libelle_numero_repete_et_suites():
+    """Les tickets de courses d'un camp rangés sous la pièce 1 : « Pce 1 », pas « Pces 1, 1, 1 »."""
+    d = dossier([piece(i, kind="facture", total=t, rubrique="Nourriture", numero="1") for i, t in ((1, 76.35), (2, 93.8), (3, 12.25))],
+                titres=5, eleves=34, autres=2, type_activite="camp")
+    assert d.rows[0].libelle == "76.35 + 93.80 + 12.25 (Pce 1)"
+    # une suite dans une liste se resserre : 1, 2, 3 et 5
+    d = dossier([piece(i, kind="facture", total=10.0 * i, rubrique="Activité") for i in (1, 2, 3, 5)], titres=2, eleves=19, autres=0)
+    assert d.rows[0].libelle.endswith("(Pces 1-3, 5)")

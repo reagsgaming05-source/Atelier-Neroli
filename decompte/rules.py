@@ -162,24 +162,34 @@ def _taux(rate: float, montant_eur: float) -> str:
     return f"{rate:.10f}"
 
 
+def _ordre_numero(numero: str) -> tuple:
+    """Ordre des numéros de pièce : 2 avant 10, puis ceux qui ne sont pas des nombres (« ? » en fin)."""
+    n = numero.strip()
+    return (0, int(n), "") if n.isdigit() else (1, 0, n)
+
+
 def _piece_label(numeros: list[str]) -> str:
-    """Numéros des pièces tels qu'on les écrit sur un décompte : « Pce 1 », « Pces 1-3 »."""
-    if not numeros:
+    """Numéros des pièces tels qu'on les écrit sur un décompte : « Pce 1 », « Pces 1-3 », « Pces 1-3, 5 ».
+
+    Un numéro répété ne s'écrit qu'une fois : plusieurs tickets rangés sous la même pièce (les
+    courses d'un camp sous « pce 1 ») donnaient « Pces 1, 1, 1 ». Les numéros sont dans l'ordre,
+    « ? » (justificatif sans numéro) à la fin : « Pces 3, ?, 1 » ne se lisait pas."""
+    uniques = sorted(dict.fromkeys(n.strip() for n in numeros), key=_ordre_numero)
+    if not uniques:
         return ""
-    if len(numeros) == 1:
-        return f"Pce {numeros[0]}"
-    ints = []
-    for n in numeros:
-        try:
-            ints.append(int(n))
-        except ValueError:
-            return "Pces " + ", ".join(numeros)
-    ints.sort()
-    if ints == list(range(ints[0], ints[-1] + 1)) and len(ints) > 2:
-        return f"Pces {ints[0]}-{ints[-1]}"
-    if len(ints) == 2 and ints[1] == ints[0] + 1:
-        return f"Pces {ints[0]}-{ints[1]}"
-    return "Pces " + ", ".join(str(i) for i in ints)
+    if len(uniques) == 1:
+        return f"Pce {uniques[0]}"
+    morceaux: list[str] = []
+    ints = [int(n) for n in uniques if n.isdigit()]
+    i = 0
+    while i < len(ints):
+        j = i
+        while j + 1 < len(ints) and ints[j + 1] == ints[j] + 1:
+            j += 1
+        morceaux.append(f"{ints[i]}-{ints[j]}" if j > i else str(ints[i]))
+        i = j + 1
+    morceaux += [n for n in uniques if not n.isdigit()]
+    return "Pces " + ", ".join(morceaux)
 
 
 def _libelle(detail: str, numeros: list[str]) -> str:
@@ -301,7 +311,7 @@ def compute_rows(dossier: Dossier) -> None:
             warnings.append("[calcul] Un justificatif compté est sans numéro : écrivez le n° inscrit sur le ticket (section 3).")
         rub = normalize_rubrique(p.rubrique, dossier.type_activite)
         key = (rub, p.mode)
-        g = groups.setdefault(key, {"numeros": [], "ids": [], "parts": OrderedDict(), "amounts": [], "chf_parts": [], "eur_parts": [], "totals": []})
+        g = groups.setdefault(key, {"numeros": [], "ids": [], "parts": OrderedDict(), "amounts": [], "details": [], "totals": []})
         rate = _eur_rate_for(p, dossier)
         # (un tarif en EUR sur un billet lu en CHF faisait échouer tout le recalcul : « Le calcul
         # n'a pas pu être refait », faute de taux pour le convertir)
@@ -333,7 +343,7 @@ def compute_rows(dossier: Dossier) -> None:
         if mode != p.mode:
             g["numeros"].pop(); g["ids"].pop()
             key = (rub, mode)
-            g = groups.setdefault(key, {"numeros": [], "ids": [], "parts": OrderedDict(), "amounts": [], "chf_parts": [], "eur_parts": [], "totals": []})
+            g = groups.setdefault(key, {"numeros": [], "ids": [], "parts": OrderedDict(), "amounts": [], "details": [], "totals": []})
             g["numeros"].append(num)
             g["ids"].append(p.id)
         avant = "Aucun tarif adulte lisible, le total est partagé : " if mode != p.mode else ""
@@ -354,12 +364,13 @@ def compute_rows(dossier: Dossier) -> None:
                 continue
             if p.currency == "EUR":
                 chf = arrondi(p.total * rate)
-                g["eur_parts"].append((p.numero, p.total, rate, chf, p.total_chf is not None))
+                printed = p.total_chf is not None
+                g["details"].append((num, f"{_fmt(p.total)} EUR = {_fmt(chf)} CHF" if printed else f"{_fmt(p.total)} EUR*{rate:.4f} = {_fmt(chf)} CHF", True))
                 g["amounts"].append(chf)
                 resultats[p.id] = _resultat_partage(chf, dossier, f"{avant}{_fmt(p.total)} EUR = {_fmt(chf)} CHF ; ")
             else:
                 g["amounts"].append(arrondi(p.total))
-                g["chf_parts"].append(arrondi(p.total))
+                g["details"].append((num, _fmt(arrondi(p.total)), False))
                 resultats[p.id] = _resultat_partage(arrondi(p.total), dossier, avant)
 
     rows: list[DecompteRow] = []
@@ -385,17 +396,12 @@ def compute_rows(dossier: Dossier) -> None:
             rows.append(DecompteRow(rubrique=rub, libelle=libelle, mode="direct", cout_total=cout_total, cout_direct=arrondi(total), pieces=g["ids"], formule=" + ".join(terms)))
         else:
             total = arrondi(sum(g["amounts"]))
-            detail = ""
-            if g["eur_parts"]:
-                parts = []
-                for numero, eur, rate, chf, printed in g["eur_parts"]:
-                    parts.append(f"{_fmt(eur)} EUR = {_fmt(chf)} CHF" if printed else f"{_fmt(eur)} EUR*{rate:.4f} = {_fmt(chf)} CHF")
-                # les montants en francs sont listés à part : les repérer par leur valeur ferait
-                # disparaître un montant CHF égal par hasard à la contre-valeur d'une pièce en EUR
-                parts += [_fmt(a) for a in g["chf_parts"]]
-                detail = " + ".join(parts)
-            elif len(g["amounts"]) > 1:
-                detail = " + ".join(_fmt(a) for a in g["amounts"])
+            # Les montants dans l'ordre des numéros de pièce, comme les numéros du libellé : « 10.00 +
+            # 20.00 (Pces 2, 4) » donnait 10.00 à la pièce 2 alors qu'il était celui de la pièce 4.
+            # Chaque montant garde son texte (une pièce en EUR montre sa conversion) : les repérer
+            # par leur valeur ferait disparaître un montant CHF égal par hasard à une contre-valeur.
+            details = sorted(g["details"], key=lambda x: _ordre_numero(x[0]))
+            detail = " + ".join(t for _, t, _ in details) if len(details) > 1 or any(eur for _, _, eur in details) else ""
             rows.append(DecompteRow(rubrique=rub, libelle=_libelle(detail, g["numeros"]), mode="prorata", cout_total=total, pieces=g["ids"]))
     dossier.rows = rows
     dossier.resultats = resultats

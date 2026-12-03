@@ -74,5 +74,5 @@ def test_un_justificatif_compte_sans_numero_se_voit():
     recu.kind, recu.include, recu.rubrique = "billet", True, "Nourriture"
     compute_rows(d)
     nourriture = next(r for r in d.rows if r.rubrique == "Nourriture")
-    assert nourriture.libelle.endswith("(Pces 2, ?, 3)")  # et non « (Pces 2, 3, 3) »
+    assert nourriture.libelle.endswith("(Pces 2-3, ?)")  # et non « (Pces 2, 3, 3) » ; « ? » à la fin
     assert any("sans numéro" in w for w in d.warnings)
