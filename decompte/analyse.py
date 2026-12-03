@@ -114,6 +114,7 @@ def analyse_pdf(
     numeroter(dossier)
     propose(dossier)
     ecarter_hors_depenses(dossier)
+    ecarter_montants_invraisemblables(dossier)
     montants_chf_des_releves(dossier)
     ecarter_factures_refacturees(dossier)
     renumeroter(dossier)
@@ -465,6 +466,19 @@ def lire_pieces(pages: list[PageData]) -> list[Piece]:
             pieces.append(piece)
             dernier = block
     return pieces
+
+
+MONTANT_INVRAISEMBLABLE = 20000.0  # aucun justificatif d'une course ou d'un camp n'atteint ce montant
+
+
+def ecarter_montants_invraisemblables(dossier: Dossier) -> None:
+    """Un total de 256'110.62 sur un ticket Coop (chiffres de plusieurs lignes recollés par l'OCR),
+    le solde d'un relevé de compte (489'358.96) : un tel montant ne part pas en silence dans le
+    décompte. La pièce est écartée avec le montant lu, la personne le corrige d'un geste."""
+    for p in dossier.pieces:
+        if p.include and p.total is not None and p.total >= MONTANT_INVRAISEMBLABLE:
+            p.include = False
+            p.exclusion_reason = f"Montant lu invraisemblable ({p.total:,.2f}) : vérifiez le total et saisissez-le".replace(",", "'")
 
 
 def ecarter_hors_depenses(dossier: Dossier) -> None:

@@ -162,5 +162,14 @@ def test_piece_comptable_de_decompte_n_est_jamais_une_depense():
     assert d.pieces and not any(p.include for p in d.pieces)
 
 
+def test_montant_invraisemblable_ecarte_avec_motif():
+    """Corpus scanné (OCR) : un ticket Coop lu 256'110.62 partait en silence dans le décompte
+    (21'342.55 pour l'État)."""
+    d = analyser(["coop", "Coop Supermarché Monthey", "Article Quant Prix Total", "Lait entier 1l 10 1.60 16.00",
+                  "Total CHF 256 110.62", "TVA 2.6% Merci pour votre achat"])
+    (t,) = d.pieces
+    assert not t.include and "invraisemblable" in t.exclusion_reason
+
+
 def test_rubrique_carte_d_un_restaurant_italien():
     assert guess_rubrique(normalize("trattoria del ponte modena italie"), "autre") == "Nourriture"
