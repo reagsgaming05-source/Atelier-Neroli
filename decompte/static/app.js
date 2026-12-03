@@ -611,11 +611,16 @@
   const rowAmount = (r) => L.montant(r, dossier.effectifs);
   function explication(r) {
     const eff = dossier.effectifs, t = titresDe(eff), tot = personnesDe(eff);
-    const numeros = (r.pieces || []).map((id) => { const p = dossier.pieces.find((x) => x.id === id); return p ? (p.numero || "?") : null; }).filter(Boolean);
+    const sesPieces = (r.pieces || []).map((id) => dossier.pieces.find((x) => x.id === id)).filter(Boolean);
+    // un n° une fois : deux tickets d'une même pièce (« Pce 1 (41.80+12.30) ») disaient « n° 1, 1 »
+    const numeros = [...new Set(sesPieces.map((p) => p.numero || "?"))];
     const quels = numeros.length ? ` · justificatif${numeros.length > 1 ? "s" : ""} n° ${numeros.join(", ")}` : "";
     if (r.mode === "direct") {
       const detail = r.formule ? r.formule.replace(/\s*\*\s*/g, " × ") : "";
-      return (detail ? `${detail} = ${fmt(r.cout_direct)} : un tarif adulte par enseignant·e titré·e` : `${fmt(r.cout_direct)} : montant tapé à la main`) + quels;
+      // une dépense des seul·e·s enseignant·e·s, comptée en entier : ce n'est pas un tarif adulte
+      const entier = sesPieces.length && sesPieces.every((p) => p.mode === "entier");
+      const pourquoi = entier ? "en entier, dépense des enseignant·e·s seul·e·s" : "un tarif adulte par enseignant·e titré·e";
+      return (detail ? `${detail} = ${fmt(r.cout_direct)} : ${pourquoi}` : `${fmt(r.cout_direct)} : ${entier ? pourquoi : "montant tapé à la main"}`) + quels;
     }
     if (r.cout_total == null) return `Montant payé à remplir${quels}`;
     if (!tot) return `Remplissez les effectifs (section 2) pour partager ce montant${quels}`;

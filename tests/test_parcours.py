@@ -265,6 +265,14 @@ def test_les_calculs_dune_piece_viennent_du_serveur(client):
     assert "« (Pce" not in js and "« (Pce" not in (STATIC / "index.html").read_text(encoding="utf-8"), "le libellé s'écrit « Pce 4 (…) »"
 
 
+def test_une_ligne_en_entier_ne_se_dit_pas_tarif_adulte():
+    """Vrai dossier : « Pce 1 (41.80+12.30) », deux tickets des profs comptés en entier, s'expliquait
+    « un tarif adulte par enseignant·e titré·e · justificatifs n° 1, 1 »."""
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "en entier, dépense des enseignant·e·s seul·e·s" in js
+    assert "[...new Set(sesPieces.map((p) => p.numero" in js
+
+
 def test_un_recu_de_carte_ne_se_coche_pas():
     """Coché à la main, le reçu de carte comptait en plus de son ticket (42.30 + 42.30)."""
     js = (STATIC / "app.js").read_text(encoding="utf-8")
