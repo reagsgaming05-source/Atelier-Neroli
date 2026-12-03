@@ -95,6 +95,10 @@ class FareLine(BaseModel):
     unit_price: float = 0.0
     currency: Currency = "CHF"
     source_line: str = ""
+    # Trajet de la pièce auquel appartient ce tarif. Une facture de voyage en groupe peut détailler
+    # plusieurs trajets (« Tarif de groupe adultes 2 × 27.60 » à l'aller, puis au retour…) : chacun
+    # est un billet, et l'on y retient jusqu'à N titré·e·s. 0 : la pièce n'est qu'un seul billet.
+    trajet: int = 0
 
     @property
     def amount(self) -> float:

@@ -25,6 +25,21 @@ def test_take_adult_fares_plein_first_then_demi_capped_by_titres():
     assert take_adult_fares(fares, 0) == []
 
 
+def test_facture_de_voyage_en_groupe_plusieurs_trajets():
+    """Facture CFF d'un voyage de groupe qui détaille quatre trajets, chacun « adultes 2 × … ; enfants
+    23 × … ». Le décompte fait à la main retient 2 × le tarif adulte de chaque trajet ; le logiciel
+    traitait la facture comme un seul billet et ne retenait que 2 tarifs adultes en tout (49.60 au
+    lieu de 166.40)."""
+    def trajet(t, prix):
+        return [FareLine(label="adultes", category="plein", qty=2, unit_price=prix, trajet=t),
+                FareLine(label="enfants", category="enfant", qty=23, unit_price=9.5, trajet=t)]
+    facture = piece(7, fares=trajet(1, 24.8) + trajet(2, 19.4) + trajet(3, 14.2) + trajet(4, 24.8), total=1311.4)
+    d = dossier([facture], titres=2, eleves=23, autres=0)
+    assert [(r.libelle, r.cout_direct) for r in d.rows] == [("4*24.80 + 2*19.40 + 2*14.20 (Pce 7)", 166.4)]
+    # sans trajets (un seul billet) : au plus 2 tarifs adultes, comme avant
+    assert take_adult_fares([fare("plein", 2, 24.8), fare("plein", 2, 19.4)], 2) == [(2, 24.8, "CHF")]
+
+
 def test_ans100325_like_dossier():
     t1 = [fare("plein", 3, 2.80), fare("enfant", 38, 1.70)]
     t3 = [fare("plein", 3, 4.20), fare("demi", 1, 2.10), fare("enfant", 39, 2.10)]

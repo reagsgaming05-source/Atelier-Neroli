@@ -233,19 +233,24 @@ def _eur_rate_for(piece: Piece, dossier: Dossier) -> Optional[float]:
 
 
 def take_adult_fares(fares: list[FareLine], n_titres: int) -> list[tuple[int, float, str]]:
-    """Retient jusqu'à n_titres tarifs adultes : plein tarifs d'abord, puis demi-tarifs.
+    """Retient jusqu'à n_titres tarifs adultes par billet : plein tarifs d'abord, puis demi-tarifs.
+
+    Une pièce qui détaille plusieurs trajets (FareLine.trajet) compte comme autant de billets : jusqu'à
+    n_titres tarifs adultes sur chacun, comme sur les décomptes faits à la main (facture CFF d'un
+    voyage de groupe : 2 × le tarif adulte de chaque trajet).
 
     Retourne [(quantité retenue, prix unitaire, devise)]."""
-    remaining = n_titres
     taken: list[tuple[int, float, str]] = []
-    ordered = sorted(fares, key=lambda f: (0 if f.category == "plein" else 1, -f.unit_price))
-    for f in ordered:
-        if f.category not in ("plein", "demi") or remaining <= 0:
-            continue
-        q = min(f.qty, remaining)
-        if q > 0:
-            taken.append((q, f.unit_price, f.currency))
-            remaining -= q
+    for trajet in sorted({f.trajet for f in fares}):
+        remaining = n_titres
+        ordered = sorted((f for f in fares if f.trajet == trajet), key=lambda f: (0 if f.category == "plein" else 1, -f.unit_price))
+        for f in ordered:
+            if f.category not in ("plein", "demi") or remaining <= 0:
+                continue
+            q = min(f.qty, remaining)
+            if q > 0:
+                taken.append((q, f.unit_price, f.currency))
+                remaining -= q
     return taken
 
 
