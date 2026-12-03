@@ -14,7 +14,8 @@
     --gris: #55606e;
     --gris-clair: #8892a0;
     --trait: #d8dde3;
-    --rouge: #b81e16;
+    --rouge: #c8211f;
+    --foret: #2d5a3d;
     --fond-doux: #f4f6f8;
     --serif: "Bitstream Charter", Charter, Georgia, "Liberation Serif", serif;
     --sans: "Liberation Sans", Arial, Helvetica, sans-serif;
@@ -35,9 +36,9 @@
   h2 {
     break-before: page; margin: 0 0 10pt; padding-bottom: 5pt;
     font-size: 17pt; font-weight: 700; letter-spacing: -.01em;
-    border-bottom: 2.5pt solid var(--rouge);
+    border-bottom: 2.5pt solid var(--foret);
   }
-  h2 .num { color: var(--rouge); margin-right: 8pt; }
+  h2 .num { color: var(--foret); margin-right: 8pt; }
   h3 { margin: 14pt 0 5pt; font-size: 11.5pt; font-weight: 700; }
   h4 { font-family: var(--sans); font-size: 10pt; margin: 10pt 0 3pt; font-weight: 700; }
 
@@ -46,7 +47,7 @@
   .couverture .marque { width: 58pt; height: 58pt; margin-bottom: 22pt; }
   .couverture h1 { font-size: 34pt; margin: 0 0 4pt; letter-spacing: -.02em; }
   .couverture .sous { font-family: var(--sans); font-size: 15pt; color: var(--gris); margin: 0 0 26pt; }
-  .couverture .barre { width: 90pt; height: 3pt; background: var(--rouge); margin-bottom: 26pt; }
+  .couverture .barre { width: 90pt; height: 3pt; background: var(--foret); margin-bottom: 26pt; }
   .couverture .quoi { font-size: 11.5pt; max-width: 118mm; color: var(--encre); }
   .couverture .pied { margin-top: auto; font-family: var(--sans); font-size: 8.5pt; color: var(--gris-clair); }
 
@@ -78,7 +79,7 @@
   }
   ol.etapes > li::before {
     content: counter(pas); position: absolute; left: 0; top: .5pt;
-    width: 13pt; height: 13pt; border-radius: 50%; background: var(--rouge); color: #fff;
+    width: 13pt; height: 13pt; border-radius: 50%; background: var(--foret); color: #fff;
     font-family: var(--sans); font-size: 8pt; font-weight: 700; line-height: 13pt; text-align: center;
   }
   ul.points { margin: 0 0 10pt; padding-left: 14pt; }
@@ -121,11 +122,11 @@
 <!-- =================================================== couverture -->
 <section class="couverture">
   <svg class="marque" viewBox="0 0 26 26" role="img" aria-label="Blonay PDF">
-    <rect width="26" height="26" rx="7" fill="#D4322A"/>
+    <rect width="26" height="26" rx="6" fill="#2D5A3D"/>
     <path d="M7.2 4.4h7l4.6 4.6v13H7.2z" fill="#FBFAF7"/>
-    <path d="M14.2 4.4v4.6h4.6z" fill="#F2705C"/>
-    <path d="M9.4 4.4h3.6v9.6l-1.8-1.7-1.8 1.7z" fill="#AF1C14"/>
-    <path d="M9.4 16.8h7M9.4 19.2h4.4" stroke="#AF1C14" stroke-width="1.45" stroke-linecap="round"/>
+    <path d="M14.2 4.4v4.6h4.6z" fill="#8DBF97"/>
+    <path d="M9.4 4.4h3.6v9.6l-1.8-1.7-1.8 1.7z" fill="#1B3A26"/>
+    <path d="M9.4 16.8h7M9.4 19.2h4.4" stroke="#1B3A26" stroke-width="1.45" stroke-linecap="round"/>
   </svg>
   <h1>Blonay PDF</h1>
   <p class="sous">Mode d'emploi du greffe</p>
@@ -227,11 +228,15 @@
 <div class="deux">
   <div>
     <h4>La barre du haut</h4>
-    <p>À gauche, le bouton d'ouverture et les flèches <strong>Annuler</strong> / <strong>Rétablir</strong>. Au milieu, les deux façons de regarder le document : <strong>Lire</strong> et <strong>Organiser</strong>, le zoom, la vue deux pages, la sélection et la loupe. À droite, le thème, l'aide, <strong>Imprimer</strong>, le nom du fichier et le bouton <strong>Enregistrer</strong>.</p>
+    <p>À gauche, le bouton d'ouverture et les flèches <strong>Annuler</strong> / <strong>Rétablir</strong>. À droite, <strong>Rechercher</strong>, <strong>Imprimer</strong>, le thème et l'aide.</p>
   </div>
   <div>
-    <h4>Le panneau de gauche</h4>
-    <p>Trois onglets. <strong>Documents</strong> liste ce qui est ouvert, avec le nombre de pages et la taille. <strong>Outils</strong> range tout ce que l'application sait faire, par famille. <strong>Plan</strong> montre les signets du document et permet d'en ajouter.</p>
+    <h4>La colonne de gauche</h4>
+    <p>Trois onglets. <strong>Actions</strong>, ouvert d'emblée, écrit en mots tout ce que l'application sait faire, rangé par famille : Document, Pages, Protéger, Signer et annoter, Chercher, Envoyer. L'action dont la fenêtre est ouverte se détache en vert ; une coche signale un réglage posé sur le document (filigrane, mot de passe…). <strong>Documents</strong> liste ce qui est ouvert, avec le nombre de pages et la taille. <strong>Plan</strong> montre les signets du document et permet d'en ajouter. En bas, toujours visibles : le nom du fichier et le bouton <strong>Enregistrer</strong>.</p>
+  </div>
+  <div>
+    <h4>La barre de vue</h4>
+    <p>Au-dessus du document : <strong>Lire</strong> ou <strong>Organiser</strong>, une phrase sur ce qu'on peut faire, puis le numéro de la page, le zoom et la vue deux pages en lecture, la taille des vignettes et « Tout sélectionner » en organisation.</p>
   </div>
   <div>
     <h4>La table</h4>
@@ -350,7 +355,7 @@
 </figure>
 
 <h3>Assembler et découper</h3>
-<p>Dans le panneau <strong>Outils</strong>, famille <em>Pages</em> : insérer des <strong>pages vierges</strong> (A4, A5, A3, Letter, Legal, portrait ou paysage), <strong>ajouter des images</strong>, <strong>détecter les pages vides</strong> d'un scan puis les retirer après vérification, <strong>diviser le document</strong> (une page par fichier, par lots ou par plages, réunis dans une archive ZIP), et <strong>redimensionner</strong> toutes les pages à un format standard avec marge.</p>
+<p>Dans la colonne <strong>Actions</strong>, famille <em>Pages</em> : insérer des <strong>pages vierges</strong> (A4, A5, A3, Letter, Legal, portrait ou paysage), <strong>ajouter des images</strong>, <strong>détecter les pages vides</strong> d'un scan puis les retirer après vérification, <strong>diviser le document</strong> (une page par fichier, par lots ou par plages, réunis dans une archive ZIP), et <strong>redimensionner</strong> toutes les pages à un format standard avec marge.</p>
 </section>
 
 <!-- =================================================== 7 -->
@@ -467,8 +472,8 @@
 <h2><span class="num">11</span>Les outils du quotidien</h2>
 
 <figure>
-  <img src="captures/a7-outils.png" alt="Le panneau Outils">
-  <figcaption>Le panneau <strong>Outils</strong> : tout ce que l'application sait faire, rangé par famille.</figcaption>
+  <img src="captures/a7-outils.png" alt="La colonne Actions">
+  <figcaption>La colonne <strong>Actions</strong> : tout ce que l'application sait faire, en mots, rangé par famille.</figcaption>
 </figure>
 
 <h3>Reconnaître le texte d'un scan (OCR)</h3>

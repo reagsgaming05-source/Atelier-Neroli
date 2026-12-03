@@ -200,10 +200,14 @@ Les deux sont produits à partir d'une source unique par `outils/build.js`.
 1. Télécharger l'un des deux fichiers.
 2. L'ouvrir avec un navigateur récent (Chrome, Edge, Firefox ou Safari) en
    double-cliquant dessus.
-3. Ouvrir ses PDF, travailler, puis cliquer sur « Exporter le PDF ».
+3. Ouvrir ses PDF, travailler, puis cliquer sur « Exporter le PDF », en bas de
+   la colonne de gauche.
 
-La reconnaissance de texte (OCR) se lance depuis *Outils › Reconnaître le
-texte* : elle tourne sur le poste, rien n'est envoyé.
+Toutes les actions sont écrites en mots dans la colonne de gauche (onglet
+*Actions*), rangées par famille : *Document*, *Pages*, *Protéger*, *Signer et
+annoter*, *Chercher*, *Envoyer*. La reconnaissance de texte (OCR) se lance
+depuis *Chercher › Reconnaître le texte* : elle tourne sur le poste, rien
+n'est envoyé.
 
 ## Version portable Windows (recommandée) — application fenêtrée, aucune installation
 
@@ -297,6 +301,11 @@ l'archive que `Compress-Archive` vient d'écrire.
 
 ### Utilisation
 
+- **La fenêtre** : à gauche, la colonne *Actions* — tout ce que l'application sait faire,
+  en mots, par famille (Document, Pages, Protéger, Signer et annoter, Chercher, Envoyer) ;
+  les onglets *Documents* et *Plan* à côté ; le nom du fichier et « Enregistrer » en bas.
+  Au-dessus du document, *Lire* ou *Organiser*, une phrase sur ce qu'on peut faire, la page
+  et le zoom.
 - **Ouvrir** : *Fichier › Ouvrir* (Ctrl+O, dans un nouvel onglet), glisser-déposer dans la
   fenêtre, ou double-clic sur un PDF (nouvelle fenêtre). *Fichier › Ajouter au document*
   (Ctrl+Maj+O) combine plusieurs documents, qui se fusionnent à l'export.
@@ -309,7 +318,8 @@ l'archive que `Compress-Archive` vient d'écrire.
   l'ouverture, la page sous les yeux arrive d'abord, les suivantes ensuite.
 - **Organiser** (Ctrl+2) : glisser les pages, sélection au lasso, pivoter, supprimer, dupliquer,
   insérer des pages vierges, retirer les pages vides d'un scan, diviser, redimensionner.
-- **Corriger et annoter** : double-clic sur une page ouvre l'éditeur — correction du texte en
+- **Corriger et annoter** : *Caviarder*, *Signer*, *Surligner* et *Tamponner* ouvrent l'éditeur
+  sur la page en cours, l'outil déjà pris ; double-clic sur une page l'ouvre aussi — correction du texte en
   place, texte, surlignage, cadres, dessin, tampons, signature (mémorisable), image,
   caviardage, champs à remplir. Les annotations partent en vrais commentaires PDF.
 - **Outils** (menu) : reconnaître le texte (OCR, temps restant annoncé), comparer deux
@@ -598,31 +608,55 @@ Les captures et le PDF ne sont pas versionnés, comme les pages construites.
 
 ## Sobriété de l'interface
 
-L'interface évite les vingt marques qui trahissent une application générée
-plutôt que dessinée pour son usage. `outils/test/sobriete.test.js` vérifie
-chacune dans la source :
+L'interface évite les marques qui trahissent une application générée plutôt
+que dessinée pour son usage, et tient le style validé : peu de couleurs
+tirées d'objets réels (blanc cassé, encre noire, vert forêt pour agir, rouge
+pour ce qui reste à faire), angles droits, actions « en feuille », grands
+chiffres en condensé, listes à filets, ombre longue réservée aux pages, noir
+assumé pour ce qui est choisi. `outils/test/sobriete.test.js` vérifie chaque
+règle dans la source :
 
-1. aucune police téléchargée (ni Google Fonts, ni Geist, ni Inter) ;
+1. aucune police téléchargée (ni Google Fonts, ni Geist, ni Inter) : la seule
+   police ajoutée, Barlow Condensed, est dans la page ;
 2. pas de titre en serif décoratif dans les fenêtres ou l'écran d'accueil ;
-3. pas de petites capitales espacées (« DOCUMENTS OUVERTS ») ;
+3. pas de petites capitales espacées (« DOCUMENTS OUVERTS ») : on serre les
+   titres, on n'espace jamais les lettres ;
 4. pas d'effet de verre dépoli ;
 5. pas de dégradé ni de lueur sur les fonds ;
-6. des ombres courtes, en une couche ;
-7. des angles de 6 px au plus ;
+6. plat partout : seule la page du document porte une ombre longue, comme une
+   feuille posée sur la table ; le reste n'a qu'une ombre courte, ou aucune ;
+7. des angles droits (2 px) pour la structure ; la « feuille », un coin sur
+   deux arrondi, pour les actions et pour elles seules ;
 8. pas de pastille teintée ni de point lumineux à halo ;
 9. une seule animation, la roue d'attente (plus de vignettes qui « se posent ») ;
 10. rien ne saute ni ne grossit au survol ou au clic ;
 11. pas de logo qui « respire » pendant le chargement ;
 12. pas de halo coloré autour des boutons et des champs ;
-13. la barre des actions sur la sélection est posée au-dessus de la barre
-    d'état, pas en pilule flottante ;
+13. la barre des actions sur la sélection est noire et posée dans la page,
+    au-dessus de la barre d'état : ni pilule flottante, ni bouton recouvert ;
 14. pas d'illustration de feuilles en éventail sur l'écran vide ;
 15. pas de texte publicitaire (« Réorganisez, retirez, pivotez… ») ;
 16. aucun emoji ;
-17. pas de police à chasse fixe pour les chiffres et les noms de fichiers ;
+17. les chiffres courants dans la police du système, les grands (page, zoom,
+    sélection) en Barlow Condensed, jamais en chasse fixe ;
 18. pas de barre de couleur sur le côté des messages ;
 19. des icônes d'outils d'une seule couleur ;
-20. des tailles de texte en pixels entiers, 11 px au moins.
+20. des tailles de texte en pixels entiers, 11 px au moins ;
+21. le thème clair s'en tient à la palette validée, sans vert sauge, sans
+    orange, sans le bleu d'avant ;
+22. des listes à filets : un trait noir de 2 px en haut, un filet fin entre
+    les lignes ;
+23. du noir pour ce qui est choisi (Lire ou Organiser, l'outil de l'éditeur),
+    une bordure noire de 2 px pour les boutons secondaires ;
+24. des titres gras et serrés ;
+25. toutes les actions écrites en mots dans la colonne de gauche, ouverte la
+    première ; « Exporter » en bas de la colonne, sous le nom du fichier ;
+26. la marque au vert forêt de l'application.
+
+Barlow Condensed (graisses 600 et 700, © 2017 The Barlow Project Authors) est
+sous licence SIL Open Font License 1.1 : les fichiers et la licence sont dans
+`outils/src/polices/`, et chaque page livrée porte la licence en clair à côté
+de la police.
 
 ## Tests
 

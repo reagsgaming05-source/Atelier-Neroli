@@ -119,10 +119,18 @@ Pour que tous les PDF s'ouvrent avec Blonay PDF : clic droit sur un PDF, « Ouvr
 Chaque PDF double-cliqué s'ouvre dans sa propre fenêtre ; pour combiner plusieurs
 documents, Fichier › Ajouter au document… ou le bouton « Ajouter un document ».
 
+La fenêtre : à gauche, la colonne « Actions » écrit en mots tout ce que l'application sait
+faire, rangé par famille (Document, Pages, Protéger, Signer et annoter, Chercher, Envoyer) ;
+Caviarder, Signer, Surligner et Tamponner ouvrent l'éditeur sur la page en cours, l'outil
+déjà pris. Les onglets « Documents » et « Plan » sont à côté. En bas de la colonne : le nom
+du fichier et le bouton Enregistrer. Au-dessus du document : Lire ou Organiser, une phrase
+sur ce qu'on peut faire, le numéro de la page et le zoom.
+
 Onglets : Fichier › Ouvrir ouvre chaque document dans son onglet (Ctrl+T nouvel onglet,
 Ctrl+W fermer, Ctrl+Tab suivant) ; une page glissée sur un autre onglet y déménage.
 
-Corriger un mot sur un scan : reconnaître d'abord le texte (Outils), puis corriger le mot
+Corriger un mot sur un scan : reconnaître d'abord le texte (Actions › Chercher, ou le menu
+Outils), puis corriger le mot
 dans l'éditeur comme d'habitude. À la validation (Échap), le mot est recomposé avec les
 lettres du scan lui-même, la suite de la ligne glisse avec ses propres pixels et le reste
 de la page ne bouge pas. Une lettre absente de la page est dessinée dans la police la

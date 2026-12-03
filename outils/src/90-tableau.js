@@ -268,6 +268,7 @@
           'Clic droit sur une page ou sur un onglet : les gestes courants, sans passer par la barre d\'outils.',
           'Copier un tableau vers Excel : plusieurs pages d\'un coup, et les montants (1\'234.50, CHF 1 234.-) deviennent des nombres.',
           'La reconnaissance de texte annonce le temps restant.',
+          'Toutes les actions sont écrites en mots dans la colonne de gauche (onglet Actions), rangées par famille : Document, Pages, Protéger, Signer et annoter, Chercher, Envoyer. Caviarder, Signer, Surligner et Tamponner ouvrent l\'éditeur sur la page en cours, l\'outil déjà pris. Le nom du fichier et ' + (state.bureau ? 'Enregistrer' : 'Exporter le PDF') + ' sont en bas de cette colonne ; Lire ou Organiser, la page et le zoom, au-dessus du document.',
         ].forEach(t => suite.appendChild(note(t)));
         b.append(groupOf('Et depuis', [suite]));
         const bureau = window.BlonayDesktop || null;

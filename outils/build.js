@@ -35,6 +35,8 @@ const csp = (extra, voisin) => '<meta http-equiv="Content-Security-Policy" conte
   + "script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:" + (extra ? " 'self'" : '') + (voisin ? ' file:' : '') + '; '
   + "worker-src blob:" + (extra ? " 'self'" : '') + '; '
   + "style-src 'unsafe-inline'; "
+  // Les polices ne viennent que de la page elle-même (voir assembler.js).
+  + 'font-src data:; '
   + 'img-src data: blob:' + (extra ? " 'self'" : '') + '; '
   + 'connect-src blob: data:' + (extra ? " 'self'" : '') + '; '
   + (extra ? "manifest-src 'self'; " : '')

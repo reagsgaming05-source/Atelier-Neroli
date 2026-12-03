@@ -326,7 +326,7 @@ function createWindow(fichiers) {
     minWidth: 880,
     minHeight: 560,
     title: APP_TITLE,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: '#F3F3F1',
     show: false,
     icon: path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: {
@@ -627,7 +627,7 @@ function demanderLeCompte() {
   const fen = new BrowserWindow({
     width: 460, height: 540, resizable: false, minimizable: false, maximizable: false,
     fullscreenable: false, title: APP_TITLE, show: false, autoHideMenuBar: true,
-    backgroundColor: '#191F25',
+    backgroundColor: '#F3F3F1',
     webPreferences: { preload: path.join(__dirname, 'choix-preload.js'), partition: 'choix-du-compte' },
   });
   fen.removeMenu();

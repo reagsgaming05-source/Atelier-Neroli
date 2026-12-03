@@ -294,6 +294,12 @@
     if (legende) legende.hidden = lecture;
     $$('.vue-mode').forEach(b => b.setAttribute('aria-pressed', b.dataset.vue === state.vue ? 'true' : 'false'));
     const has = state.pages.length > 0;
+    // La barre de vue dit, en une phrase, ce qu'on peut faire ici ; sans
+    // document il n'y a rien à lire ni à ranger : elle s'efface.
+    el.vuebar.hidden = !has;
+    el.vueAide.textContent = lecture
+      ? 'Faites défiler pour lire ; Ctrl + molette pour agrandir.'
+      : 'Glissez une page pour la déplacer ; double-cliquez pour la modifier.';
     el.zoomTuiles.hidden = lecture || !has;
     el.zoomLecture.hidden = !lecture || !has;
     el.pageCourante.hidden = !lecture || !has;

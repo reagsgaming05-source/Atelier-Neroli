@@ -18,6 +18,13 @@ const REPERE_MODULES = '/*@modules@*/\n';
 // finissent toujours par diverger, et on ne s'en aperçoit pas.
 const REPERE_MARQUE = '<!--@marque@-->\n';
 const REPERE_FAVICON = '<!--@favicon@-->\n';
+// Les grands chiffres de l'interface sont en Barlow Condensed : la police est
+// rangée dans src/polices/ et entre dans la feuille de style, encodée. Une
+// police chargée depuis Internet ne s'afficherait pas hors ligne, et la page
+// n'a le droit de contacter personne. La licence (SIL OFL) l'accompagne en
+// clair dans chaque page, comme elle le demande.
+const REPERE_POLICES = '/*@polices@*/\n';
+const POLICES = [['BarlowCondensed-600.woff2', 600], ['BarlowCondensed-700.woff2', 700]];
 
 function lire(f) {
   // Windows convertit les fins de ligne au passage : on travaille en LF.
@@ -49,6 +56,15 @@ function favicon() {
   return '<link rel="icon" href="data:image/svg+xml;base64,' + b64 + '">\n';
 }
 
+function polices() {
+  const licence = lire(path.join('polices', 'OFL.txt')).trim();
+  if (licence.includes('*/')) throw new Error('src/polices/OFL.txt : la licence fermerait le commentaire');
+  return '/* ' + licence.replace(/\n/g, '\n     ') + ' */\n'
+    + POLICES.map(([f, graisse]) => '  @font-face { font-family: "Barlow Condensed"; font-style: normal; font-weight: ' + graisse
+      + '; font-display: block; src: url(data:font/woff2;base64,'
+      + fs.readFileSync(path.join(SRC, 'polices', f)).toString('base64') + ') format("woff2"); }\n').join('');
+}
+
 function assembler() {
   let page = lire('page.html');
   for (const [repere, quoi] of [[REPERE_STYLE, 'style'], [REPERE_MODULES, 'modules'],
@@ -58,11 +74,13 @@ function assembler() {
   const js = modules().map(lire).join('');
   // Fonction de remplacement plutôt que chaîne : un « $& » dans le code serait
   // sinon interprété par String.replace.
-  page = page.replace(REPERE_STYLE, () => lire('style.css'));
+  const style = lire('style.css');
+  if (!style.includes(REPERE_POLICES)) throw new Error('repère polices introuvable dans src/style.css');
+  page = page.replace(REPERE_STYLE, () => style.replace(REPERE_POLICES, polices));
   page = page.replace(REPERE_MODULES, () => js);
   page = page.replace(REPERE_MARQUE, () => traceMarque() + '\n');
   page = page.replace(REPERE_FAVICON, favicon);
   return page;
 }
 
-module.exports = { assembler, modules, traceMarque };
+module.exports = { assembler, modules, traceMarque, polices };

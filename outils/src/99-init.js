@@ -183,7 +183,7 @@
       selRotLeft: $('#sel-rot-left'), selRotRight: $('#sel-rot-right'), selDup: $('#sel-dup'),
       selExtract: $('#sel-extract'), selDelete: $('#sel-delete'), selClear: $('#sel-clear'),
       toast: $('#toast'),
-      lecture: $('#lecture'), vueModes: $('#vue-modes'),
+      lecture: $('#lecture'), vueModes: $('#vue-modes'), vuebar: $('#vuebar'), vueAide: $('#vue-aide'),
       zoomTuiles: $('#zoom-tuiles'), zoomLecture: $('#zoom-lecture'), zoomNiveau: $('#zoom-niveau'),
       zoomMoins: $('#zoom-moins'), zoomPlus: $('#zoom-plus'),
       pageCourante: $('#page-courante'), pageNum: $('#page-num'), pageTotal: $('#page-total'),

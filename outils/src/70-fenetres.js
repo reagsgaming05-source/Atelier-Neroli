@@ -4,6 +4,9 @@
   let openDlg = null;
   function dialog(o) {
     if (openDlg) openDlg.close();
+    // L'action de la colonne qui a ouvert cette fenêtre, marquée le temps
+    // qu'elle reste ouverte (voir outilDemande).
+    const outil = outilDemande();
     const scrim = document.createElement('div');
     scrim.className = 'scrim';
     const dlg = document.createElement('div');
@@ -35,6 +38,7 @@
       conteneur.remove();
       document.removeEventListener('keydown', onKey, true);
       openDlg = null;
+      outilReferme(outil);
       try { if (revenirA && revenirA.focus && document.contains(revenirA)) revenirA.focus(); } catch (_) {}
       if (o.onClose) o.onClose();
     };

@@ -113,6 +113,7 @@ test('le texte de la page part dans le PDF tel qu\'il était', async ({ app }) =
 test('sans document, le panneau et la table descendent jusqu\'en bas', async ({ app, page }) => {
   await app.pretAvecExemple();
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.click('#tab-docs');
   await page.click('#doc-list .doc-rm');
   await expect(page.locator('#dropzone')).toBeVisible();
   await expect(page.locator('#onglets')).toBeHidden();

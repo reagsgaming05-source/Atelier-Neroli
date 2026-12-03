@@ -268,8 +268,10 @@
     el.dropzone.hidden = has;
     el.pages.hidden = !has || state.vue !== 'organiser';
     el.lecture.hidden = !has || state.vue !== 'lecture';
-    if (has && state.vue === 'lecture') lectureRendu();
+    // La barre de vue d'abord : elle prend sa hauteur à la table, et « Page
+    // entière » se calcule sur la place qui reste vraiment.
     majVue();
+    if (has && state.vue === 'lecture') lectureRendu();
 
     const total = state.sources.reduce((a, s) => a + s.bytes.byteLength, 0);
     el.summary.replaceChildren();

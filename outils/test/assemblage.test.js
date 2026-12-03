@@ -7,13 +7,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('node:vm');
-const { assembler, modules, traceMarque } = require('../assembler');
+const { assembler, modules, traceMarque, polices } = require('../assembler');
 
 const SRC = path.join(__dirname, '..', 'src');
 const source = assembler();
 
 test('les repères sont consommés, rien ne reste en place', () => {
-  for (const repere of ['/*@style@*/', '/*@modules@*/', '<!--@marque@-->', '<!--@favicon@-->']) {
+  for (const repere of ['/*@style@*/', '/*@modules@*/', '<!--@marque@-->', '<!--@favicon@-->', '/*@polices@*/']) {
     assert.ok(!source.includes(repere), 'le repère ' + repere + ' a été remplacé');
   }
 });
@@ -57,8 +57,25 @@ test('le dessin livré ne porte pas les commentaires qui l\'expliquent', () => {
 
 test('la feuille de style est celle de src/', () => {
   const css = fs.readFileSync(path.join(SRC, 'style.css'), 'utf8').replace(/\r\n/g, '\n');
-  assert.ok(source.includes(css), 'le contenu de style.css se retrouve tel quel');
+  assert.ok(source.includes(css.replace('/*@polices@*/\n', () => polices())), 'le contenu de style.css se retrouve tel quel, polices posées');
   assert.ok(css.includes(':root'), 'et ce sont bien des styles');
+});
+
+// Barlow Condensed, pour les grands chiffres : dans la page, encodée, avec sa
+// licence en clair. Rien n'est demandé à Internet.
+test('la police des grands chiffres est dans la page, avec sa licence', () => {
+  const faces = source.match(/@font-face \{[^}]*\}/g) || [];
+  assert.equal(faces.length, 2, 'deux graisses, 600 et 700');
+  for (const f of faces) {
+    assert.match(f, /font-family: "Barlow Condensed"/);
+    assert.match(f, /src: url\(data:font\/woff2;base64,[A-Za-z0-9+/=]{10000,}\) format\("woff2"\)/);
+  }
+  for (const nom of ['BarlowCondensed-600.woff2', 'BarlowCondensed-700.woff2']) {
+    const b64 = fs.readFileSync(path.join(SRC, 'polices', nom)).toString('base64');
+    assert.ok(source.includes(b64), nom + ' est posée telle quelle');
+  }
+  assert.ok(source.includes('Copyright 2017 The Barlow Project Authors'), 'le droit d\'auteur accompagne la police');
+  assert.ok(source.includes('SIL OPEN FONT LICENSE Version 1.1'), 'et la licence en entier');
 });
 
 test('le script recollé se lit d\'un bloc', () => {
