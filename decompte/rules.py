@@ -9,8 +9,9 @@
   trois** dans l'Excel : coût total × titrés / total participants (formule du modèle).
 * Accompagnants invités (0.00) ou pièce sans tarif adulte → rien à charge de l'État ; si une
   telle pièce est retenue quand même, elle passe par la règle de trois sur son total.
-* Chaque ligne de l'Excel porte son coût total (colonne H) et une formule (colonne I) : la
-  règle de trois du modèle, ou le détail des tarifs adultes retenus (« =6*2.8+2*2.1 »).
+* Dans l'Excel, une ligne en règle de trois porte la somme de ses pièces en H (« =300+150 ») et la
+  règle de trois du modèle en I ; une ligne de billets laisse H vide et porte en I le détail des
+  tarifs adultes retenus (« =ROUND(6*2.80+2*2.10,2) »), comme sur les décomptes faits à la main.
 * Pièce en EUR → montant CHF imprimé sur la pièce, sinon taux de change du dossier.
 * Le libellé contient toujours le détail du calcul.
 """
@@ -368,7 +369,7 @@ def compute_rows(dossier: Dossier) -> None:
             for q, unit, cur in taken:
                 k = (unit, cur, rate if cur == "EUR" else None)
                 g["parts"][k] = g["parts"].get(k, 0) + q
-            # coût total des billets (colonne H, à titre d'information : la part État est saisie directement)
+            # coût total des billets (affiché à la page pour information ; la colonne H de l'Excel reste vide)
             if p.total is not None:
                 g["totals"].append(arrondi(p.total * rate) if p.currency == "EUR" else arrondi(p.total))
             resultats[p.id] = _resultat_direct(taken, rate, n, adults_on_ticket) if taken else ResultatPiece(montant=0.0, texte=f"{_ens(n)} : rien pour l'État.")
@@ -383,12 +384,12 @@ def compute_rows(dossier: Dossier) -> None:
                 chf = arrondi(p.total * rate)
                 # le montant débité tel quel, comme à la main ; sinon la conversion « 45.00x0.9387 »
                 debite = _chf_debite(p, dossier)
-                g["details"].append((num, _fmt(chf) if debite else f"{_fmt(p.total)}x{_taux(rate, p.total)}", not debite))
+                g["details"].append((num, _fmt(chf) if debite else f"{_fmt(p.total)}x{_taux(rate, p.total)}", not debite, chf))
                 g["amounts"].append(chf)
                 resultats[p.id] = _resultat_partage(chf, dossier, f"{avant}{_fmt(p.total)} EUR = {_fmt(chf)} CHF ; ")
             else:
                 g["amounts"].append(arrondi(p.total))
-                g["details"].append((num, _fmt(arrondi(p.total)), False))
+                g["details"].append((num, _fmt(arrondi(p.total)), False, arrondi(p.total)))
                 resultats[p.id] = _resultat_partage(arrondi(p.total), dossier, avant)
 
     rows: list[DecompteRow] = []
@@ -420,8 +421,8 @@ def compute_rows(dossier: Dossier) -> None:
             # les repérer par leur valeur ferait disparaître un montant égal par hasard à un autre.
             details = sorted(g["details"], key=lambda x: _ordre_numero(x[0]))
             # une conversion parmi d'autres montants se met entre parenthèses : « 97.55+(200.00x0.9231) »
-            detail = "+".join(f"({t})" if conv and len(details) > 1 else t for _, t, conv in details) if len(details) > 1 or any(conv for _, _, conv in details) else ""
-            rows.append(DecompteRow(rubrique=rub, libelle=_libelle(detail, g["numeros"]), mode="prorata", cout_total=total, pieces=g["ids"]))
+            detail = "+".join(f"({t})" if conv and len(details) > 1 else t for _, t, conv, _ in details) if len(details) > 1 or any(conv for _, _, conv, _ in details) else ""
+            rows.append(DecompteRow(rubrique=rub, libelle=_libelle(detail, g["numeros"]), mode="prorata", cout_total=total, montants=[m for *_, m in details], pieces=g["ids"]))
     dossier.rows = rows
     dossier.resultats = resultats
     dossier.warnings = warnings

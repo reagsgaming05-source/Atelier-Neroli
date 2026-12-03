@@ -176,6 +176,7 @@ class DecompteRow(BaseModel):
     cout_total: Optional[float] = None  # colonne H : montant global (règle de 3) ou coût total des billets (information)
     cout_direct: Optional[float] = None  # colonne I (saisie directe)
     formule: str = ""  # saisie directe : détail des tarifs retenus, écrit comme formule Excel (« 6*2.80 + 2*2.10 »)
+    montants: list[float] = Field(default_factory=list)  # règle de trois : montants des pièces, écrits en H comme « =300+150 »
     pieces: list[int] = Field(default_factory=list)
 
 

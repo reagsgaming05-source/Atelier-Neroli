@@ -154,6 +154,21 @@ def _direct_formula(row) -> "str | float":
     return f"=ROUND({'+'.join(termes)},2)"
 
 
+def _somme_formula(row) -> "str | float":
+    """Colonne H d'une ligne en règle de trois : la somme des montants des pièces, écrite comme sur les
+    décomptes faits à la main (« =1482.50+1481.37 »), ou le montant seul. La formule n'est écrite que
+    si elle redonne exactement le montant de la ligne (une retouche à la main l'emporte)."""
+    amount = arrondi(row.cout_total or 0.0)
+    montants = list(getattr(row, "montants", None) or [])
+    if len(montants) < 2 or len(montants) > 60:
+        return amount
+    somme = sum((Decimal(f"{m:.2f}") for m in montants), Decimal(0))
+    if somme != Decimal(f"{amount:.2f}"):
+        return amount
+    texte = "".join(f"-{abs(m):.2f}" if m < 0 else f"+{m:.2f}" for m in montants)
+    return "=" + texte.lstrip("+")
+
+
 def build_workbook(dossier: Dossier, today: dt.date | None = None) -> bytes:
     template = TEMPLATES_DIR / TEMPLATES.get(dossier.type_activite, TEMPLATES["course"])
     wb = openpyxl.load_workbook(template)
@@ -195,11 +210,13 @@ def build_workbook(dossier: Dossier, today: dt.date | None = None) -> bytes:
         ws.cell(r, 2).value = row.rubrique
         ws.cell(r, 3).value = row.libelle
         if row.mode == "direct":
-            # coût total des billets en H (information) ; part État en I sous forme de formule montrant le calcul
-            ws.cell(r, 8).value = arrondi(row.cout_total) if row.cout_total is not None else None
+            # Comme sur les décomptes faits à la main : H vide (le coût total des billets n'entre pas
+            # dans le calcul et se lisait comme un montant partagé), part de l'État en I sous forme de
+            # formule qui montre les tarifs retenus.
+            ws.cell(r, 8).value = None
             ws.cell(r, 9).value = _direct_formula(row)
         else:
-            ws.cell(r, 8).value = arrondi(row.cout_total or 0.0)
+            ws.cell(r, 8).value = _somme_formula(row)
             ws.cell(r, 9).value = f"=IFERROR(H{r}/$G$11*$F$11,0)"
         ws.cell(r, 10).value = f"=I{r}"
         for c in (8, 9, 10):

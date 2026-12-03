@@ -104,3 +104,56 @@ def test_le_total_du_logiciel_est_celui_que_libreoffice_recalcule(tmp_path):
             if row.mode == "direct":
                 assert round(ws.cell(12 + i, 10).value, 2) == row.cout_direct, (d.id, row.libelle)
     assert feuilles["eur2"]["I12"].value == 415.9
+
+
+def test_decomptes_de_la_forme_des_vrais(tmp_path):
+    """Deux décomptes de la forme des deux vrais décomptes faits à la main (noms fictifs, montants
+    inventés) : pièces → règles → Excel → LibreOffice, et le total attendu, calculé à la main.
+
+    Voyage d'étude, 23 élèves et 2 titré·e·s : repas en règle de trois (pièces 9 à 19), auberge
+    (31-32), bus et train refacturé (8, 30), cartes journalières en direct (35-36, 2 × 12.00
+    chacune), facture CFF de quatre trajets en direct (29 : 2 × le tarif adulte de chaque trajet),
+    activités en règle de trois, dont une visite guidée de 200 EUR au taux 0.9231 (= 184.62).
+    (48.00 + 166.40) + (1950.75 + 2783.55 + 180.90 + 3570.77) ÷ 25 × 2 = 893.2776 → 893.30."""
+    def trajet(t, prix):
+        return [fare("plein", 2, prix).model_copy(update={"trajet": t}), fare("enfant", 23, 9.5).model_copy(update={"trajet": t})]
+
+    pieces = [piece(n, total=m, rubrique="Nourriture") for n, m in zip(range(9, 20), (
+        298.40, 702.15, 664.90, 81.25, 16.80, 7.35, 39.10, 19.45, 35.90, 44.60, 40.85))]
+    pieces += [piece(31, total=1395.40, rubrique="Hébergement"), piece(32, total=1388.15, rubrique="Hébergement"),
+               piece(8, total=52.30, rubrique="Transport"), piece(30, total=128.60, rubrique="Transport"),
+               piece(35, kind="billet", fares=[fare("plein", 2, 12.0), fare("enfant", 21, 12.0)], total=276.0, rubrique="Transport"),
+               piece(36, kind="billet", fares=[fare("plein", 2, 12.0), fare("enfant", 21, 12.0)], total=276.0, rubrique="Transport"),
+               piece(29, fares=trajet(1, 24.8) + trajet(2, 19.4) + trajet(3, 14.2) + trajet(4, 24.8), total=1311.4, rubrique="Transport"),
+               piece(21, total=200.0, currency="EUR", rubrique="Activité")]
+    pieces += [piece(n, total=m) for n, m in ((3, 91.20), (20, 268.75), (22, 247.30), (23, 79.60), (24, 88.45), (25, 139.90),
+                                               (26, 82.10), (27, 298.65), (28, 97.40), (37, 612.80), (38, 1380.00))]
+    voyage = dossier("voyage", pieces, titres=2, eleves=23, type_activite="camp", taux_eur_chf=0.9231)
+
+    # Camp de ski, 34 élèves, 5 titré·e·s, 2 non titré·e·s : sept tickets de courses sous la pièce 1,
+    # deux cafés des enseignant·e·s en direct (pièce 2), hébergement, car, location de voiture en
+    # direct (pièce 8), forfaits de ski en direct (5 × 48.60), une activité, la cuisinière (pièce 10,
+    # en Nourriture selon la règle 5). (22.90 + 61.00 + 243.00) + (3242.95 + 4650 + 1185 + 320) ÷ 41 × 5
+    # = 1472.9915 → 1473.00.
+    courses = [piece(i, total=m, rubrique="Nourriture") for i, m in enumerate((741.20, 1012.35, 72.40, 188.90, 79.15, 90.25, 108.70), start=101)]
+    for p in courses:
+        p.numero = "1"
+    camp = dossier("camp_ski", courses + [
+        piece(2, kind="billet", fares=[fare("plein", 1, 4.20), fare("plein", 1, 18.70)], total=22.90, rubrique="Nourriture"),
+        piece(3, total=4650.0, rubrique="Hébergement"), piece(4, total=1185.0, rubrique="Transport"),
+        piece(8, kind="billet", fares=[fare("plein", 1, 61.0)], total=61.0, rubrique="Autre"),
+        piece(6, kind="billet", fares=[fare("plein", 5, 48.6), fare("enfant", 34, 40.0)], total=1603.0),
+        piece(11, total=320.0), piece(10, total=950.0, rubrique="Nourriture"),
+    ], titres=5, eleves=34, autres=2, type_activite="camp")
+
+    feuilles = recalcule([voyage, camp], tmp_path)
+    assert (voyage.total, total_excel(feuilles["voyage"])) == (893.3, 893.3)
+    assert (camp.total, total_excel(feuilles["camp_ski"])) == (1473.0, 1473.0)
+    assert erreurs(feuilles["voyage"]) == [] and erreurs(feuilles["camp_ski"]) == []
+    ws = feuilles["voyage"]
+    lignes = {ws.cell(r, 3).value: (ws.cell(r, 2).value, ws.cell(r, 8).value and round(ws.cell(r, 8).value, 2), round(ws.cell(r, 10).value, 4))
+              for r in range(12, 17)}
+    assert lignes["Pces 29+35-36 (4*12.00+4*24.80+2*19.40+2*14.20)"] == ("Transport", None, 214.4)
+    assert lignes["Pces 31-32 (1395.40+1388.15)"] == ("Hébergement", 2783.55, 222.684)
+    assert lignes["Pces 3+20-28+37-38 (91.20+268.75+(200.00x0.9231)+247.30+79.60+88.45+139.90+82.10+298.65+97.40+612.80+1380.00)"] == (
+        "Activité", 3570.77, 285.6616)

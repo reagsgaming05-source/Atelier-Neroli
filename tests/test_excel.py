@@ -79,8 +79,8 @@ def test_direct_row_writes_ticket_total_and_formula():
     d = make("course", [DecompteRow(rubrique="Transport", libelle="pces 1-4 (6*2.80 + 6*4.20 + 2*2.10)", mode="direct", cout_total=339.2, cout_direct=46.2, formule="6*2.80 + 6*4.20 + 2*2.10"),
                         DecompteRow(rubrique="Activité", libelle="pce 5", mode="prorata", cout_total=300.0)])
     ws = load(build_workbook(d))
-    # billets : coût total en H, part État en I sous forme de formule montrant les tarifs retenus
-    assert ws["H12"].value == 339.2 and ws["I12"].value == "=ROUND(6*2.80+6*4.20+2*2.10,2)" and ws["J12"].value == "=I12"
+    # billets : H vide (comme à la main), part État en I sous forme de formule montrant les tarifs retenus
+    assert ws["H12"].value is None and ws["I12"].value == "=ROUND(6*2.80+6*4.20+2*2.10,2)" and ws["J12"].value == "=I12"
     # montant global : coût total en H, règle de trois du modèle en I
     assert ws["H13"].value == 300.0 and ws["I13"].value == "=IFERROR(H13/$G$11*$F$11,0)"
     # détail incohérent avec le montant (ligne retouchée à la main) : le montant l'emporte
@@ -126,3 +126,23 @@ def test_la_formule_des_tarifs_tombe_au_centime_sur_la_part_de_la_page():
     assert _direct_formula(mix) == "=ROUND(2*4.20+ROUND(1*10.10*0.9500,2),2)"
     two = DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=19.2, formule="1*10.10 EUR*0.9500 + 1*10.10 EUR*0.9500")
     assert _direct_formula(two) == "=ROUND(ROUND(1*10.10*0.9500,2)+ROUND(1*10.10*0.9500,2),2)"
+
+
+def test_colonne_h_comme_sur_les_decomptes_faits_a_la_main():
+    """Décomptes faits à la main : une ligne en règle de trois porte en H la somme de ses pièces
+    (« =1482.5+1481.37 »), une ligne de billets laisse H vide (« =15+15+15+15 » en I)."""
+    d = make("course", [
+        DecompteRow(rubrique="Transport", libelle="Pces 35-36 (4*12.00)", mode="direct", cout_total=552.0, cout_direct=48.0, formule="4*12.00"),
+        DecompteRow(rubrique="Hébergement", libelle="Pces 31-32 (1395.40+1388.15)", mode="prorata", cout_total=2783.55, montants=[1395.4, 1388.15]),
+        DecompteRow(rubrique="Activité", libelle="Pce 4", mode="prorata", cout_total=300.0, montants=[300.0]),
+        # avoir (montant négatif) : écrit avec un « - »
+        DecompteRow(rubrique="Autre", libelle="Pces 5+7 (120.00-20.00)", mode="prorata", cout_total=100.0, montants=[120.0, -20.0]),
+        # montant retouché à la main : il ne correspond plus aux pièces, c'est lui qui est écrit
+        DecompteRow(rubrique="Nourriture", libelle="Pces 2-3", mode="prorata", cout_total=450.0, montants=[396.0, 57.5]),
+    ])
+    ws = load(build_workbook(d))
+    assert ws["H12"].value is None and ws["I12"].value == "=ROUND(4*12.00,2)"
+    assert ws["H13"].value == "=1395.40+1388.15" and ws["I13"].value == "=IFERROR(H13/$G$11*$F$11,0)"
+    assert ws["H14"].value == 300.0
+    assert ws["H15"].value == "=120.00-20.00"
+    assert ws["H16"].value == 450.0
