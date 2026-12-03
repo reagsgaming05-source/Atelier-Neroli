@@ -184,10 +184,11 @@ def _numeros(txt: str) -> list[str]:
     return out
 
 
-ELEVES_SEULS_RE = re.compile(
-    r"pique-?nique (?:des |midi )?eleves?|collations? (?:pour les |des )?eleves|repas (?:de )?midi (?:des )?eleves?"
-    r"|(?:pour|des) (?:les )?eleves seulement|per alunno|solo (?:gli )?alunni|students only|nur (?:fur )?schuler"
-)
+# Exclusion proposée seulement pour un repas explicitement destiné aux élèves (décompte fait à la
+# main : le pique-nique et le repas de midi des élèves sont exclus). « Collations pour les élèves »,
+# des entrées « per alunno » restent comptées : au plus une note.
+ELEVES_SEULS_RE = re.compile(r"pique-?nique|repas (?:de )?midi (?:des )?eleves?|pranzo (?:degli )?alunni")
+ELEVES_NOTE_RE = re.compile(r"collations? (?:pour les |des )?eleves|pour les eleves|per alunno|students only|solo (?:gli )?alunni")
 PROFS_RE = re.compile(r"enseignant|accompagn|prof\b|profs\b|teacher|docent|lehrer|maitre|adulte|adult")
 
 
@@ -205,6 +206,7 @@ def rapprocher_du_formulaire(dossier: Dossier) -> None:
     if not lignes:
         return
     pris: set[str] = set()
+    porteurs: set[int] = set()  # pièces dont le n° vient du formulaire
     montants_form = {round(a, 2) for _, montants, _ in lignes for a in montants}
     lignes_prises: set[int] = set()
     for p in dossier.pieces:
@@ -238,6 +240,7 @@ def rapprocher_du_formulaire(dossier: Dossier) -> None:
         desc = e.descriptif or e.categorie
         if len(nums) == 1 and nums[0] not in pris:
             pris.add(nums[0])
+            porteurs.add(p.id)
             if p.numero != nums[0]:
                 avant = p.numero
                 p.numero = nums[0]
@@ -252,7 +255,7 @@ def rapprocher_du_formulaire(dossier: Dossier) -> None:
     # Un n° repris du formulaire ne doit pas rester en double sur une autre pièce numérotée par
     # ordre de lecture : celle-ci perd son n°, et la page demande de l'écrire d'après le papier.
     for p in dossier.pieces:
-        if p.numero in pris and not any(n.startswith(f"N° {p.numero} d'après le formulaire") for n in p.notes):
+        if p.numero in pris and p.id not in porteurs:
             p.notes.append(f"Le n° {p.numero} proposé par ordre de lecture est celui d'une autre pièce d'après le formulaire : écrivez le n° du papier.")
             p.numero = ""
 
@@ -268,6 +271,10 @@ def ecarter_eleves_seulement(dossier: Dossier) -> None:
         if m and not PROFS_RE.search(n):
             p.include = False
             p.exclusion_reason = f"Ne concerne que les élèves (« {m.group(0)} ») : rien pour l'État. Recochez si des enseignant·e·s en ont profité."
+            continue
+        m = ELEVES_NOTE_RE.search(n)
+        if m:
+            p.notes.append(f"Mentionne « {m.group(0)} » : comptée. Décochez si la dépense ne concerne que les élèves.")
 
 
 # ---------------------------------------------------------------------------

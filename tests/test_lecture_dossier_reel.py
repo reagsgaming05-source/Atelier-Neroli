@@ -203,13 +203,18 @@ def test_formulaire_donne_le_numero_le_montant_et_les_depenses_des_eleves(tmp_pa
     assert pieces[5].total == 1441.20 and any("1726.20" in n for n in pieces[5].notes)
 
 
-def test_ce_qui_ne_concerne_que_les_eleves_est_ecarte_avec_motif():
-    """Règle confirmée (R1). Mais un atelier « 23 students - 2 teachers » concerne aussi les profs."""
+def test_repas_des_eleves_ecarte_mais_collations_comptees():
+    """Décompte fait à la main : le pique-nique et le repas de midi des élèves sont exclus ; les
+    « collations pour les élèves » restent comptées (une note seulement), comme un atelier
+    « 23 students - 2 teachers »."""
     d = analyser(["Payement collations pour les élèves", "Coop Modena", "Article Quant Prix Total",
                   "Biscotti 23 0.90 20.70", "Totale CHF 20.70", "TVA 2.6% Merci pour votre achat"],
+                 ["Repas midi élèves", "Coop Modena", "Article Quant Prix Total", "Panini 23 2.50 57.50",
+                  "Totale CHF 57.50", "TVA 2.6% Merci pour votre achat"],
                  FACTURE_ATELIER)
-    collation, atelier = d.pieces
-    assert not collation.include and "élèves" in collation.exclusion_reason
+    collation, repas, atelier = d.pieces
+    assert collation.include and any("élèves" in n for n in collation.notes)
+    assert not repas.include and "élèves" in repas.exclusion_reason
     assert atelier.include
 
 

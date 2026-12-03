@@ -297,6 +297,10 @@ def classify_kind(text_norm: str) -> tuple[str, dict[str, int]]:
         return "recu_carte", sc
     if ("monnaie montant" in text_norm or "wahrung betrag" in text_norm) and sc["facture"] == 0 and sc["billet"] == 0:
         return "recepisse", sc  # morceau de bulletin QR détaché (« Monnaie Montant CHF 101.75 »)
+    if ("recepisse" in text_norm or "empfangsschein" in text_norm) and ("section paiement" in text_norm or "zahlteil" in text_norm) and sc["facture"] < 2:
+        # Bulletin QR seul : son « Informations supplémentaires : Facture selon détail » en faisait une
+        # facture, comptée en plus de la vraie.
+        return "recepisse", sc
     if sc["facture"] >= 2:
         return "facture", sc
     # Le ticket de caisse d'abord : payé par carte, il porte les mots de la carte en plus des
@@ -326,9 +330,13 @@ def classify_kind(text_norm: str) -> tuple[str, dict[str, int]]:
 
 def _kw_re(kw: str) -> re.Pattern:
     """Mot-clé court cherché comme mot entier : « jus » se trouvait dans « payable jusqu'au » de
-    chaque facture et « eau » dans « bureau » — autant de points pour « Nourriture »."""
-    if len(kw.strip()) <= 4:
-        return re.compile(r"\b" + re.escape(kw.strip()) + r"\b")
+    chaque facture et « eau » dans « bureau » — autant de points pour « Nourriture » ; « opera »
+    dans « COOP SOCIETE COOPERATIVE » faisait d'un ticket Coop une « Activité »."""
+    k = kw.strip()
+    if len(k) <= 3:
+        return re.compile(r"\b" + re.escape(k) + r"\b")
+    if len(k) <= 5:
+        return re.compile(r"\b" + re.escape(k))  # début de mot : « nuit » → « nuitées », pas « cooperative »
     return re.compile(re.escape(kw))
 
 
@@ -350,6 +358,8 @@ def guess_rubrique(text_norm: str, kind: str) -> str:
         return "Cuisinière"
     if AGENCE_RE.search(text_norm):  # frais d'agence (« facilitation voyage d'étude ») : règle R8
         return "Activité"
+    # « Merci de votre visite » au bas d'un ticket de caisse n'est pas une visite guidée
+    text_norm = re.sub(r"(?:merci|thank you|danke)[^.!\n]{0,20}visite?", " ", text_norm)
     best, best_score = "Autre", 0
     for rub, rxs in _RUBRIQUE_RX.items():
         score = sum(1 for rx in rxs if rx.search(text_norm))
@@ -367,7 +377,7 @@ def guess_rubrique(text_norm: str, kind: str) -> str:
 FARE_CATEGORIES: list[tuple[str, re.Pattern]] = [
     ("invite", re.compile(r"invit|inv[il1]t|gratuit|offert|\bfree\b|\bfrei\b|kostenlos|mediation", re.I)),
     ("enfant", re.compile(r"jeune|enfant|\bkind|ecole|ecoles|eleve|etudiant|student|junior|scolaire|schuler|\b6-(?:24|16|15)|\bado\b", re.I)),
-    ("demi", re.compile(r"demi|1/2|½|halbtax|\bhalb|reduit|ermassigt|ermaessigt|\bred\.|\babo\b|\bag\b", re.I)),
+    ("demi", re.compile(r"demi(?!-?\s?journ)|1/2|½|halbtax|\bhalb|reduit|ermassigt|ermaessigt|\bred\.|\babo\b|\bag\b", re.I)),
     ("plein", re.compile(r"prix entier|plein tarif|tarif entier|adulte|adult|erwachsen|\bentier\b|\bnormal\b|\bstandard\b|\bplein\b", re.I)),
 ]
 
@@ -377,6 +387,7 @@ FARE_CATEGORIES: list[tuple[str, re.Pattern]] = [
 STAFF_RE = re.compile(r"accompagnat|acc\.|enseignant|maitre|maitresse|professeur|\bprof\b|lehrer|lehrperson|begleit", re.I)
 STAFF_LABEL_MAX = 40
 
+FORFAIT_RE = re.compile(r"\bforfait|\bpauschal|\bflat rate|\bforfettari")
 TOTAL_COUNT_RE = re.compile(r"^\s*(\d{1,3})\s+(total|tot\.?)\s*$", re.I)
 QTY_PREFIX_RE = re.compile(r"^\s*(\d{1,3})\s*[xX×]?\s+(?=[A-Za-zÀ-ÿ])")
 QTY_MIDDLE_RE = re.compile(r"(?:^|\s)(\d{1,3})\s*[xX×]\s*(?=\d)")
@@ -433,6 +444,10 @@ def parse_fare_line_ex(
     line: str, default_currency: Currency, piece_total: Optional[float]
 ) -> Optional[tuple[FareLine, list[float]]]:
     """Reconnaît « 3 Prix entier CHF 2.80 », « ECOLES 15,-groupe 38 15,00 570,00 », « Erwachsene 2 x 12.40 »…"""
+    if FORFAIT_RE.search(normalize(line)):
+        # « Visite guidée pour groupe scolaire, forfait 150.00 » : un prix de groupe, pas un tarif par
+        # personne. Lu comme tarif « enfant », il écartait la facture du musée comme « seulement des élèves ».
+        return None
     cat = fare_category(line, piece_total)
     if cat == "autre":
         return None

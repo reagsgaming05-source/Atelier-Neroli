@@ -390,7 +390,7 @@ def _cat(libelle: str) -> str:
     n = libelle.lower()
     if "invit" in n or "gratuit" in n:
         return "invite"
-    if any(k in n for k in ("jeune", "enfant", "élève", "eleve", "ecole", "école")):
+    if any(k in n for k in ("jeune", "enfant", "élève", "elève", "eleve", "ecole", "école")):
         return "enfant"
     if "demi" in n:
         return "demi"
@@ -1173,7 +1173,7 @@ def dossier_camp_leysin() -> DossierSynth:
     f.signature(mm(20), y + mm(26), mm(40), rng)
     numero_sur_page(f, "3", rng)
     n = D.ajouter_page(f, bruit=6)
-    D.piece(PieceVraie("Cuisinière S. Monod", "facture", 845.00, rubrique="Nourriture", numero="3"), n, PAGE_ENTIERE)
+    D.piece(PieceVraie("Cuisinière S. Monod", "facture", 845.00, rubrique="Cuisinière", numero="3"), n, PAGE_ENTIERE)
     # Migros + Coop côte à côte, page scannée de travers (90°)
     p = Feuille.a4()
     tm, vm = ticket_migros("Aigle", "11.05.2026", [("Pain mi-blanc 500g", 4, 2.40), ("M-Budget Eau minérale 6x1.5l", 3, 3.30),
@@ -1343,7 +1343,7 @@ def dossier_camp_champery() -> DossierSynth:
     f.texte(mm(190), y, "CHF 450.00", 10.5, "sans-gras", "d")
     numero_sur_page(f, "6", rng)
     n = D.ajouter_page(f, dpi=200)
-    D.piece(PieceVraie("Cuisinière (camp vert)", "facture", 450.00, rubrique="Nourriture", numero="6"), n, PAGE_ENTIERE)
+    D.piece(PieceVraie("Cuisinière (camp vert)", "facture", 450.00, rubrique="Cuisinière", numero="6"), n, PAGE_ENTIERE)
     p = Feuille.a4()
     tc, vc = ticket_coop("Monthey", "20.05.2026", [("Lait entier 1l", 10, 1.60), ("Céréales", 4, 4.95), ("Confiture abricots", 3, 3.40),
                                                   ("Beurre 250g", 4, 3.95), ("Pain toast", 6, 2.80), ("Jus d'orange 1l", 8, 2.15),
@@ -1493,6 +1493,7 @@ def dossier_course_quinze_pages() -> DossierSynth:
     D.piece(PieceVraie("Théâtre de la Grange (invités)", "facture", total, tarifs=[("enfant", 24, 15.0), ("invite", 3, 0.0)],
                        rubrique="Activité", mode="direct", compte=False, numero="15"), n, (0, 0, f.larg, zqr[1]))
     D.piece(PieceVraie("Récépissé du théâtre", "recepisse", total, compte=False), n, zqr)
+    D.ajouter_page(Feuille.a4(), bruit=5)  # verso blanc en fin de dossier : 15 pages
     return D
 
 
