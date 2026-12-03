@@ -173,3 +173,31 @@ def test_piece_sans_tarif_adulte_ni_total_nest_pas_annoncee_dans_la_ligne():
     assert row.pieces == [1]
     assert row.libelle == "2*2.80 (Pce 1)"
     assert any("n° 2" in w and "non compté" in w for w in d.warnings)
+
+
+# ---------------------------------------------------------------------------
+# Arrondis : ceux de l'Excel, qui fait foi
+# ---------------------------------------------------------------------------
+
+
+def test_total_arrondi_comme_mround_de_l_excel():
+    """100.50 partagés entre 20 personnes pour 1 titré·e : 5.025, et MROUND(5.025;0.05) = 5.05 dans
+    l'Excel. L'arrondi de Python (au pair, sur le binaire 5.02499999…) rendait 5.00 : cinq centimes
+    de moins que le fichier envoyé à l'État."""
+    d = dossier([piece(1, kind="facture", total=100.5, rubrique="Activité")], titres=1, eleves=19, autres=0)
+    assert d.total == 5.05
+    # 60.30 ÷ 24 × 2 = 5.025 aussi
+    d = dossier([piece(1, kind="facture", total=60.3, rubrique="Nourriture")], titres=2, eleves=22, autres=0)
+    assert d.total == 5.05
+    # valeurs vérifiées dans LibreOffice : =MROUND(x;0.05)
+    assert [round_005(x) for x in (0.025, 12.125, 2.675, 0.075, 34.07, 34.075, 1.0249999, 46.2)] == [0.05, 12.15, 2.7, 0.1, 34.05, 34.1, 1.0, 46.2]
+
+
+def test_centimes_arrondis_comme_round_de_l_excel():
+    # 1 × 10.10 EUR × 0.95 = 9.595 : ROUND(…;2) donne 9.60 dans l'Excel, Python rendait 9.59
+    d = dossier([piece(1, fares=[fare("plein", 1, 10.10, "EUR")], total=10.10, currency="EUR")], titres=1, eleves=20, autres=0, taux_eur_chf=0.95)
+    assert d.rows[0].cout_direct == 9.6
+    assert d.resultats[1].montant == 9.6
+    # montant tapé avec trois décimales : 2.675 → 2.68 (Python : 2.67)
+    d = dossier([piece(1, kind="facture", total=2.675, rubrique="Activité")], titres=1, eleves=19, autres=0)
+    assert d.rows[0].cout_total == 2.68

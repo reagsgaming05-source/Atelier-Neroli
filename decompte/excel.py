@@ -18,6 +18,7 @@ from openpyxl.workbook.properties import CalcProperties
 from openpyxl.worksheet.worksheet import Worksheet
 
 from .models import Dossier
+from .rules import arrondi
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 TEMPLATES = {"course": "modele_course.xltx", "camp": "modele_camp.xltx"}
@@ -125,7 +126,7 @@ def _sum_of_products(expr: str) -> float | None:
 def _direct_formula(row) -> "str | float":
     """Colonne I d'une ligne « saisie directe » : « =6*2.8+6*4.2+2*2.1 » (le détail des tarifs adultes retenus),
     ou le montant si le détail n'est pas disponible (ligne saisie à la main)."""
-    amount = round(row.cout_direct or 0.0, 2)
+    amount = arrondi(row.cout_direct or 0.0)
     detail = (row.formule or "").replace(" ", "")
     if not detail or len(detail) > 500:
         return amount
@@ -178,10 +179,10 @@ def build_workbook(dossier: Dossier, today: dt.date | None = None) -> bytes:
         ws.cell(r, 3).value = row.libelle
         if row.mode == "direct":
             # coût total des billets en H (information) ; part État en I sous forme de formule montrant le calcul
-            ws.cell(r, 8).value = round(row.cout_total, 2) if row.cout_total is not None else None
+            ws.cell(r, 8).value = arrondi(row.cout_total) if row.cout_total is not None else None
             ws.cell(r, 9).value = _direct_formula(row)
         else:
-            ws.cell(r, 8).value = round(row.cout_total or 0.0, 2)
+            ws.cell(r, 8).value = arrondi(row.cout_total or 0.0)
             ws.cell(r, 9).value = f"=IFERROR(H{r}/$G$11*$F$11,0)"
         ws.cell(r, 10).value = f"=I{r}"
         for c in (8, 9, 10):

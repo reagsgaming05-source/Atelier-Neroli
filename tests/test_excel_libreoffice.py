@@ -1,0 +1,98 @@
+"""Le classeur produit, recalculé par LibreOffice, tombe sur le total que la page et la caisse reçoivent.
+
+Le total envoyé à l'État est celui de l'Excel : MROUND(SUM(J…);0.05), recalculé à l'ouverture. On
+fait donc recalculer chaque classeur par LibreOffice (soffice --headless --convert-to xlsx, profil
+temporaire) et on compare au centime avec le total du logiciel. Sans LibreOffice, ces essais sont
+sautés."""
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import openpyxl
+import pytest
+
+from decompte.excel import build_workbook
+from decompte.models import DecompteRow, Dossier, Effectifs, FareLine, Piece
+from decompte.rules import compute_rows, compute_total, propose
+
+SOFFICE = shutil.which("soffice") or shutil.which("libreoffice")
+pytestmark = pytest.mark.skipif(SOFFICE is None, reason="LibreOffice introuvable")
+
+
+def piece(id, kind="facture", fares=None, total=None, currency="CHF", rubrique="Activité", **kw):
+    return Piece(id=id, numero=str(id), page=1, bbox=(0, 0, 1, 1), kind=kind, fares=fares or [], total=total,
+                 currency=currency, rubrique=rubrique, **kw)
+
+
+def fare(cat, qty, price, cur="CHF"):
+    return FareLine(label=cat, category=cat, qty=qty, unit_price=price, currency=cur)
+
+
+def dossier(nom, pieces, titres=2, eleves=20, autres=0, type_activite="course", rows=None, **kw):
+    d = Dossier(id=nom, numero=nom, type_activite=type_activite, classe="7P/2", enseignant="A. Berger", date_debut="12.06.2026",
+                effectifs=Effectifs(eleves=eleves, enseignants_dgeo=titres, autres=autres), pieces=pieces, **kw)
+    if rows is None:
+        propose(d)
+        compute_rows(d)
+    else:
+        d.rows = rows
+        d.total = compute_total(d)
+    return d
+
+
+def recalcule(dossiers: list[Dossier], tmp_path: Path) -> dict[str, openpyxl.worksheet.worksheet.Worksheet]:
+    src, out = tmp_path / "xlsx", tmp_path / "recalc"
+    src.mkdir()
+    for d in dossiers:
+        (src / f"{d.id}.xlsx").write_bytes(build_workbook(d))
+    subprocess.run([SOFFICE, f"-env:UserInstallation=file://{tmp_path / 'profil'}", "--headless", "--convert-to", "xlsx",
+                    "--outdir", str(out), *sorted(str(p) for p in src.glob("*.xlsx"))], capture_output=True, timeout=600, check=True)
+    return {d.id: openpyxl.load_workbook(out / f"{d.id}.xlsx", data_only=True).worksheets[0] for d in dossiers}
+
+
+def total_excel(ws) -> float:
+    r = next(r for r in range(12, ws.max_row + 1) if "total du remboursement" in str(ws.cell(r, 2).value or "").lower())
+    return round(ws.cell(r, 10).value, 2)
+
+
+def erreurs(ws) -> list[str]:
+    return [f"{c.coordinate}={c.value}" for row in ws.iter_rows() for c in row
+            if isinstance(c.value, str) and (c.value.startswith("#") or c.value.startswith("Err:"))]
+
+
+def test_le_total_du_logiciel_est_celui_que_libreoffice_recalcule(tmp_path):
+    cas = [
+        # 100.50 ÷ 20 × 1 = 5.025 : MROUND donne 5.05 (le logiciel disait 5.00)
+        dossier("milieu1", [piece(1, total=100.5)], titres=1, eleves=19),
+        # 60.30 ÷ 24 × 2 = 5.025
+        dossier("milieu2", [piece(1, total=60.3, rubrique="Nourriture")], titres=2, eleves=22),
+        # billets : 6*2.80 + 6*4.20 + 2*2.10 = 46.20, et une invitation exclue
+        dossier("billets", [piece(i, kind="billet", fares=f, total=t, rubrique="Transport") for i, f, t in (
+            (1, [fare("plein", 3, 2.80), fare("enfant", 38, 1.70)], 73.0), (2, [fare("plein", 3, 2.80), fare("enfant", 38, 1.70)], 73.0),
+            (3, [fare("plein", 3, 4.20), fare("demi", 1, 2.10), fare("enfant", 39, 2.10)], 96.6),
+            (4, [fare("plein", 3, 4.20), fare("demi", 1, 2.10), fare("enfant", 39, 2.10)], 96.6))]
+            + [piece(5, fares=[fare("enfant", 38, 15.0), fare("invite", 4, 0.0)], total=1155.0)], titres=6, eleves=77, autres=2),
+        # EUR : 1 × 10.10 × 0.95 = 9.595 → 9.60 ; 10 × 45.00 au taux imprimé 785.58 / 850 = 415.895… → 415.90
+        dossier("eur1", [piece(1, kind="billet", fares=[fare("plein", 1, 10.10, "EUR")], total=10.10, currency="EUR", rubrique="Transport")],
+                titres=1, taux_eur_chf=0.95),
+        dossier("eur2", [piece(1, kind="billet", fares=[fare("plein", 10, 45.0, "EUR"), fare("enfant", 20, 20.0, "EUR")], total=850.0,
+                               total_chf=785.58, currency="EUR", rubrique="Transport")], titres=10),
+        # personne de titré, puis personne du tout : 0, sans #DIV/0!
+        dossier("zero_titre", [piece(1, total=100.0)], titres=0),
+        dossier("zero_personne", [piece(1, total=100.0)], titres=0, eleves=0),
+        # vingt lignes dont les centimes s'accumulent (règle de trois non arrondie ligne à ligne, comme le modèle)
+        dossier("vingt_lignes", [], titres=2, eleves=21, rows=[
+            DecompteRow(rubrique="Autre", libelle=f"(Pce {i})", mode="prorata", cout_total=10.01 + i, pieces=[i]) for i in range(1, 21)]),
+        # camp, les six rubriques en règle de trois et en direct : douze lignes pour neuf places du modèle
+        dossier("camp", [p for i, rub in enumerate(["Nourriture", "Hébergement", "Transport", "Activité", "Autre", "Cuisinière"]) for p in (
+            piece(10 + 2 * i, total=100.0 + 37.35 * i, rubrique=rub),
+            piece(11 + 2 * i, kind="billet", fares=[fare("plein", 3, 8.0 + i)], total=24.0 + 3 * i, rubrique=rub))],
+            titres=3, eleves=24, autres=2, type_activite="camp"),
+    ]
+    feuilles = recalcule(cas, tmp_path)
+    ecarts = {d.id: (d.total, total_excel(feuilles[d.id])) for d in cas if abs(d.total - total_excel(feuilles[d.id])) > 0.001}
+    assert ecarts == {}
+    assert {d.id: erreurs(feuilles[d.id]) for d in cas if erreurs(feuilles[d.id])} == {}
+    assert total_excel(feuilles["milieu1"]) == 5.05 and total_excel(feuilles["billets"]) == 46.2

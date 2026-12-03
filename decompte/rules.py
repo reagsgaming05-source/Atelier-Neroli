@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
 from .models import (
@@ -34,6 +35,18 @@ NON_REMBOURSABLES = {
     "recu_carte": "Reçu de paiement par carte : seul le ticket fait foi",
     "taux_change": "Pièce « taux de change » : sert uniquement à la conversion",
 }
+
+
+def arrondi(x: float, pas: str = "0.01") -> float:
+    """Arrondi comme l'Excel du décompte : ROUND(x;2) pour un pas de 0.01, MROUND(x;0.05) pour 0.05.
+
+    Le nombre est lu à 15 chiffres significatifs, comme Excel et LibreOffice : 100.50 ÷ 20 vaut
+    5.02499999999999946… en binaire, mais 5.025 pour eux comme pour la personne qui compte. Puis on
+    arrondit au plus proche, la moitié vers le haut (loin de zéro). L'arrondi de Python (« au pair »,
+    et sur le binaire) donnait 5.00 là où l'Excel écrit 5.05 : la page, la caisse et l'Excel ne
+    tombaient plus sur le même total."""
+    p = Decimal(pas)
+    return float((Decimal(f"{x:.15g}") / p).quantize(Decimal(1), rounding=ROUND_HALF_UP) * p)
 
 
 def rubriques_for(type_activite: str) -> list[str]:
@@ -234,10 +247,10 @@ def _resultat_direct(taken: list[tuple[int, float, str]], rate: Optional[float],
     for q, unit, cur in taken:
         if cur == "EUR":
             termes.append(f"{q} × {_fmt(unit)} EUR × {rate:.4f}")
-            montant += round(q * unit * rate, 2)
+            montant += arrondi(q * unit * rate)
         else:
             termes.append(f"{q} × {_fmt(unit)}")
-            montant += round(q * unit, 2)
+            montant += arrondi(q * unit)
     texte = f"{' + '.join(termes)} = {_fmt(montant)} · {_ens(n)}"
     retenus = sum(q for q, _, _ in taken)
     reste = adultes_billet - retenus
@@ -247,7 +260,7 @@ def _resultat_direct(taken: list[tuple[int, float, str]], rate: Optional[float],
         texte += " ; 1 autre tarif adulte du billet n'est pas pour l'État"
     elif retenus < n:
         texte += f" ; seulement {_pluriel(retenus, 'tarif adulte')} sur le billet"
-    return ResultatPiece(montant=round(montant, 2), texte=texte)
+    return ResultatPiece(montant=arrondi(montant), texte=texte)
 
 
 def compute_rows(dossier: Dossier) -> None:
@@ -311,7 +324,7 @@ def compute_rows(dossier: Dossier) -> None:
                 g["parts"][k] = g["parts"].get(k, 0) + q
             # coût total des billets (colonne H, à titre d'information : la part État est saisie directement)
             if p.total is not None:
-                g["totals"].append(round(p.total * rate, 2) if p.currency == "EUR" else round(p.total, 2))
+                g["totals"].append(arrondi(p.total * rate) if p.currency == "EUR" else arrondi(p.total))
             resultats[p.id] = _resultat_direct(taken, rate, n, adults_on_ticket) if taken else ResultatPiece(montant=0.0, texte=f"{_ens(n)} : rien pour l'État.")
         else:
             if p.total is None:
@@ -321,14 +334,14 @@ def compute_rows(dossier: Dossier) -> None:
                 g["ids"].pop()
                 continue
             if p.currency == "EUR":
-                chf = round(p.total * rate, 2)
+                chf = arrondi(p.total * rate)
                 g["eur_parts"].append((p.numero, p.total, rate, chf, p.total_chf is not None))
                 g["amounts"].append(chf)
                 resultats[p.id] = _resultat_partage(chf, dossier, f"{avant}{_fmt(p.total)} EUR = {_fmt(chf)} CHF ; ")
             else:
-                g["amounts"].append(round(p.total, 2))
-                g["chf_parts"].append(round(p.total, 2))
-                resultats[p.id] = _resultat_partage(round(p.total, 2), dossier, avant)
+                g["amounts"].append(arrondi(p.total))
+                g["chf_parts"].append(arrondi(p.total))
+                resultats[p.id] = _resultat_partage(arrondi(p.total), dossier, avant)
 
     rows: list[DecompteRow] = []
     order = rubriques_for(dossier.type_activite)
@@ -340,19 +353,19 @@ def compute_rows(dossier: Dossier) -> None:
             total = 0.0
             for (unit, cur, rate), q in g["parts"].items():
                 if cur == "EUR":
-                    chf = round(q * unit * rate, 2)
+                    chf = arrondi(q * unit * rate)
                     terms.append(f"{q}*{_fmt(unit)} EUR*{rate:.4f}")
                 else:
-                    chf = round(q * unit, 2)
+                    chf = arrondi(q * unit)
                     terms.append(f"{q}*{_fmt(unit)}")
                 total += chf
             if not terms:
                 continue
             libelle = _libelle(" + ".join(terms), g["numeros"])
-            cout_total = round(sum(g["totals"]), 2) if g["totals"] else None
-            rows.append(DecompteRow(rubrique=rub, libelle=libelle, mode="direct", cout_total=cout_total, cout_direct=round(total, 2), pieces=g["ids"], formule=" + ".join(terms)))
+            cout_total = arrondi(sum(g["totals"])) if g["totals"] else None
+            rows.append(DecompteRow(rubrique=rub, libelle=libelle, mode="direct", cout_total=cout_total, cout_direct=arrondi(total), pieces=g["ids"], formule=" + ".join(terms)))
         else:
-            total = round(sum(g["amounts"]), 2)
+            total = arrondi(sum(g["amounts"]))
             detail = ""
             if g["eur_parts"]:
                 parts = []
@@ -374,7 +387,7 @@ def compute_rows(dossier: Dossier) -> None:
 def row_amount_etat(row: DecompteRow, dossier: Dossier) -> float:
     """Montant à charge de l'État pour une ligne (colonne J), comme l'Excel le calcule."""
     if row.mode == "direct":
-        return round(row.cout_direct or 0.0, 2)
+        return arrondi(row.cout_direct or 0.0)
     eff = dossier.effectifs
     if eff.total == 0 or row.cout_total is None:
         return 0.0
@@ -382,7 +395,8 @@ def row_amount_etat(row: DecompteRow, dossier: Dossier) -> float:
 
 
 def round_005(x: float) -> float:
-    return round(round(x / 0.05) * 0.05, 2)
+    """Total arrondi à 0.05, comme MROUND(…;0.05) de l'Excel : 5.025 donne 5.05."""
+    return arrondi(x, "0.05")
 
 
 def compute_total(dossier: Dossier) -> float:
