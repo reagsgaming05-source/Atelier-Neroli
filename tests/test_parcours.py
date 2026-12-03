@@ -228,6 +228,48 @@ def test_une_seule_voiture_de_camp_la_plus_chere():
     assert 2 not in signal, "la plus chère est celle à garder"
 
 
+@avec_node
+def test_la_page_arrondit_comme_lexcel():
+    """60.30 ÷ 24 × 2 = 5.025 : la page (et la caisse) disaient 5.00, l'Excel 5.05."""
+    lignes = STATIC / "lignes.js"
+    prog = (f"const L = require({json.dumps(str(lignes))}); const eff = {{ eleves: 20, enseignants_dgeo: 2, autres: 2 }};"
+            "process.stdout.write(JSON.stringify([L.total([{ mode: 'prorata', cout_total: 60.30 }], eff), L.arrondi005(47.85), L.arrondi005(5.025)]));")
+    r = subprocess.run([NODE, "-"], input=prog, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [5.05, 47.85, 5.05]
+
+
+def test_lexcel_attend_le_recalcul_en_cours():
+    """Un clic sur « Créer le fichier Excel » moins de 250 ms après un changement d'effectif
+    partait avant le recalcul : la caisse recevait l'ancien total."""
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    debut = js.index('$("#btn-excel").addEventListener("click"')
+    handler = js[debut:js.index("});", debut)]
+    assert handler.index("await calculAJour();") < handler.index('fetch("/api/excel"')
+    assert "if (aRecalculer) await recomputeRows();" in js
+
+
+def test_les_calculs_dune_piece_viennent_du_serveur(client):
+    """« En entier » (repas des profs, voiture de camp) manquait à la fiche, et la partie retenue
+    d'une facture mixte ne se saisissait pas."""
+    from decompte.models import PieceMode
+    from typing import get_args
+
+    r = client.post("/api/recompute", json=dossier(effectifs=EFF, pieces=[]))
+    assert r.status_code == 200, r.text
+    assert r.json()["modes"] == list(get_args(PieceMode)) and "entier" in r.json()["modes"]
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert 'const MODES = [["direct"' not in js, "liste des calculs recopiée à la main"
+    assert "p.montant_retenu = num(e.target.value)" in js
+    assert "« (Pce" not in js and "« (Pce" not in (STATIC / "index.html").read_text(encoding="utf-8"), "le libellé s'écrit « Pce 4 (…) »"
+
+
+def test_un_recu_de_carte_ne_se_coche_pas():
+    """Coché à la main, le reçu de carte comptait en plus de son ticket (42.30 + 42.30)."""
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "includeCb.disabled = true;" in js and "if (motifs()[p.kind]) {" in js
+
+
 def test_la_visionneuse_au_clavier():
     """Ouverte au clavier, la visionneuse laissait le focus derrière son voile."""
     js = (STATIC / "app.js").read_text(encoding="utf-8")

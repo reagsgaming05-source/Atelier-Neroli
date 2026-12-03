@@ -27,11 +27,15 @@
   const CATS = { plein: "Plein tarif (adulte)", demi: "Demi-tarif (adulte)", enfant: "Élève / enfant", invite: "Invité·e (gratuit)", autre: "Autre" };
   // sortes jamais comptées et leur motif : envoyés par le serveur (rules.NON_REMBOURSABLES)
   const motifs = () => (dossier && dossier.motifs_exclusion) || {};
-  const MODES = [["direct", "Prix par personne"], ["prorata", "Partagé (règle de trois)"]];
+  // Calculs possibles d'une pièce : envoyés par le serveur avec le dossier (models.PieceMode),
+  // comme les rubriques. La liste écrite ici n'avait pas « entier » (une dépense des seul·e·s
+  // enseignant·e·s, comptée en entier : « repas prof midi », voiture de camp).
+  const MODE_LIBELLE = { direct: "Prix par personne", prorata: "Partagé (règle de trois)", entier: "En entier (enseignant·e·s seul·e·s)" };
+  const modesDu = () => ((dossier && dossier.modes) || ["direct", "prorata"]).map((v) => [v, MODE_LIBELLE[v] || v]);
   // Motifs pour ne pas compter un justificatif, en un clic (règles confirmées par la personne qui
   // établit les décomptes) : décocher seul écrivait « Décoché à la main », sans dire pourquoi.
   const MOTIFS_EXCLUSION = window.DgeoVerif.MOTIFS_EXCLUSION;
-  const MODE_COURT = { direct: "Prix par personne", prorata: "Montant partagé" };
+  const MODE_COURT = { direct: "Prix par personne", prorata: "Montant partagé", entier: "En entier" };
   // Dates : champs de date comme dans la caisse ; le dossier garde « jj.mm.aaaa » (format de l'Excel).
   const versIso = (s) => { const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(String(s || "").trim()); return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : ""; };
   const depuisIso = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); return m ? `${m[3]}.${m[2]}.${m[1]}` : null; };
@@ -264,11 +268,22 @@
     if (dossier.ocr_engine) $("#status").title += ` · pages lues : ${dossier.ocr_engine}`;
   }
 
+  let aRecalculer = false; // un changement attend son recalcul (250 ms)
+  let recalcul = null; // recalcul en cours
   function onChange(recompute) {
     planifierSauvegarde();
     if (!recompute) return;
+    aRecalculer = true;
     clearTimeout(recomputeTimer);
     recomputeTimer = setTimeout(recomputeRows, 250);
+  }
+  // Avant l'Excel : le dernier changement est recalculé. Un clic dans les 250 ms suivant un
+  // changement d'effectif partait avant le recalcul : l'Excel avait les nouveaux effectifs, et la
+  // caisse recevait l'ancien total.
+  async function calculAJour() {
+    clearTimeout(recomputeTimer);
+    if (aRecalculer) await recomputeRows();
+    else if (recalcul) await recalcul;
   }
 
   // Page(s) retirée(s) par la passerelle de Compta Blonay avant l'analyse (la pièce comptable de
@@ -479,14 +494,14 @@
       majEtatPiece(p); majComptePieces(); renderAVerifier(); onChange(true);
     } }, m)));
   }
-  // Le numéro doit être celui écrit sur le papier : il part dans le libellé Excel « (Pce 4) ».
+  // Le numéro doit être celui écrit sur le papier : il part dans le libellé Excel « Pce 4 (…) ».
   function majAideNumero(p) {
     const c = cartes.get(p.id);
     if (!c) return;
     c.aideNum.textContent = "";
     c.num.classList.toggle("manque", !!p.include && !p.numero);
     if (!p.include) return;
-    if (!p.numero) c.aideNum.textContent = "Écrivez le n° inscrit sur le ticket : il figurera dans le libellé Excel « (Pce …) ».";
+    if (!p.numero) c.aideNum.textContent = "Écrivez le n° inscrit sur le ticket : il figurera dans le libellé Excel « Pce … ».";
     else if (c.form.size && !c.form.has(p.numero)) c.aideNum.textContent = `Le n° ${p.numero} n'est pas dans la colonne « N° pièce » du formulaire (${[...c.form].join(", ")}) : vérifiez sur le papier.`;
   }
 
@@ -510,8 +525,15 @@
       Object.entries(KINDS).map(([v, t]) => el("option", { value: v, selected: p.kind === v ? "" : null }, t)));
     const includeCb = el("input", { type: "checkbox", onchange: (e) => { p.include = e.target.checked; if (p.include) p.exclusion_reason = null; else if (!p.exclusion_reason) p.exclusion_reason = "Décoché à la main"; majEtatPiece(p); majComptePieces(); onChange(true); } });
     includeCb.checked = !!p.include;
+    // Reçu de carte, récépissé, taux de change : jamais comptés (règle 1). Coché à la main, le
+    // reçu comptait en plus de son ticket (42.30 + 42.30). Pour un vrai ticket mal reconnu, on
+    // change sa sorte, et la case revient.
+    if (motifs()[p.kind]) {
+      includeCb.disabled = true;
+      includeCb.title = `${motifs()[p.kind]}. S'il s'agit en fait d'un ticket ou d'une facture, changez sa sorte ci-contre.`;
+    }
     const numInput = el("input", { class: "num-input", value: p.numero || "", placeholder: "?", "aria-label": "N° écrit sur le ticket",
-      title: "N° écrit sur le ticket : le même que dans la colonne « N° pièce » du formulaire ; il est repris dans le libellé Excel « (Pce …) »",
+      title: "N° écrit sur le ticket : le même que dans la colonne « N° pièce » du formulaire ; il est repris dans le libellé Excel « Pce … »",
       onchange: (e) => { p.numero = e.target.value.trim(); majAideNumero(p); renderAVerifier(); onChange(true); } });
     const head = el("div", { class: "head" }, [
       el("label", { class: "num" }, ["Justificatif n°", numInput]),
@@ -537,7 +559,13 @@
       f("Total du justificatif", "total", { type: "number" }),
       ...(p.currency === "EUR" ? [f("Montant débité en CHF (ticket ou relevé, frais compris)", "total_chf", { type: "number" }), f("Taux sur le justificatif", "rate", { type: "number" })] : []),
       f("Rubrique du décompte", "rubrique", { select: optionsRubrique(rubs, p.rubrique).map(r => [r, r]) }),
-      f("Calcul", "mode", { select: MODES }),
+      f("Calcul", "mode", { select: modesDu() }),
+      // une partie seulement de la facture (la visite guidée, pas les entrées des élèves)
+      ...(p.montant_retenu != null || p._partie
+        ? [el("label", { class: "f" }, [`Partie retenue (${p.currency || "CHF"}, sinon tout)`, el("input", { type: "number", step: "0.01", value: p.montant_retenu ?? "", placeholder: "tout le total",
+            title: "Seulement ce qui concerne aussi les enseignant·e·s, par exemple la visite guidée d'une facture qui compte aussi les entrées des élèves. Vide : tout le total.",
+            onchange: (e) => { p.montant_retenu = num(e.target.value); if (p.montant_retenu == null) delete p._partie; onChange(true); } })])]
+        : [el("div", { class: "f partie" }, [el("button", { type: "button", class: "small", title: "Ne compter qu'une partie de ce justificatif, par exemple la visite guidée sans les entrées des élèves", onclick: () => { p._partie = true; renderPieces(); const c = cartes.get(p.id); if (c) { const i = c.carte.querySelector(".fields input[placeholder='tout le total']"); if (i) i.focus(); } } }, "Ne retenir qu'une partie…")])]),
     ]);
     // tarifs
     const fares = el("div", { class: "fares" });
@@ -681,12 +709,20 @@
   }
 
   // ------------------------------------------------------------ recalcul
-  async function recomputeRows() {
+  function recomputeRows() {
+    aRecalculer = false;
+    clearTimeout(recomputeTimer);
+    const p = recalculer();
+    recalcul = p;
+    p.finally(() => { if (recalcul === p) recalcul = null; });
+    return p;
+  }
+  async function recalculer() {
     try {
       const r = await fetch("/api/recompute", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({}, dossier, { rows: [] })) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
       const d = await r.json();
-      autoRows = d.rows; dossier.warnings = d.warnings; dossier.taux_eur_chf = d.taux_eur_chf; dossier.rubriques = d.rubriques; dossier.motifs_exclusion = d.motifs_exclusion; dossier.resultats = d.resultats;
+      autoRows = d.rows; dossier.warnings = d.warnings; dossier.taux_eur_chf = d.taux_eur_chf; dossier.rubriques = d.rubriques; dossier.modes = d.modes; dossier.motifs_exclusion = d.motifs_exclusion; dossier.resultats = d.resultats;
       renderWarnings(); renderRows();
       for (const p of dossier.pieces) majEtatPiece(p);
       renderAVerifier();
@@ -704,6 +740,7 @@
     if (dire.length && !confirm(`${dire.join("\n\n")}\n\nOK : créer le fichier Excel quand même.   Annuler : revenir aux effectifs.`)) { allerA($("#verif-eff")); $("#eff-verifies").focus(); return; }
     const btn = $("#btn-excel"); btn.disabled = true;
     try {
+      await calculAJour();
       await sauvegarderMaintenant();
       const r = await fetch("/api/excel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({}, dossier, { rows: dossier.rows.map(propre) })) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
@@ -777,6 +814,7 @@
       const ligne = (k, v) => [el("dt", {}, k), el("dd", {}, v)];
       lu.append(el("div", { class: "legend", style: "margin-bottom:4px" }, "Ce qui a été retenu"), el("dl", {}, [
         ligne("N°", p.numero || "?"), ligne("Sorte", KINDS[p.kind] || p.kind), ligne("Total", p.total != null ? `${p.currency || "CHF"} ${fmt(p.total)}` : "illisible"),
+        p.montant_retenu != null ? ligne("Partie retenue", `${p.currency || "CHF"} ${fmt(p.montant_retenu)}`) : null,
         p.currency === "EUR" ? ligne("Débité en CHF", p.total_chf != null ? fmt(p.total_chf) : "–") : null,
         ligne("Rubrique", p.rubrique), ligne("Calcul", MODE_COURT[p.mode] || p.mode),
         ligne("Compté", p.include ? (res && res.texte ? `oui — ${res.texte}` : "oui") : `non${p.exclusion_reason ? ` — ${p.exclusion_reason}` : ""}`),
