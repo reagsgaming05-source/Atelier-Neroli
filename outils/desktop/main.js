@@ -31,6 +31,7 @@ const { MARQUEUR, COMPTES, cheminReseau, ouRanger, nomDeDossier, listerComptes, 
 const { FICHE, sceller, verifier, protege, motDePasseAcceptable } = require('./comptes');
 const { miseAJourPosee, poserLeJeton, retirerLeJeton, autresPostes, nettoyerLesJetons } = require('./version-posee');
 const { registre, refusEcriture } = require('./ecriture-permise');
+const { optionsImpression, commandeProprietes } = require('./impression');
 // Les fichiers que l'application a elle-même ouverts ou enregistrés : les seuls
 // qu'« Enregistrer » peut réécrire (voir ecriture-permise.js).
 const OUVERTS = registre();
@@ -438,22 +439,27 @@ function setupIpc() {
     const liste = await e.sender.getPrintersAsync();
     return liste.map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!p.isDefault }));
   });
-  // Impression directe (imprimante choisie, recto verso, copies, taille de feuille) —
-  // ou, avec « dialogue », la fenêtre d'impression de Windows et ses Propriétés.
+  // Impression directe, sans autre fenêtre : imprimante choisie, recto verso,
+  // copies, couleur, papier (sous son nom quand il en a un).
   ipcMain.handle('blonay:imprimer', (e, o) => new Promise((resolve) => {
-    const opts = {
-      silent: !(o && o.dialogue), printBackground: true, color: true,
-      copies: Math.max(1, Math.min(99, parseInt(o && o.copies, 10) || 1)),
-      landscape: !!(o && o.paysage),
-      duplexMode: ['simplex', 'shortEdge', 'longEdge'].includes(o && o.duplex) ? o.duplex : 'simplex',
-      margins: { marginType: 'none' },
-    };
-    if (o && o.imprimante) opts.deviceName = o.imprimante;
-    if (o && o.largeurMicrons > 0 && o.hauteurMicrons > 0) opts.pageSize = { width: o.largeurMicrons, height: o.hauteurMicrons };
     try {
-      e.sender.print(opts, (ok, erreur) => resolve({ ok: !!ok, erreur: ok ? '' : String(erreur || '') }));
+      e.sender.print(optionsImpression(o), (ok, erreur) => resolve({ ok: !!ok, erreur: ok ? '' : String(erreur || '') }));
     } catch (err) { resolve({ ok: false, erreur: err && err.message ? err.message : String(err) }); }
   }));
+  // « Propriétés… » : les préférences d'impression du pilote de cette
+  // imprimante, directement — pas la fenêtre d'impression de Windows.
+  ipcMain.handle('blonay:proprietes-imprimante', async (e, nom) => {
+    if (process.platform !== 'win32') return { ok: false, erreur: 'disponible seulement sous Windows' };
+    const connues = (await e.sender.getPrintersAsync()).map((p) => p.name);
+    const cmd = commandeProprietes(nom, connues, process.env.SystemRoot);
+    if (!cmd) return { ok: false, erreur: 'imprimante inconnue de Windows' };
+    try {
+      const parti = require('child_process').spawn(cmd.fichier, cmd.args, { detached: true, stdio: 'ignore', windowsHide: false });
+      parti.on('error', () => {});
+      parti.unref();
+      return { ok: true };
+    } catch (err) { return { ok: false, erreur: err && err.message ? err.message : String(err) }; }
+  });
 }
 
 const envoyer = (nom) => { const w = fenetreActive(); if (w) w.webContents.send('blonay:commande', nom); };

@@ -236,10 +236,15 @@ réécrit le fichier ouvert, après confirmation la première fois pour chaque f
 côté dans `data/recuperation/` quelques secondes après chaque changement et effacé à
 l'enregistrement : après un arrêt brutal, il est proposé au lancement suivant. « Imprimer »
 connaît vos imprimantes et envoie directement —
-imprimante choisie, recto verso, copies, livret, plusieurs pages par feuille, échelle
-(ajuster, taille réelle, réduire les pages hors format, pourcentage), source de papier selon
-le format de la page — sans autre fenêtre ; « Propriétés… » passe par la fenêtre d'impression
-de Windows et les réglages du pilote.
+imprimante choisie, recto verso, copies, couleur ou noir et blanc, livret, plusieurs pages par
+feuille, papier, échelle (ajuster, taille réelle, réduire les pages hors format, pourcentage),
+orientation, source de papier selon le format de la page — sans autre fenêtre. Chaque page du
+document donne exactement une feuille : aucune page blanche ne s'intercale. Le papier part sous
+son nom (A4, A3, Letter…), pour que le pilote garde le bon bac et le recto verso ; un document
+aux formats mêlés part en un envoi par suite de pages de même format. « Propriétés… », à côté
+de l'imprimante, ouvre directement les préférences d'impression de son pilote (bac, qualité,
+finition), sans passer par la fenêtre d'impression de Windows ; ce qui est choisi dans
+l'application (recto verso, copies, couleur, papier) reste prioritaire.
 
 Chaque PDF double-cliqué s'ouvre par défaut dans **sa propre fenêtre**, comme dans Acrobat :
 deux documents ouverts depuis le bureau restent deux documents. Cela fait deux façons d'en
@@ -312,7 +317,8 @@ l'archive que `Compress-Archive` vient d'écrire.
 - **Enregistrer** (Ctrl+S) : réécrit le fichier ouvert. **Enregistrer sous…** (Ctrl+Maj+S) : le
   PDF assemblé dans un nouveau fichier, avec ou sans aplatissement, mot de passe possible.
 - **Imprimer** (Ctrl+P) : pages, livret, plusieurs pages par feuille, papier, échelle,
-  imprimante, recto verso, copies ; aperçu en direct.
+  orientation, imprimante et ses propriétés, recto verso, copies, couleur ; aperçu en direct,
+  et ce qui sort est ce que montre l'aperçu, une feuille par page.
 
 ### Développement
 

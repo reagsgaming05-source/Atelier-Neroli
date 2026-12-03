@@ -109,6 +109,9 @@ async function tournerPage(win, n) {
     docs: Array.from(document.querySelectorAll('#doc-list .doc-name')).map((e) => e.textContent),
     exemple: !!document.querySelector('#doc-list .badge'),
     imprimantes: Array.isArray(await window.BlonayDesktop.imprimantes()),
+    // « Propriétés… » n'ouvre que les préférences d'une imprimante que
+    // Windows a listée : un nom inventé est refusé, sans rien lancer.
+    proprietes: await window.BlonayDesktop.proprietesImprimante('Imprimante inventée 0000'),
     bouton: document.querySelector('#btn-export .lbl').textContent,
   }));
   const donnees = await app.evaluate(({ app }) => app.getPath('userData'));
@@ -117,6 +120,8 @@ async function tournerPage(win, n) {
   verifier(title === 'Blonay PDF' && JSON.stringify(menu) === JSON.stringify(['Fichier', 'Affichage', 'Outils', 'Aide']), 'titre ou menu');
   verifier(info.bureau && info.docs.length === 1 && /essai\.pdf/.test(info.docs[0]) && !info.exemple && info.imprimantes, 'document du lancement');
   verifier(info.bouton === 'Enregistrer', 'bouton Enregistrer');
+  verifier(info.proprietes && info.proprietes.ok === false
+    && (process.platform === 'win32' ? /inconnue/.test(info.proprietes.erreur) : /Windows/.test(info.proprietes.erreur)), 'Propriétés… refuse une imprimante inconnue');
   verifier(donnees === path.join(dossier, 'donnees'), 'dossier de données du test');
 
   // 1. Enregistrer sous… (menu) écrit un vrai PDF de 3 pages, sans boîte de dialogue en fumée

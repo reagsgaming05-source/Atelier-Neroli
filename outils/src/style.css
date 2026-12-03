@@ -911,16 +911,26 @@
   .radio-row input[type="radio"] { margin: 0; accent-color: var(--bleu); flex: none; }
   .radio-row input[type="number"] { width: 62px; height: 26px; margin-left: 4px; padding: 0 6px; text-align: right; }
   .imp-destination b { font-weight: 500; }
+  .imp-imprimante { display: flex; gap: 8px; align-items: center; }
+  .imp-imprimante select { flex: 1; min-width: 0; }
+  .imp-imprimante .tb-btn { flex: none; }
 
   /* ---------- impression ---------- */
   .feuille-impression { display: none; }
   @media print {
-    html.en-impression, html.en-impression body { height: auto; overflow: visible; background: #fff; }
+    /* Une page du document = une feuille, ni plus ni moins. Le corps de
+       l'application est une colonne flexible, qui se découpe mal à
+       l'impression : il redevient un simple bloc. */
+    html.en-impression, html.en-impression body { display: block; height: auto; margin: 0; padding: 0; overflow: visible; background: #fff; }
     html.en-impression body > *:not(.feuille-impression) { display: none !important; }
-    html.en-impression .feuille-impression { display: block; }
-    .page-impression { page-break-after: always; break-after: page; overflow: hidden; line-height: 0; }
-    .page-impression:last-child { page-break-after: auto; break-after: auto; }
-    .page-impression img { display: block; width: 100%; height: auto; }
+    html.en-impression .feuille-impression { display: block; margin: 0; padding: 0; }
+    .page-impression {
+      box-sizing: border-box; margin: 0; padding: 0; overflow: hidden; line-height: 0;
+      page-break-inside: avoid; break-inside: avoid; page-break-after: always; break-after: page;
+    }
+    .page-impression.derniere { page-break-after: auto; break-after: auto; }
+    .page-impression.hors-lot { display: none; }
+    .page-impression img { display: block; width: 100%; height: 100%; object-fit: contain; }
     @page { margin: 0; }
   }
 

@@ -146,10 +146,11 @@
     setBusy('Assemblage de ' + plural(pages.length, 'page', 'pages') + '…', 0, { annuler: true });
     try {
       let octets = await buildPdf(pages, { onProgress: (r, t) => { verifierAnnulation(); setBusy(t || 'Assemblage…', r, { annuler: true }); } });
-      if (o.disposition !== 'normale') {
-        setBusy('Mise en page…', 0.9);
-        octets = await imposerPdf(octets, o);
-      }
+      // Toujours, même en « Taille » : le papier, l'échelle et l'orientation
+      // choisis valent pour ce qui part, pas seulement pour l'aperçu.
+      // (imposerPdf rend le document tel quel quand rien n'est à changer.)
+      setBusy('Mise en page…', 0.9);
+      octets = await imposerPdf(octets, o);
       return octets;
     } catch (e) {
       if (e && e.annule) { toast('Impression annulée.', 'warn'); return null; }
@@ -180,6 +181,9 @@
     // Chaque feuille annonce sa taille au moteur d'impression : sans fenêtre
     // de réglage, c'est ce qui décide du papier et de l'orientation.
     const formats = new Map();   // « largeur hauteur » en mm -> nom de page CSS
+    // Les suites de feuilles de même format : une imprimante ne change de
+    // papier (et de bac) qu'entre deux travaux.
+    const lots = [];
     try {
       doc = await pdfjs.getDocument({ data: octets.slice(0), isEvalSupported: false }).promise;
       // Assez fin pour que le texte reste net sur le papier, sans faire
@@ -191,7 +195,8 @@
         setBusy('Préparation de l\'impression…', (i - 1) / doc.numPages, { annuler: true });
         const pg = await doc.getPage(i);
         const v1 = pg.getViewport({ scale: 1 });
-        const format = (v1.width * 25.4 / 72).toFixed(1) + 'mm ' + (v1.height * 25.4 / 72).toFixed(1) + 'mm';
+        const lmm = (v1.width * 25.4 / 72).toFixed(1), hmm = (v1.height * 25.4 / 72).toFixed(1);
+        const format = lmm + 'mm ' + hmm + 'mm';
         if (!formats.has(format)) formats.set(format, 'feuille' + formats.size);
         const vp = pg.getViewport({ scale: ppp / 72 });
         const cv = document.createElement('canvas');
@@ -204,6 +209,14 @@
         const f = document.createElement('div');
         f.className = 'page-impression';
         f.style.setProperty('page', formats.get(format));
+        // La feuille fait exactement la taille de sa page, et l'image s'y loge
+        // sans jamais la dépasser : une image plus haute d'un cheveu que la
+        // page (arrondi du rendu) débordait sur une feuille blanche.
+        f.style.width = lmm + 'mm';
+        f.style.height = hmm + 'mm';
+        const dernierLot = lots[lots.length - 1];
+        if (dernierLot && dernierLot.format === format) dernierLot.feuilles.push(f);
+        else lots.push({ format, largeurMm: +lmm, hauteurMm: +hmm, feuilles: [f] });
         const img = document.createElement('img');
         img.alt = '';
         img.src = cv.toDataURL('image/jpeg', 0.92);
@@ -213,7 +226,10 @@
       {
         const style = document.createElement('style');
         style.textContent = Array.from(formats, ([taille, nom]) => '@page ' + nom + ' { size: ' + taille + '; margin: 0; }').join('\n');
-        hote.appendChild(style);
+        hote.prepend(style);
+        // Après la dernière feuille, aucun saut : sinon une blanche en fin de
+        // pile.
+        if (hote.lastElementChild) hote.lastElementChild.classList.add('derniere');
       }
     } catch (e) {
       console.error(e);
@@ -230,16 +246,13 @@
       window.removeEventListener('afterprint', finir);
     };
     if (state.bureau) {
-      // La fenêtre de l'application imprime elle-même : l'imprimante
-      // choisie, le recto verso, les copies, la taille de la feuille.
-      const [wmm, hmm] = (formats.keys().next().value || '210mm 297mm').split(' ').map(parseFloat);
-      window.BlonayDesktop.imprimer({
-        imprimante: (o && o.imprimante) || '', duplex: (o && o.duplex) || 'simplex', copies: (o && o.copies) || 1,
-        dialogue: !!(o && o.dialogue),
-        paysage: wmm > hmm, largeurMicrons: Math.round(Math.min(wmm, hmm) * 1000), hauteurMicrons: Math.round(Math.max(wmm, hmm) * 1000),
-      }).then(r => {
-        if (r && r.ok) setLast(plural(combien, 'page envoyée', 'pages envoyées') + ' à l\'impression');
-        else toast('L\'impression a échoué : ' + ((r && r.erreur) || 'imprimante indisponible'), 'error');
+      // La fenêtre de l'application imprime elle-même, sans autre fenêtre :
+      // l'imprimante choisie, le recto verso, les copies, la couleur et le
+      // papier. Un document aux formats mêlés part en autant de travaux que
+      // de suites de même format, pour que l'imprimante prenne le bon papier.
+      imprimerParLots(lots, o).then(r => {
+        if (r.ok) setLast(plural(combien, 'page envoyée', 'pages envoyées') + ' à l\'impression');
+        else toast('L\'impression a échoué : ' + (r.erreur || 'imprimante indisponible'), 'error');
       }).catch(e => toast('L\'impression a échoué : ' + (e && e.message ? e.message : e), 'error'))
         .finally(() => setTimeout(finir, 300));
       return;
@@ -250,6 +263,27 @@
       setLast(plural(combien, 'page envoyée', 'pages envoyées') + ' à l\'impression');
       setTimeout(finir, 1500);
     }, 60);
+  }
+
+  // Un travail par suite de feuilles de même format : les autres feuilles se
+  // cachent le temps de l'envoi.
+  async function imprimerParLots(lots, o) {
+    const toutes = lots.flatMap(l => l.feuilles);
+    try {
+      for (const lot of lots) {
+        toutes.forEach(f => { f.classList.toggle('hors-lot', !lot.feuilles.includes(f)); f.classList.remove('derniere'); });
+        lot.feuilles[lot.feuilles.length - 1].classList.add('derniere');
+        const r = await window.BlonayDesktop.imprimer({
+          imprimante: (o && o.imprimante) || '', duplex: (o && o.duplex) || 'simplex',
+          copies: (o && o.copies) || 1, couleur: (o && o.couleur) || 'couleur',
+          paysage: lot.largeurMm > lot.hauteurMm, largeurMm: lot.largeurMm, hauteurMm: lot.hauteurMm,
+        });
+        if (!r || !r.ok) return { ok: false, erreur: r && r.erreur };
+      }
+      return { ok: true };
+    } finally {
+      toutes.forEach(f => f.classList.remove('hors-lot'));
+    }
   }
 
   const IMP_MODES = [
@@ -327,14 +361,33 @@
     const imprimante = select('imp-imprimante', [['', 'Imprimante par défaut de Windows']], '');
     const duplex = select('imp-duplex', [['simplex', 'Recto seulement'], ['longEdge', 'Recto verso, bords longs'], ['shortEdge', 'Recto verso, bords courts']], 'simplex');
     const copies = input('imp-copies', 'number', 1, { min: 1, max: 99 });
+    const couleur = select('imp-couleur', [['couleur', 'Couleur'], ['gris', 'Noir et blanc']], 'couleur');
     // Chaque page part comme une image : sa finesse se choisit ici.
     const qualite = select('imp-qualite', [['300', 'Fine — 300 ppp'], ['200', 'Normale — 200 ppp'], ['150', 'Rapide — 150 ppp']], state.pages.length > 40 ? '200' : '300');
     const champQualite = field('Qualité', qualite, 'Fine pour un texte net ; Rapide pour un gros document ou un brouillon.');
-    let champDestination, champDuplex = null, champCopies = null;
+    let champDestination, champDuplex = null, champCopies = null, champCouleur = null;
     if (bureau) {
-      champDestination = field('Imprimante', imprimante, 'Envoi direct à cette imprimante, sans autre fenêtre. « Propriétés… » passe par la fenêtre d\'impression de Windows, avec les réglages du pilote (bac, qualité, options).');
+      // « Propriétés… » ouvre les préférences d'impression du pilote de
+      // l'imprimante choisie, directement, et laisse cette fenêtre ouverte.
+      const ligne = document.createElement('div');
+      ligne.className = 'imp-imprimante';
+      const proprietes = document.createElement('button');
+      proprietes.type = 'button'; proprietes.className = 'tb-btn'; proprietes.id = 'imp-proprietes';
+      proprietes.textContent = 'Propriétés…';
+      proprietes.title = 'Préférences d\'impression de cette imprimante (bac, qualité, finition)';
+      proprietes.addEventListener('click', async () => {
+        const nom = imprimante.value;
+        if (!nom) { toast('Choisissez d\'abord une imprimante.', 'warn'); return; }
+        try {
+          const r = await bureau.proprietesImprimante(nom);
+          if (!r || !r.ok) toast('Impossible d\'ouvrir les propriétés : ' + ((r && r.erreur) || 'imprimante indisponible'), 'error');
+        } catch (e) { signaler('Propriétés de l\'imprimante', e); }
+      });
+      ligne.append(imprimante, proprietes);
+      champDestination = field('Imprimante', ligne, 'Envoi direct à cette imprimante, sans autre fenêtre. « Propriétés… » ouvre ses préférences d\'impression Windows (bac, qualité, finition) ; ce qui est choisi ici — recto verso, copies, couleur, papier — reste prioritaire.');
       champDuplex = field('Recto verso', duplex);
       champCopies = field('Copies', copies);
+      champCouleur = field('Couleur', couleur);
       bureau.imprimantes().then(liste => {
         if (!Array.isArray(liste) || !liste.length) return;
         imprimante.replaceChildren();
@@ -536,13 +589,13 @@
       o.imprimante = imprimante.value;
       o.duplex = duplex.value;
       o.copies = clampInt(copies.value, 1, 99) || 1;
+      o.couleur = couleur.value;
       o.qualite = qualite.value;
       clearTimeout(minuteur);
       jeton++;
       if (doc) { try { doc.destroy(); } catch (_) {} doc = null; }
       close();
       if (quoi === 'imprimer') { imprimerPages(pages, o); return; }
-      if (quoi === 'proprietes') { imprimerPages(pages, Object.assign({}, o, { dialogue: true })); return; }
       assemblerPourImpression(pages, o).then(octets => {
         if (octets) deliver(octets, safeBase(el.filename.value)
           + (o.disposition === 'livret' ? '-livret' : o.disposition === 'nup' ? '-' + o.parFeuille + '-par-feuille' : '') + '.pdf');
@@ -563,7 +616,7 @@
           field('Orientation', orientation),
           champFaces, inverse,
         );
-        if (champDuplex) gauche.append(champDuplex, champCopies, bacSelonPage);
+        if (champDuplex) gauche.append(champDuplex, champCopies, champCouleur, bacSelonPage);
         gauche.append(champQualite);
         grille.append(gauche, bloc);
         b.append(grille);
@@ -573,7 +626,6 @@
       actions: [
         { label: 'Annuler', onClick: c => c() },
         { label: 'Enregistrer', onClick: lancer('enregistrer') },
-        ...(bureau ? [{ label: 'Propriétés…', onClick: lancer('proprietes') }] : []),
         { label: 'Imprimer', primary: true, onClick: lancer('imprimer') },
       ],
     });

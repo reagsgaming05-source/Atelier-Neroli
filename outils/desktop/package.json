@@ -38,6 +38,7 @@
       "version-posee.js",
       "ecriture-permise.js",
       "comptes.js",
+      "impression.js",
       "preload.js",
       "choix-preload.js",
       "choix-profil.html",

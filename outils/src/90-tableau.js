@@ -257,6 +257,9 @@
           'Caviarder ou effacer du texte garde la page vectorielle : les lettres sont retirées du fichier, et si une image passe sous le rectangle, seule cette image est refaite — pas la page entière. Le texte du reste de la page reste net et sélectionnable.',
           'Les commentaires déjà présents dans un PDF reçu se listent et se retirent (outil Commentaires, ou depuis le volet Document).',
           'Les longues opérations (OCR, lots, assemblage) s\'interrompent : bouton Annuler en bas, ou Échap.',
+          state.bureau
+            ? 'Imprimer (Ctrl+P) : une feuille par page, sans page blanche intercalée. Recto verso, copies, couleur et papier choisis là partent à l\'imprimante ; « Propriétés… » ouvre directement les préférences de son pilote (bac, qualité, finition).'
+            : 'Imprimer (Ctrl+P) : une feuille par page, sans page blanche intercalée ; le papier, l\'échelle et l\'orientation choisis sont ceux qui sortent.',
           'Ce qui a été contourné pendant une opération (police illisible, lien perdu…) est noté dans le journal, en bas de la fenêtre.',
           'Comparer deux versions : reconnaissance à la demande pour les scans, et une vue « aspect » qui marque en rouge ce qui change à l\'image.',
           'Impression : qualité au choix (fine, normale, rapide). Le document part en images, à la finesse choisie — c\'est ce qui permet l\'impression directe sans autre fenêtre.',

@@ -25,4 +25,5 @@ contextBridge.exposeInMainWorld('BlonayDesktop', {
   recupEffacer: (cle) => ipcRenderer.invoke('blonay:recup-effacer', cle),
   imprimantes: () => ipcRenderer.invoke('blonay:imprimantes'),
   imprimer: (o) => ipcRenderer.invoke('blonay:imprimer', o),
+  proprietesImprimante: (nom) => ipcRenderer.invoke('blonay:proprietes-imprimante', nom),
 });
