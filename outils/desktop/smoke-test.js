@@ -98,8 +98,22 @@ async function tournerPage(win, n) {
   let ok = true;
   const verifier = (cond, quoi) => { if (!cond) { ok = false; console.log('ÉCHEC :', quoi); } };
 
+  const lancement = Date.now();
   let app = await lancer(exe, dossier, env, [pdf]);
+  // La fenêtre se montre dès que la page est lue : elle attendait avant le
+  // premier dessin complet, souvent près d'une seconde après que tout était prêt.
+  let montree = null;
+  const guet = (async () => {
+    while (montree === null && Date.now() - lancement < 120000) {
+      try { if (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible()))) montree = Date.now() - lancement; } catch (e) { return; }
+      await dormir(20);
+    }
+  })();
   let win = await fenetrePrete(app);
+  const prete = Date.now() - lancement;
+  await guet;
+  console.log('fenêtre montrée après', montree, 'ms ; barre d\'outils visible après', prete, 'ms');
+  verifier(montree !== null && montree <= prete + 600, 'fenêtre montrée dès que la page est prête');
   // le document de la ligne de commande s'ouvre (3 pages), à la place de l'exemple
   await win.waitForFunction(() => document.querySelectorAll('#pages .tile').length === 3, null, { timeout: 60000 });
   const title = await win.title();

@@ -4,7 +4,7 @@
 // décision testée ici — celle du dossier de données.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { ouRanger, cheminReseau, POURQUOI, MARQUEUR, nomDeDossier, listerComptes } = require('../desktop/ou-ranger');
+const { ouRanger, cheminReseau, lecteurADemander, POURQUOI, MARQUEUR, nomDeDossier, listerComptes } = require('../desktop/ou-ranger');
 
 // Une sonde qui répond ce qu'on lui dit, et qui note ce qu'on lui a demandé :
 // sur un partage, on ne veut même pas qu'un dossier « data » soit créé.
@@ -41,6 +41,20 @@ test('un disque local n\'est pas un partage, même écrit en forme longue', () =
   assert.equal(cheminReseau('\\\\?\\UNC\\serveur\\commun'), true);
   assert.equal(cheminReseau(''), false);
   assert.equal(cheminReseau(undefined), false);
+});
+
+test('le disque système n\'est jamais interrogé : « net use » n\'est lancé que pour les autres lettres', () => {
+  // Le cas courant, C:, ne coûte plus le lancement d'un programme à chaque ouverture.
+  assert.equal(lecteurADemander('C:\\Outils\\BlonayPDF', 'C:'), null);
+  assert.equal(lecteurADemander('c:/Outils/BlonayPDF', 'C:'), null);
+  // Une autre lettre peut être un partage monté : on demande toujours.
+  assert.equal(lecteurADemander('S:\\Commun\\BlonayPDF', 'C:'), 'S');
+  assert.equal(lecteurADemander('D:\\BlonayPDF', 'C:'), 'D');
+  // Sans disque système connu, prudence : on demande.
+  assert.equal(lecteurADemander('C:\\Outils\\BlonayPDF', undefined), 'C');
+  // Pas de lettre (partage UNC, Linux) : rien à demander à « net ».
+  assert.equal(lecteurADemander('\\\\serveur\\commun\\BlonayPDF', 'C:'), null);
+  assert.equal(lecteurADemander('/home/essai/BlonayPDF', 'C:'), null);
 });
 
 test('sur un lecteur réseau, les comptes s\'ouvrent d\'eux-mêmes', () => {

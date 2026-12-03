@@ -119,6 +119,30 @@ jobs:
           node smoke-test.js dist\BlonayPDF\BlonayPDF.exe
           Remove-Item dist\BlonayPDF\data -Recurse -Force -ErrorAction SilentlyContinue
 
+      # La vitesse, sur un vrai Windows : lancement, premier lancement, et
+      # ouverture d'un long document et d'un gros scan au double-clic. Ce n'est
+      # pas un test (les chiffres dependent de la machine) : le tableau va dans
+      # le resume de l'execution, a cote de celui de la version publiee avant
+      # celle-ci, mesuree sur la meme machine, pour comparer.
+      - name: Vitesse — cette version et la précédente, sur la même machine
+        continue-on-error: true
+        working-directory: outils/desktop
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $env:BLONAY_MESURE_SORTIE = $env:GITHUB_STEP_SUMMARY
+          "## Cette version" >> $env:GITHUB_STEP_SUMMARY
+          node mesure-vitesse.js dist\BlonayPDF\BlonayPDF.exe
+          $avant = Join-Path $env:RUNNER_TEMP 'avant'
+          gh release download blonaypdf-windows-latest -p BlonayPDF-windows.zip -O (Join-Path $env:RUNNER_TEMP 'avant.zip')
+          if ($LASTEXITCODE -eq 0) {
+            Expand-Archive (Join-Path $env:RUNNER_TEMP 'avant.zip') -DestinationPath $avant -Force
+            "## Version publiée précédente" >> $env:GITHUB_STEP_SUMMARY
+            node mesure-vitesse.js (Join-Path $avant 'BlonayPDF\BlonayPDF.exe')
+          }
+
       # Les comptes : deux personnes sur la meme installation, chacune ses
       # tampons. Joue sur l'executable empaquete, parce que le dossier de
       # donnees se fixe au tout debut du demarrage et qu'une erreur la ne se

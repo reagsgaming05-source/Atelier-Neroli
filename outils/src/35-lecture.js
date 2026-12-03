@@ -63,15 +63,51 @@
     return f;
   }
 
-  async function lecturePeindre(f, p) {
+  // Les pages se peignent une à une, la plus proche de la vue d'abord.
+  // pdf.js n'a qu'un seul fil de travail : trois pages lancées ensemble
+  // arrivaient ensemble, et la première attendait les deux autres — sur un
+  // scan, plusieurs secondes de page blanche.
+  const lectureFile = new Map();    // id de page -> feuille à peindre
+  let lectureActif = null;          // id de la page en train de peindre
+  function lecturePeindre(f, p) {
     const cle = lectureCle(p);
     if (peintes.get(p.id) === cle) return;
-    peintes.set(p.id, cle);
     // Une toile ne peut porter qu'un rendu à la fois : si la page change
     // pendant qu'on la peint (second document ajouté, zoom), l'ancien rendu
     // est annulé plutôt que refusé par pdf.js.
     const ancien = enCours.get(p.id);
     if (ancien) { enCours.delete(p.id); ancien.cancel(); }
+    lectureFile.set(p.id, f);
+    lecturePomper();
+  }
+  function lectureProchaine() {
+    const cadre = el.canvas ? el.canvas.getBoundingClientRect() : { top: 0, height: 800 };
+    const vue = cadre.top + cadre.height / 2;
+    const portee = cadre.height + 1400;
+    let choix = null, mieux = Infinity;
+    for (const [id, f] of lectureFile) {
+      const p = state.pages.find(x => x.id === id);
+      // Page retirée, ou passée loin de la vue : elle sera redemandée en revenant.
+      if (!p || feuilles.get(id) !== f || !f.isConnected) { lectureFile.delete(id); continue; }
+      const r = f.getBoundingClientRect();
+      const d = Math.abs(r.top + r.height / 2 - vue);
+      if (d > portee && lectureFile.size > 1) { lectureFile.delete(id); peintes.delete(id); continue; }
+      if (d < mieux) { mieux = d; choix = { f, p }; }
+    }
+    return choix;
+  }
+  function lecturePomper() {
+    if (lectureActif !== null) return;
+    const suivante = lectureProchaine();
+    if (!suivante) return;
+    lectureFile.delete(suivante.p.id);
+    lectureActif = suivante.p.id;
+    lecturePeindreMaintenant(suivante.f, suivante.p).catch(e => signaler('Lecture', e)).then(() => { lectureActif = null; lecturePomper(); });
+  }
+  async function lecturePeindreMaintenant(f, p) {
+    const cle = lectureCle(p);
+    if (peintes.get(p.id) === cle) return;
+    peintes.set(p.id, cle);
     const g = pageGeom(p);
     const cv = f.querySelector('canvas');
     // Assez fin pour un écran fin, sans faire exploser la mémoire sur un

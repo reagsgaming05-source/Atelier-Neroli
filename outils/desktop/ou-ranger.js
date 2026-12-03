@@ -104,6 +104,20 @@ function cheminReseau(chemin) {
 // `sonde` porte les deux questions qui demandent le disque ; elles ne sont
 // posées que si la précédente n'a pas déjà tranché — inutile de créer un
 // dossier « data » sur un partage qu'on a justement décidé d'éviter.
+// La lettre de lecteur sur laquelle interroger Windows (« net use X: »), ou
+// rien quand la réponse est connue d'avance. Le disque système (C: le plus
+// souvent) n'est jamais un lecteur réseau : Windows démarre dessus. Lancer
+// « net » à chaque ouverture coûtait jusqu'à plusieurs dixièmes de seconde
+// avant même que la fenêtre existe, pour le cas de loin le plus courant.
+function lecteurADemander(dossier, disqueSysteme) {
+  const m = /^([A-Za-z]):[\\/]/.exec(String(dossier || ''));
+  if (!m) return null;
+  const lettre = m[1].toUpperCase();
+  const systeme = /^([A-Za-z]):?$/.exec(String(disqueSysteme || '').trim());
+  if (systeme && systeme[1].toUpperCase() === lettre) return null;
+  return lettre;
+}
+
 function ouRanger(dossierExe, sonde) {
   // Le choix contraire, s'il a ete pose, l'emporte sur tout : quelqu'un a
   // decide que les donnees vivraient dans le profil Windows de chacun.
@@ -133,4 +147,4 @@ const POURQUOI = {
   'lecture-seule': 'Le dossier de l\u2019application est en lecture seule : vos données sont dans votre profil Windows.',
 };
 
-module.exports = { MARQUEUR, COMPTES, cheminReseau, ouRanger, nomDeDossier, listerComptes, lireTexte, POURQUOI };
+module.exports = { MARQUEUR, COMPTES, cheminReseau, lecteurADemander, ouRanger, nomDeDossier, listerComptes, lireTexte, POURQUOI };

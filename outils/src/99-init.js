@@ -138,6 +138,9 @@
         const fichier = new File([octets], f.nom, { type: /\.pdf$/i.test(f.nom) ? 'application/pdf' : '' });
         // D'où il vient, pour qu'Enregistrer sache quoi réécrire.
         if (typeof f.chemin === 'string' && f.chemin) fichier.chemin = f.chemin;
+        // Les octets reçus restent attachés : les relire depuis le File en
+        // ferait une copie de plus (un cinquième de seconde pour un gros scan).
+        fichier.octets = octets;
         fichiers.push(fichier);
       } catch (e) { console.error(e); }
     }

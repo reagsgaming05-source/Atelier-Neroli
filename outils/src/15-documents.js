@@ -17,7 +17,7 @@
     for (const f of pdfs) {
       sablier('Lecture de ' + f.name + '…');
       try {
-        const bytes = await f.arrayBuffer();
+        const bytes = tampon(f.octets) || await f.arrayBuffer();
         const src = await addPdfSource(f.name, bytes, { remplaceExemple: true, chemin: typeof f.chemin === 'string' ? f.chemin : '' });
         setLast(f.name + ' · ' + plural(src.count, 'page ajoutée', 'pages ajoutées'));
       } catch (e) {
@@ -38,6 +38,13 @@
       }
     }
     sablier('');
+  }
+
+  // Un ArrayBuffer à soi, sans copie quand les octets l'occupent déjà en entier.
+  function tampon(o) {
+    if (o instanceof ArrayBuffer) return o;
+    if (o && o.buffer instanceof ArrayBuffer) return (o.byteOffset === 0 && o.byteLength === o.buffer.byteLength) ? o.buffer : o.buffer.slice(o.byteOffset, o.byteOffset + o.byteLength);
+    return null;
   }
 
   // isEvalSupported: false — pdf.js ne compile jamais de code tiré d'un PDF
@@ -71,6 +78,12 @@
     const fresh = [];
     for (let i = 0; i < src.count; i++) fresh.push({ id: ++uid, src: src.id, index: i, rot: 0, ann: [] });
     state.pages.push(...fresh);
+    // Les dimensions de toutes les pages d'abord, l'affichage ensuite : la
+    // vue se pose une seule fois, à la bonne échelle. Dessinée avant, avec
+    // des formats supposés, chaque page visible était peinte deux fois — et
+    // sur un gros scan, la première page n'apparaissait qu'après le second
+    // rendu.
+    await measurePages(src);
     // Le plan du document, s'il en a un, devient nos signets.
     try { const plan = await lireSignets(src, fresh); if (plan.length) state.signets.push(...plan); } catch (e) { signaler('Signets', e); }
     // L'exemple cède la place au premier document ouvert par l'utilisateur,
@@ -84,24 +97,33 @@
       }
     }
     render();
-    await measurePages(src);
-    render();
     detectForm(src);
     return src;
   }
 
+  // Les pages sont demandées par paquets : pdf.js les lit à la file sans
+  // attendre chaque aller-retour (250 pages : quelques centièmes de seconde).
+  // La barre de progression ne paraît que pour un très long document, et
+  // rend ensuite la main au sablier d'ouverture plutôt que de l'effacer —
+  // sans quoi le message « N pages ajoutées » disparaissait aussitôt.
   async function measurePages(src) {
-    for (let i = 0; i < src.count; i++) {
-      const k = key(src.id, i);
-      if (dims.has(k)) continue;
-      try {
-        const page = await src.pdfjs.getPage(i + 1);
-        const v = page.view || [0, 0, 595.28, 841.89];
-        dims.set(k, { w: Math.abs(v[2] - v[0]), h: Math.abs(v[3] - v[1]), baseRot: page.rotate || 0 });
-      } catch (_) { dims.set(k, Object.assign({}, DEFAULT_DIM)); }
-      if (src.count > 40 && i % 25 === 0) { setBusy('Analyse des pages… ' + (i + 1) + '/' + src.count, i / src.count); await nextFrame(); }
+    const PAQUET = 64;
+    const long = src.count > 400;
+    const sablier = state.busy ? (el.last.textContent || '') : '';
+    for (let debut = 0; debut < src.count; debut += PAQUET) {
+      const lot = [];
+      for (let i = debut; i < Math.min(src.count, debut + PAQUET); i++) {
+        const k = key(src.id, i);
+        if (dims.has(k)) continue;
+        lot.push(src.pdfjs.getPage(i + 1).then(page => {
+          const v = page.view || [0, 0, 595.28, 841.89];
+          dims.set(k, { w: Math.abs(v[2] - v[0]), h: Math.abs(v[3] - v[1]), baseRot: page.rotate || 0 });
+        }, () => { dims.set(k, Object.assign({}, DEFAULT_DIM)); }));
+      }
+      await Promise.all(lot);
+      if (long) setBusy('Analyse des pages… ' + Math.min(src.count, debut + PAQUET) + '/' + src.count, Math.min(1, (debut + PAQUET) / src.count));
     }
-    if (src.count > 40) setBusy('');
+    if (long) setBusy(sablier);
   }
 
   // Class names are mangled by minification, so identify fields by type, then
@@ -120,8 +142,12 @@
     if (typeof f.getOptions === 'function') return 'dropdown';
     return 'other';
   }
+  // pdf.js sait déjà, sans relire le fichier, si le document a des champs :
+  // pdf-lib, qui relit tout le fichier, n'est appelé que dans ce cas (un gros
+  // scan sans formulaire n'est plus analysé une seconde fois).
   async function detectForm(src) {
     try {
+      if (src.pdfjs && typeof src.pdfjs.getFieldObjects === 'function' && !(await src.pdfjs.getFieldObjects())) { src.formFields = []; return; }
       const doc = await loadLib(src);
       const fields = doc.getForm().getFields();
       src.formFields = fields.map(f => {

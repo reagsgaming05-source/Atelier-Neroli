@@ -27,7 +27,7 @@ const CONSTRUCTION = String(VERSION.construction || '');
 // BLONAY_DOSSIER_APP : le test de fumée fait passer un dossier d'essai pour le
 // dossier de l'application, afin que le choix du rangement se joue pour de vrai.
 const PORTABLE_DIR = process.env.BLONAY_DOSSIER_APP || path.dirname(process.execPath);
-const { MARQUEUR, COMPTES, cheminReseau, ouRanger, nomDeDossier, listerComptes, POURQUOI } = require('./ou-ranger');
+const { MARQUEUR, COMPTES, cheminReseau, lecteurADemander, ouRanger, nomDeDossier, listerComptes, POURQUOI } = require('./ou-ranger');
 const { FICHE, sceller, verifier, protege, motDePasseAcceptable } = require('./comptes');
 const { miseAJourPosee, poserLeJeton, retirerLeJeton, autresPostes, nettoyerLesJetons } = require('./version-posee');
 const { registre, refusEcriture } = require('./ecriture-permise');
@@ -144,10 +144,11 @@ function surLeReseau() {
   if (process.env.BLONAY_RESEAU) return process.env.BLONAY_RESEAU !== '0';
   if (cheminReseau(PORTABLE_DIR)) return true;
   if (process.platform !== 'win32') return false;
-  const lettre = /^([A-Za-z]):[\\/]/.exec(PORTABLE_DIR || '');
+  // Le disque système n'est jamais un lecteur réseau : inutile de demander.
+  const lettre = lecteurADemander(PORTABLE_DIR, process.env.SystemDrive);
   if (!lettre) return false;
   try {
-    require('child_process').execFileSync('net', ['use', lettre[1] + ':'],
+    require('child_process').execFileSync('net', ['use', lettre + ':'],
       { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], timeout: 4000 });
     return true;
   } catch (e) { return false; } // disque local, ou « net » indisponible
@@ -196,12 +197,15 @@ setupUserData();
 function fichiersDe(argv) {
   return argv.slice(1).filter((a) => !a.startsWith('-') && EXTENSIONS.includes(path.extname(a).toLowerCase()) && fs.existsSync(a));
 }
-/** Lus en mémoire, tels que la page les attend : { nom, octets }. */
-function lire(chemins) {
+/** Lus en mémoire, tels que la page les attend : { nom, octets }.
+ *  Sans bloquer : un gros scan posé sur un partage réseau met parfois des
+ *  secondes à arriver, et pendant ce temps les fenêtres doivent pouvoir
+ *  s'ouvrir et répondre. */
+async function lire(chemins) {
   const out = [];
   for (const c of chemins) {
     try {
-      const b = fs.readFileSync(c);
+      const b = await fs.promises.readFile(c);
       out.push({ nom: path.basename(c), octets: new Uint8Array(b.buffer, b.byteOffset, b.length), chemin: c });
       OUVERTS.retenir(c);
     } catch (e) { console.warn('illisible :', c, e && e.message); }
@@ -300,8 +304,8 @@ const fenetreDe = (sender) => BrowserWindow.fromWebContents(sender);
 // une de trop : « Toujours ouvrir en onglet » (menu Fichier) range les
 // doubles-clics dans la fenêtre déjà ouverte.
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', (_e, argv) => {
-  const liste = lire(fichiersDe(argv));
+app.on('second-instance', async (_e, argv) => {
+  const liste = await lire(fichiersDe(argv));
   liste.forEach((f) => ajouterRecent(f.chemin));
   const w = fenetreActive();
   if (liste.length) {
@@ -334,9 +338,16 @@ function createWindow(fichiers) {
       additionalArguments: ['--blonay-version=' + app.getVersion(), '--blonay-construction=' + CONSTRUCTION],
     },
   });
+  // Une liste, ou la promesse d'une liste encore en lecture sur le disque.
   win.blonayFichiers = fichiers || [];
   fenetres.add(win);
-  win.once('ready-to-show', () => win.show());
+  // Montrée dès que la page est lue, sans attendre le premier dessin complet :
+  // « ready-to-show » arrive souvent bien après que l'application est prête
+  // (près d'une seconde de fenêtre absente, mesurée avec mesure-vitesse.js).
+  // La couleur de fond couvre l'instant d'avant le premier dessin.
+  const montrer = () => { if (!win.isDestroyed() && !win.isVisible()) win.show(); };
+  win.once('ready-to-show', montrer);
+  win.webContents.once('dom-ready', montrer);
   win.on('page-title-updated', (ev) => ev.preventDefault());
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
 
@@ -404,11 +415,11 @@ function setupNetwork() {
 
 function setupIpc() {
   // Les documents de cette fenêtre-là, remis une fois.
-  ipcMain.handle('blonay:fichiers-initiaux', (e) => {
+  ipcMain.handle('blonay:fichiers-initiaux', async (e) => {
     const w = fenetreDe(e.sender);
     const l = (w && w.blonayFichiers) || [];
     if (w) w.blonayFichiers = [];
-    return l;
+    return (await l) || [];
   });
   // Enregistrer : réécrire le fichier ouvert, sur place, sans boîte de dialogue —
   // seulement un PDF que l'application a ouvert ou enregistré, jamais un autre.
@@ -426,10 +437,10 @@ function setupIpc() {
   });
   ipcMain.handle('blonay:recents', () => lireRecents().filter((c) => fs.existsSync(c)));
   // La page d'accueil rouvre un récent : seulement un chemin de la liste, jamais un autre.
-  ipcMain.handle('blonay:lire-recent', (_e, chemin) => {
+  ipcMain.handle('blonay:lire-recent', async (_e, chemin) => {
     if (typeof chemin !== 'string' || !lireRecents().includes(chemin) || !fs.existsSync(chemin)) return [];
     ajouterRecent(chemin);
-    return lire([chemin]);
+    return await lire([chemin]);
   });
   ipcMain.handle('blonay:recup-ecrire', (_e, o) => { try { return recupEcrire(o); } catch (err) { return { ok: false, erreur: err && err.message ? err.message : String(err) }; } });
   ipcMain.handle('blonay:recup-liste', () => { try { return recupListe(); } catch (err) { return []; } });
@@ -472,11 +483,11 @@ async function choisirDocuments(win) {
   });
   if (r.canceled) return [];
   r.filePaths.forEach(ajouterRecent);
-  return lire(r.filePaths);
+  return await lire(r.filePaths);
 }
-function ouvrirRecent(chemin) {
+async function ouvrirRecent(chemin) {
   if (!fs.existsSync(chemin)) { dialog.showMessageBox({ type: 'warning', title: APP_TITLE, message: 'Ce fichier n\'existe plus :', detail: chemin, noLink: true }); viderRecents(); return; }
-  const liste = lire([chemin]);
+  const liste = await lire([chemin]);
   if (!liste.length) return;
   ajouterRecent(chemin);
   const win = fenetreActive();
@@ -765,8 +776,10 @@ app.whenReady().then(() => {
   setupDownloads();
   setupIpc();
   buildMenu();
+  // La fenêtre se crée tout de suite ; les documents du double-clic se lisent
+  // pendant qu'elle se charge, et lui sont remis quand la page les demande.
   const initiaux = lire(fichiersDe(process.argv));
-  initiaux.forEach((f) => ajouterRecent(f.chemin));
+  initiaux.then((l) => l.forEach((f) => ajouterRecent(f.chemin))).catch(() => {});
   createWindow(initiaux);
   // Seulement là où il y a une installation à mettre à jour : empaquetée, ou
   // le dossier d'essai que les tests font passer pour telle.
