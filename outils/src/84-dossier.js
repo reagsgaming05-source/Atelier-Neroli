@@ -188,7 +188,7 @@
     const titres = [];
     pieces.forEach((pc, k) => {
       const ligne = document.createElement('div'); ligne.className = 'list-item';
-      const n = document.createElement('span'); n.className = 'p'; n.style.flex = 'none'; n.style.fontFamily = 'var(--chiffre)'; n.style.color = 'var(--bleu-vif)';
+      const n = document.createElement('span'); n.className = 'p'; n.style.flex = 'none'; n.style.fontVariantNumeric = 'tabular-nums';
       n.textContent = 'Pièce n° ' + (k + 1);
       const g = document.createElement('div'); g.className = 'g';
       const t = input('do-piece-' + k, 'text', pc.titre);

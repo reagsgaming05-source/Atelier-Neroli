@@ -44,16 +44,6 @@
     ];
   }
 
-  // Chaque outil porte sa couleur : on le retrouve du coin de l'œil dans la
-  // liste, sans avoir à lire.
-  const TEINTES_OUTILS = {
-    vierges: '#2680EB', images: '#8C5AE8', vides: '#0D9F8F', diviser: '#E68619', resize: '#2680EB',
-    edit: '#8C5AE8', filigrane: '#D83790', entete: '#0D9F8F', numeros: '#E68619', form: '#2D9D5F',
-    'exp-pdf': '#D7373F', 'exp-img': '#8C5AE8', 'exp-txt': '#0D9F8F', compress: '#E68619',
-    password: '#D7373F', flatten: '#2680EB',
-    props: '#6E7681', search: '#2680EB', tableau: '#2D9D5F', dossier: '#D83790', lots: '#E68619', ocr: '#8C5AE8', comparer: '#0D9F8F', commentaires: '#E68619',
-  };
-
   function renderTools() {
     const host = $('#tool-groups');
     host.replaceChildren();
@@ -67,7 +57,6 @@
         b.dataset.tool = item.id;
         if (item.need) b.dataset.need = item.need;
         const ic = icon(item.icon);
-        if (TEINTES_OUTILS[item.id]) ic.style.color = TEINTES_OUTILS[item.id];
         b.appendChild(ic);
         const box = document.createElement('span');
         const n = document.createElement('span'); n.className = 't-name'; n.textContent = item.name;

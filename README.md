@@ -190,8 +190,8 @@ Ce qu'une relecture complète du logiciel a fait ajouter ensuite :
 
 Les deux fichiers offrent les mêmes fonctions. La version hors ligne convient
 aux postes sans accès internet ou derrière un filtrage strict (c'est elle que
-l'application Windows embarque). Elle utilise les polices du système au lieu
-de celles de Google Fonts.
+l'application Windows embarque). Les deux utilisent les polices du système
+(Segoe UI sous Windows) : aucune police n'est téléchargée.
 
 Les deux sont produits à partir d'une source unique par `outils/build.js`.
 
@@ -580,6 +580,34 @@ captures est fabriqué par `guide/exemple.js`, porte EXEMPLE en filigrane et ne
 contient aucune donnée réelle.
 
 Les captures et le PDF ne sont pas versionnés, comme les pages construites.
+
+## Sobriété de l'interface
+
+L'interface évite les vingt marques qui trahissent une application générée
+plutôt que dessinée pour son usage. `outils/test/sobriete.test.js` vérifie
+chacune dans la source :
+
+1. aucune police téléchargée (ni Google Fonts, ni Geist, ni Inter) ;
+2. pas de titre en serif décoratif dans les fenêtres ou l'écran d'accueil ;
+3. pas de petites capitales espacées (« DOCUMENTS OUVERTS ») ;
+4. pas d'effet de verre dépoli ;
+5. pas de dégradé ni de lueur sur les fonds ;
+6. des ombres courtes, en une couche ;
+7. des angles de 6 px au plus ;
+8. pas de pastille teintée ni de point lumineux à halo ;
+9. une seule animation, la roue d'attente (plus de vignettes qui « se posent ») ;
+10. rien ne saute ni ne grossit au survol ou au clic ;
+11. pas de logo qui « respire » pendant le chargement ;
+12. pas de halo coloré autour des boutons et des champs ;
+13. la barre des actions sur la sélection est posée au-dessus de la barre
+    d'état, pas en pilule flottante ;
+14. pas d'illustration de feuilles en éventail sur l'écran vide ;
+15. pas de texte publicitaire (« Réorganisez, retirez, pivotez… ») ;
+16. aucun emoji ;
+17. pas de police à chasse fixe pour les chiffres et les noms de fichiers ;
+18. pas de barre de couleur sur le côté des messages ;
+19. des icônes d'outils d'une seule couleur ;
+20. des tailles de texte en pixels entiers, 11 px au moins.
 
 ## Tests
 

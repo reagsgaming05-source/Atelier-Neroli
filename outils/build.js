@@ -80,10 +80,9 @@ const inline = [
 ].join('\n');
 // Remplacement par fonction : sinon les $& ou $` du code des bibliothèques
 // seraient interprétés comme des motifs et injecteraient le reste de la page.
-// Hors ligne, inutile d'appeler Google Fonts : la page utilise les polices du système.
-const noFonts = src.replace(/<link rel="preconnect"[^>]*>\n/, '').replace(/<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com[^>]*>\n/, '');
-if (noFonts === src) throw new Error('liens de polices introuvables');
-const offline = noFonts.replace('<script>\n(() => {', () => inline + '\n<script>\n(() => {');
+// La page n'utilise que les polices du système : aucune police à télécharger.
+if (/fonts\.googleapis|fonts\.gstatic/.test(src)) throw new Error('la page ne doit charger aucune police en ligne');
+const offline = src.replace('<script>\n(() => {', () => inline + '\n<script>\n(() => {');
 if (offline === src) throw new Error("point d'insertion introuvable");
 fs.writeFileSync(path.join(OUT, 'blonay-pdf-hors-ligne.html'),
   HEAD.replace('<meta charset="utf-8">\n', '<meta charset="utf-8">\n' + cspOffline) + offline + TAIL);

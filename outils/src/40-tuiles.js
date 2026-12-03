@@ -258,16 +258,6 @@
       if (!t) {
         t = makeTile(p);
         tiles.set(p.id, t);
-        if (i < 28) {
-          // les feuilles se posent l'une après l'autre, comme sur une table
-          const tuile = t;
-          tuile.classList.add('arrive');
-          tuile.style.animationDelay = Math.min(i * 20, 380) + 'ms';
-          tuile.addEventListener('animationend', () => {
-            tuile.classList.remove('arrive');
-            tuile.style.animationDelay = '';
-          }, { once: true });
-        }
       }
       updateTile(t, p, i);
       frag.appendChild(t);

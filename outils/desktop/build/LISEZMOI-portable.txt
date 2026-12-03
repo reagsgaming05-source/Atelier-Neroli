@@ -17,6 +17,10 @@ Aucune donnée ne quitte votre poste : les documents sont lus, modifiés et réa
 dans cette fenêtre. Les réglages mémorisés (vue, zoom, thème) sont enregistrés dans le
 sous-dossier « data » à côté de l'exécutable.
 
+L'interface utilise les polices de Windows (Segoe UI), sans rien télécharger. Quand des
+pages sont sélectionnées, leurs actions (pivoter, dupliquer, extraire, retirer) s'affichent
+dans une barre en bas de la fenêtre, juste au-dessus de la barre d'état.
+
 Un PDF reçu ne peut rien exécuter sur le poste : l'application ne compile jamais de
 code tiré d'un document. Et « Enregistrer » ne réécrit qu'un PDF que vous avez ouvert
 ou enregistré ici ; pour tout autre emplacement, c'est « Enregistrer sous… », avec la
