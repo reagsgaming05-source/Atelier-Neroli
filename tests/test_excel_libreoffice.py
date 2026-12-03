@@ -96,3 +96,11 @@ def test_le_total_du_logiciel_est_celui_que_libreoffice_recalcule(tmp_path):
     assert ecarts == {}
     assert {d.id: erreurs(feuilles[d.id]) for d in cas if erreurs(feuilles[d.id])} == {}
     assert total_excel(feuilles["milieu1"]) == 5.05 and total_excel(feuilles["billets"]) == 46.2
+    # chaque ligne en saisie directe vaut, dans l'Excel, le montant que la page affiche (10 × 45.00
+    # EUR au taux imprimé : 415.90, et non 415.89 d'une formule au taux arrondi)
+    for d in cas:
+        ws = feuilles[d.id]
+        for i, row in enumerate(d.rows):
+            if row.mode == "direct":
+                assert round(ws.cell(12 + i, 10).value, 2) == row.cout_direct, (d.id, row.libelle)
+    assert feuilles["eur2"]["I12"].value == 415.9

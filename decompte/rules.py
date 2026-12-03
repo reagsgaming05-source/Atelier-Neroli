@@ -151,6 +151,17 @@ def _fmt(x: float) -> str:
     return f"{x:.2f}"
 
 
+def _taux(rate: float, montant_eur: float) -> str:
+    """Taux écrit dans le libellé et la formule d'un tarif en EUR : 4 décimales, davantage s'il le
+    faut pour qu'on retrouve, en recalculant à la main ou dans l'Excel, le montant compté au centime
+    (taux imprimé 785.58 ÷ 850 = 0.924211… : 10 × 45.00 × 0.9242 = 415.89, mais 415.90 compté)."""
+    for decimales in range(4, 11):
+        texte = f"{rate:.{decimales}f}"
+        if arrondi(montant_eur * float(texte)) == arrondi(montant_eur * rate):
+            return texte
+    return f"{rate:.10f}"
+
+
 def _piece_label(numeros: list[str]) -> str:
     """Numéros des pièces tels qu'on les écrit sur un décompte : « Pce 1 », « Pces 1-3 »."""
     if not numeros:
@@ -362,7 +373,7 @@ def compute_rows(dossier: Dossier) -> None:
             for (unit, cur, rate), q in g["parts"].items():
                 if cur == "EUR":
                     chf = arrondi(q * unit * rate)
-                    terms.append(f"{q}*{_fmt(unit)} EUR*{rate:.4f}")
+                    terms.append(f"{q}*{_fmt(unit)} EUR*{_taux(rate, q * unit)}")
                 else:
                     chf = arrondi(q * unit)
                     terms.append(f"{q}*{_fmt(unit)}")

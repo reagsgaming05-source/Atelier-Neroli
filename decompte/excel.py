@@ -10,6 +10,7 @@ import datetime as dt
 import io
 import re
 from copy import copy
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import openpyxl
@@ -106,35 +107,51 @@ def _parse_date(s: str | None) -> dt.date | None:
 TERM_RE = re.compile(r"\d+(?:\.\d+)?(?:\*\d+(?:\.\d+)?)*")
 
 
-def _sum_of_products(expr: str) -> float | None:
-    """Valeur d'une somme de produits (« 6*2.8+2*2.1 »), ou None si ce n'est pas cette forme.
+CENTIME = Decimal("0.01")
+
+
+def _product(term: str) -> Decimal | None:
+    """Valeur exacte d'un produit (« 6*2.80 »), ou None si ce n'est pas cette forme.
 
     Calculée à la main : la formule vient de la page (elle peut être modifiée par l'utilisateur ou
     par ce qui lui est envoyé) et une expression Python évaluée telle quelle pourrait bloquer le
     programme (« 9**9**9 »)."""
-    total = 0.0
-    for term in expr.split("+"):
-        if not TERM_RE.fullmatch(term):
-            return None
-        value = 1.0
-        for factor in term.split("*"):
-            value *= float(factor)
-        total += value
-    return total
+    if not TERM_RE.fullmatch(term):
+        return None
+    value = Decimal(1)
+    for factor in term.split("*"):
+        value *= Decimal(factor)
+    return value
 
 
 def _direct_formula(row) -> "str | float":
-    """Colonne I d'une ligne « saisie directe » : « =6*2.8+6*4.2+2*2.1 » (le détail des tarifs adultes retenus),
-    ou le montant si le détail n'est pas disponible (ligne saisie à la main)."""
+    """Colonne I d'une ligne « saisie directe » : « =ROUND(6*2.80+6*4.20+2*2.10,2) » (le détail des tarifs
+    adultes retenus), ou le montant si le détail n'est pas disponible (ligne saisie à la main).
+
+    La formule n'est écrite que si l'Excel en tire exactement le montant de la page, au centime :
+    l'écart toléré (1 centime) laissait passer « =ROUND(10*45.00*0.9242,2) » = 415.89 pour une part
+    de 415.90 (taux imprimé 785.58 ÷ 850 = 0.924211…). Un tarif en EUR est arrondi à part, comme le
+    logiciel le fait, quand la ligne a plusieurs termes."""
     amount = arrondi(row.cout_direct or 0.0)
     detail = (row.formule or "").replace(" ", "")
     if not detail or len(detail) > 500:
         return amount
-    expr = detail.replace("EUR", "").replace("CHF", "")
-    value = _sum_of_products(expr)
-    if value is None or abs(round(value, 2) - amount) > 0.011:
+    termes, total = [], Decimal(0)
+    seul = "+" not in detail
+    for term in detail.split("+"):
+        eur = "EUR" in term
+        expr = term.replace("EUR", "").replace("CHF", "")
+        value = _product(expr)
+        if value is None:
+            return amount
+        if eur and not seul:
+            value = value.quantize(CENTIME, rounding=ROUND_HALF_UP)
+            expr = f"ROUND({expr},2)"
+        termes.append(expr)
+        total += value
+    if total.quantize(CENTIME, rounding=ROUND_HALF_UP) != Decimal(f"{amount:.2f}"):
         return amount
-    return f"=ROUND({expr},2)"
+    return f"=ROUND({'+'.join(termes)},2)"
 
 
 def build_workbook(dossier: Dossier, today: dt.date | None = None) -> bytes:

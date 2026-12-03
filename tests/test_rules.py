@@ -234,3 +234,15 @@ def test_eur_le_montant_chf_debite_passe_avant_un_taux_general():
     d = dossier([piece(1, kind="taux_change", total=1.0, currency="EUR", rate=0.95, rubrique="Autre"),
                  piece(2, kind="facture", total=40.0, currency="EUR", rubrique="Activité")], titres=2, eleves=18, autres=0)
     assert d.rows[0].cout_total == 38.0
+
+
+def test_taux_du_libelle_assez_precis_pour_retrouver_la_part():
+    """Billet en EUR dont le montant CHF est imprimé : 850.00 EUR = 785.58 CHF, taux 0.924211…
+    10 tarifs adultes à 45.00 EUR font 415.90 CHF. Le libellé écrivait « EUR*0.9242 », qui redonne
+    415.89 à la main comme dans l'Excel."""
+    d = dossier([piece(1, fares=[fare("plein", 10, 45.0, "EUR"), fare("enfant", 20, 20.0, "EUR")], total=850.0, total_chf=785.58, currency="EUR")],
+                titres=10, eleves=20, autres=0)
+    assert (d.rows[0].cout_direct, d.rows[0].libelle) == (415.9, "10*45.00 EUR*0.924212 (Pce 1)")
+    # un taux qui tombe juste garde ses quatre décimales
+    d = dossier([piece(1, fares=[fare("plein", 2, 10.0, "EUR")], total=20.0, currency="EUR")], titres=2, eleves=18, autres=0, taux_eur_chf=0.95)
+    assert d.rows[0].libelle == "2*10.00 EUR*0.9500 (Pce 1)"

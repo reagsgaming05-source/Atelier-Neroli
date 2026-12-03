@@ -110,3 +110,19 @@ def test_formule_de_ligne_hostile_ou_incoherente_donne_le_montant():
     assert _direct_formula(DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=33.6, formule="6*2.80 + 6*2.80")) == "=ROUND(6*2.80+6*2.80,2)"
     # tarifs en EUR : la devise est retirée, le taux reste un facteur
     assert _direct_formula(DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=21.7, formule="2*10.00 EUR*1.0850")) == "=ROUND(2*10.00*1.0850,2)"
+
+
+def test_la_formule_des_tarifs_tombe_au_centime_sur_la_part_de_la_page():
+    from decompte.excel import _direct_formula
+
+    # 10 × 45.00 EUR × 0.9242 = 415.89 dans l'Excel, pour une part de 415.90 à la page (taux exact
+    # 0.924211…) : la formule passait (un centime toléré) et l'Excel ne disait plus la même chose
+    row = DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=415.9, formule="10*45.00 EUR*0.9242")
+    assert _direct_formula(row) == 415.9
+    # 1 × 10.10 × 0.95 = 9.595 : ROUND de l'Excel donne 9.60, comme la page
+    assert _direct_formula(DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=9.6, formule="1*10.10 EUR*0.9500")) == "=ROUND(1*10.10*0.9500,2)"
+    # tarif en EUR avec d'autres : arrondi à part, comme la page le compte
+    mix = DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=18.0, formule="2*4.20 + 1*10.10 EUR*0.9500")
+    assert _direct_formula(mix) == "=ROUND(2*4.20+ROUND(1*10.10*0.9500,2),2)"
+    two = DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=19.2, formule="1*10.10 EUR*0.9500 + 1*10.10 EUR*0.9500")
+    assert _direct_formula(two) == "=ROUND(ROUND(1*10.10*0.9500,2)+ROUND(1*10.10*0.9500,2),2)"
