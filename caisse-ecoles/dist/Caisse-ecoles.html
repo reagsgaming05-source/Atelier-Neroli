@@ -1566,7 +1566,7 @@ table.denoms tfoot tr.grand td { font-size: 17px; color: var(--accent); padding-
     </div>
     <div class="table-wrap">
       <table class="entries journal" id="recapTable">
-        <thead><tr><th></th><th>N°</th><th>Date</th><th>Décompte</th><th>Enseignant-e</th><th>Réf. DGEO</th><th>Sens</th><th class="num">Montant</th></tr></thead>
+        <thead><tr><th></th><th>N°</th><th>Date</th><th>Décompte</th><th>Enseignant-e</th><th>Réf. DGEO</th><th>Sens</th><th class="num" title="Total du décompte DGEO : ce que l'État rembourse à la commune">Part État</th><th class="num" title="Montant de la pièce dans la caisse">Montant caisse</th></tr></thead>
         <tbody id="recapBody"></tbody>
       </table>
     </div>
@@ -20711,7 +20711,17 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     const normal = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const left = 56; const right = A4[0] - 56; const top = A4[1] - 56; const bottom = 60;
-    const cols = [
+    // opts.partsEtat : Map id de pièce → part de l'État (total du décompte DGEO), colonne en plus
+    const etat = opts.partsEtat || null;
+    const cols = etat ? [
+      { key: 'no', label: 'N°', w: 30, align: 'right' },
+      { key: 'date', label: 'Date', w: 58 },
+      { key: 'desc', label: 'Décompte', w: 150 },
+      { key: 'personne', label: 'Enseignant-e', w: 74 },
+      { key: 'ref', label: 'Réf. DGEO', w: 58 },
+      { key: 'etat', label: 'Part État', w: 56, align: 'right' },
+      { key: 'montant', label: 'Montant CHF', w: right - left - (30 + 58 + 150 + 74 + 58 + 56), align: 'right' },
+    ] : [
       { key: 'no', label: 'N°', w: 34, align: 'right' },
       { key: 'date', label: 'Date', w: 62 },
       { key: 'desc', label: 'Décompte', w: 188 },
@@ -20719,6 +20729,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       { key: 'ref', label: 'Réf. DGEO', w: 58 },
       { key: 'montant', label: 'Montant CHF', w: right - left - (34 + 62 + 188 + 84 + 58), align: 'right' },
     ];
+    const col = (k) => cols.findIndex((c) => c.key === k);
     const rows = pieces.slice().sort((a, b) => (a.no == null ? 1e9 : a.no) - (b.no == null ? 1e9 : b.no)).map((p) => ({
       no: p.no == null ? '' : String(p.no),
       date: P.isoToDisplay(p.date),
@@ -20726,9 +20737,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       personne: p.personne || '',
       ref: p.ref || '',
       montant: fmtCHF(p.montant).replace('CHF ', ''),
+      etat: etat && etat.has(p.id) ? fmtCHF(etat.get(p.id)).replace('CHF ', '') : '–',
+      etatValue: etat && etat.has(p.id) ? Number(etat.get(p.id)) || 0 : null,
       sens: p.sens,
       value: Number(p.montant) || 0,
     }));
+    const totalEtat = etat ? P.round2(rows.reduce((s, r) => s + (r.etatValue || 0), 0)) : null;
     const total = P.round2(rows.reduce((s, r) => s + r.value, 0));
     const sorties = P.round2(rows.filter((r) => r.sens === 'credit').reduce((s, r) => s + r.value, 0));
     const entrees = P.round2(rows.filter((r) => r.sens === 'debit').reduce((s, r) => s + r.value, 0));
@@ -20756,22 +20770,23 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     }
     header();
     for (const r of rows) {
-      const descLines = wrap(normal, size, r.desc, cols[2].w - 2 * pad);
-      const persLines = wrap(normal, size, r.personne, cols[3].w - 2 * pad);
+      const descLines = wrap(normal, size, r.desc, cols[col('desc')].w - 2 * pad);
+      const persLines = wrap(normal, size, r.personne, cols[col('personne')].w - 2 * pad);
       const n = Math.max(1, descLines.length, persLines.length);
       const h = n * lineH + pad;
       if (y - h < bottom + 30) header();
-      rightText(normal, r.no, cellX(0) + cols[0].w - pad, y - lineH + 3);
-      text(normal, r.date, cellX(1) + pad, y - lineH + 3);
-      descLines.forEach((l, k) => text(normal, l, cellX(2) + pad, y - lineH * (k + 1) + 3));
-      persLines.forEach((l, k) => text(normal, l, cellX(3) + pad, y - lineH * (k + 1) + 3));
-      text(normal, r.ref, cellX(4) + pad, y - lineH + 3, 8.5, GREY);
+      rightText(normal, r.no, cellX(col('no')) + cols[col('no')].w - pad, y - lineH + 3);
+      text(normal, r.date, cellX(col('date')) + pad, y - lineH + 3);
+      descLines.forEach((l, k) => text(normal, l, cellX(col('desc')) + pad, y - lineH * (k + 1) + 3));
+      persLines.forEach((l, k) => text(normal, l, cellX(col('personne')) + pad, y - lineH * (k + 1) + 3));
+      text(normal, r.ref, cellX(col('ref')) + pad, y - lineH + 3, 8.5, GREY);
+      if (etat) rightText(normal, r.etat, cellX(col('etat')) + cols[col('etat')].w - pad, y - lineH + 3, size, GREY);
       rightText(r.sens === 'debit' ? normal : bold, r.montant, right - pad, y - lineH + 3);
       y -= h;
       page.drawLine({ start: { x: left, y: y + 1 }, end: { x: right, y: y + 1 }, thickness: 0.4, color: rgb(0.85, 0.87, 0.9) });
     }
     // total
-    if (y - 2 * lineH - 10 < bottom + 30) header();
+    if (y - 3 * lineH - 10 < bottom + 30) header();
     y -= 6;
     page.drawLine({ start: { x: left, y: y + 2 }, end: { x: right, y: y + 2 }, thickness: 1, color: BLACK });
     y -= lineH + 2;
@@ -20781,6 +20796,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       y -= lineH;
       text(normal, `dont sorties de caisse ${fmtCHF(sorties)} et entrées en caisse ${fmtCHF(entrees)}`, left + pad, y, 8.5, GREY);
     }
+    if (etat) {
+      y -= lineH;
+      text(normal, `Part de l'État (décomptes DGEO) : ${fmtCHF(totalEtat)}`, left + pad, y, 8.5, GREY);
+    }
     // pieds de page
     pages.forEach((pg, i) => {
       const s = safe(normal, `${title} – page ${i + 1} / ${pages.length}`);
@@ -20788,7 +20807,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       pg.drawText(safe(normal, 'Caisse écoles – Compta Blonay'), { x: left, y: 30, size: 8, font: normal, color: GREY });
     });
     const bytes = await doc.save();
-    return { bytes, pages: doc.getPageCount(), total, sorties, entrees };
+    return { bytes, pages: doc.getPageCount(), total, sorties, entrees, totalEtat };
   }
 
   /**
@@ -26515,6 +26534,17 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   const RECAP_LABEL = { course: "Courses d'école", camp: 'Camps', tous: "Courses d'école et camps" };
   const recapDuFiltre = (filtre) => state.reg.pieces.filter((p) => p.type === 'DECOMPTE' && (filtre === 'tous' || kindOfObjet(p.objet) === (filtre === 'camp' ? 'Camp' : "Course d'école")));
   function recapPieces() { return recapDuFiltre(recap.filter); }
+  /**
+   * La part de l'État (total du décompte DGEO) d'une pièce DECOMPTE, d'après le décompte qui l'a
+   * créée ; null si on ne la connaît pas (pièce saisie à la main, ou fichier HTML seul). Le
+   * récapitulatif ne montrait que le montant de la caisse : ce que l'État doit rembourser pour
+   * l'année ne se lisait nulle part, et un décompte refait ne s'y voyait pas.
+   */
+  function partEtat(p) {
+    const l = state.dgeo.list || [];
+    const d = l.find((x) => x.pieceId === p.id) || (p.ref ? l.find((x) => x.saisi && String(x.numero || x.filename || '').trim() === String(p.ref).trim()) : null);
+    return d && d.total != null && !Number.isNaN(Number(d.total)) ? Number(d.total) : null;
+  }
   function renderRecap() {
     if (!els.recapBody || !state.reg) return;
     els.recapYear.textContent = String(state.reg.annee);
@@ -26526,11 +26556,16 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       const on = recap.selected.has(p.id);
       return `<tr data-id="${p.id}" class="${on ? '' : 'off'}"><td class="sel"><input type="checkbox" data-recap="${p.id}"${on ? ' checked' : ''} aria-label="Reprendre la pièce n° ${p.no}"></td>` +
         `<td>${p.no == null ? '' : p.no}</td><td>${escapeHtml(P.isoToDisplay(p.date))}</td><td class="libelle" title="${escapeHtml(F.recapDescription(p))}">${escapeHtml(F.recapDescription(p))}</td>` +
-        `<td>${escapeHtml(p.personne)}</td><td>${p.ref ? `<span class="tag">${escapeHtml(p.ref)}</span>` : ''}</td><td class="legend">${p.sens === 'debit' ? 'entrée' : 'sortie'}</td><td class="num">${fmtCHF(p.montant)}</td></tr>`;
-    }).join('') || `<tr><td colspan="8" class="legend">Aucun décompte ${recap.filter === 'course' ? 'de course d\'école' : recap.filter === 'camp' ? 'de camp' : ''} dans le journal ${state.reg.annee}. Les pièces de type DECOMPTE apparaissent ici.</td></tr>`;
+        `<td>${escapeHtml(p.personne)}</td><td>${p.ref ? `<span class="tag">${escapeHtml(p.ref)}</span>` : ''}</td><td class="legend">${p.sens === 'debit' ? 'entrée' : 'sortie'}</td>` +
+        `<td class="num legend">${partEtat(p) == null ? '–' : fmtCHF(partEtat(p))}</td><td class="num">${fmtCHF(p.montant)}</td></tr>`;
+    }).join('') || `<tr><td colspan="9" class="legend">Aucun décompte ${recap.filter === 'course' ? 'de course d\'école' : recap.filter === 'camp' ? 'de camp' : ''} dans le journal ${state.reg.annee}. Les pièces de type DECOMPTE apparaissent ici.</td></tr>`;
     const sel = pieces.filter((p) => recap.selected.has(p.id));
     const total = P.round2(sel.reduce((s, p) => s + (Number(p.montant) || 0), 0));
-    els.recapSummary.innerHTML = pieces.length ? `<b>${sel.length}</b> sur ${pieces.length} décompte(s) coché(s) · total <b>${fmtCHF(total)}</b>` : '';
+    const etats = sel.map(partEtat);
+    const connus = etats.filter((x) => x != null);
+    const totalEtat = P.round2(connus.reduce((s, x) => s + x, 0));
+    els.recapSummary.innerHTML = pieces.length ? `<b>${sel.length}</b> sur ${pieces.length} décompte(s) coché(s) · total caisse <b>${fmtCHF(total)}</b>` +
+      (connus.length ? ` · part de l'État <b>${fmtCHF(totalEtat)}</b>${connus.length < sel.length ? ` (${sel.length - connus.length} inconnue${sel.length - connus.length > 1 ? 's' : ''})` : ''}` : '') : '';
     els.btnRecapPdf.disabled = !sel.length;
   }
   els.recapFilter.addEventListener('change', () => { const r = els.recapFilter.querySelector('input:checked'); recap.filter = r ? r.value : 'tous'; renderRecap(); });
@@ -26547,7 +26582,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (!pieces.length) { notice('warn', 'Aucun décompte coché.'); return; }
     const title = `Récapitulatif des décomptes – ${RECAP_LABEL[recap.filter]} ${state.reg.annee}`;
     try {
-      const res = await F.buildRecapPdf(pieces, state.reg, { title });
+      const partsEtat = new Map(); for (const p of pieces) { const x = partEtat(p); if (x != null) partsEtat.set(p.id, x); }
+      const res = await F.buildRecapPdf(pieces, state.reg, { title, partsEtat: partsEtat.size ? partsEtat : null });
       const name = `${title}.pdf`;
       const saved = await saveBlob(new Blob([res.bytes], { type: 'application/pdf' }), name);
       if (saved === 'cancelled') return;
@@ -27065,6 +27101,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (!window.CaisseDgeo) return;
     try { state.dgeo.list = await window.CaisseDgeo.list(); } catch (e) { state.dgeo.list = []; }
     renderDgeo();
+    renderRecap(); // la part de l'État vient de ces décomptes
   }
   function renderDgeo() {
     const pending = state.dgeo.list.filter((d) => !d.saisi);

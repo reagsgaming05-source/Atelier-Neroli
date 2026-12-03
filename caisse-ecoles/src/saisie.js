@@ -1359,6 +1359,17 @@
   const RECAP_LABEL = { course: "Courses d'école", camp: 'Camps', tous: "Courses d'école et camps" };
   const recapDuFiltre = (filtre) => state.reg.pieces.filter((p) => p.type === 'DECOMPTE' && (filtre === 'tous' || kindOfObjet(p.objet) === (filtre === 'camp' ? 'Camp' : "Course d'école")));
   function recapPieces() { return recapDuFiltre(recap.filter); }
+  /**
+   * La part de l'État (total du décompte DGEO) d'une pièce DECOMPTE, d'après le décompte qui l'a
+   * créée ; null si on ne la connaît pas (pièce saisie à la main, ou fichier HTML seul). Le
+   * récapitulatif ne montrait que le montant de la caisse : ce que l'État doit rembourser pour
+   * l'année ne se lisait nulle part, et un décompte refait ne s'y voyait pas.
+   */
+  function partEtat(p) {
+    const l = state.dgeo.list || [];
+    const d = l.find((x) => x.pieceId === p.id) || (p.ref ? l.find((x) => x.saisi && String(x.numero || x.filename || '').trim() === String(p.ref).trim()) : null);
+    return d && d.total != null && !Number.isNaN(Number(d.total)) ? Number(d.total) : null;
+  }
   function renderRecap() {
     if (!els.recapBody || !state.reg) return;
     els.recapYear.textContent = String(state.reg.annee);
@@ -1370,11 +1381,16 @@
       const on = recap.selected.has(p.id);
       return `<tr data-id="${p.id}" class="${on ? '' : 'off'}"><td class="sel"><input type="checkbox" data-recap="${p.id}"${on ? ' checked' : ''} aria-label="Reprendre la pièce n° ${p.no}"></td>` +
         `<td>${p.no == null ? '' : p.no}</td><td>${escapeHtml(P.isoToDisplay(p.date))}</td><td class="libelle" title="${escapeHtml(F.recapDescription(p))}">${escapeHtml(F.recapDescription(p))}</td>` +
-        `<td>${escapeHtml(p.personne)}</td><td>${p.ref ? `<span class="tag">${escapeHtml(p.ref)}</span>` : ''}</td><td class="legend">${p.sens === 'debit' ? 'entrée' : 'sortie'}</td><td class="num">${fmtCHF(p.montant)}</td></tr>`;
-    }).join('') || `<tr><td colspan="8" class="legend">Aucun décompte ${recap.filter === 'course' ? 'de course d\'école' : recap.filter === 'camp' ? 'de camp' : ''} dans le journal ${state.reg.annee}. Les pièces de type DECOMPTE apparaissent ici.</td></tr>`;
+        `<td>${escapeHtml(p.personne)}</td><td>${p.ref ? `<span class="tag">${escapeHtml(p.ref)}</span>` : ''}</td><td class="legend">${p.sens === 'debit' ? 'entrée' : 'sortie'}</td>` +
+        `<td class="num legend">${partEtat(p) == null ? '–' : fmtCHF(partEtat(p))}</td><td class="num">${fmtCHF(p.montant)}</td></tr>`;
+    }).join('') || `<tr><td colspan="9" class="legend">Aucun décompte ${recap.filter === 'course' ? 'de course d\'école' : recap.filter === 'camp' ? 'de camp' : ''} dans le journal ${state.reg.annee}. Les pièces de type DECOMPTE apparaissent ici.</td></tr>`;
     const sel = pieces.filter((p) => recap.selected.has(p.id));
     const total = P.round2(sel.reduce((s, p) => s + (Number(p.montant) || 0), 0));
-    els.recapSummary.innerHTML = pieces.length ? `<b>${sel.length}</b> sur ${pieces.length} décompte(s) coché(s) · total <b>${fmtCHF(total)}</b>` : '';
+    const etats = sel.map(partEtat);
+    const connus = etats.filter((x) => x != null);
+    const totalEtat = P.round2(connus.reduce((s, x) => s + x, 0));
+    els.recapSummary.innerHTML = pieces.length ? `<b>${sel.length}</b> sur ${pieces.length} décompte(s) coché(s) · total caisse <b>${fmtCHF(total)}</b>` +
+      (connus.length ? ` · part de l'État <b>${fmtCHF(totalEtat)}</b>${connus.length < sel.length ? ` (${sel.length - connus.length} inconnue${sel.length - connus.length > 1 ? 's' : ''})` : ''}` : '') : '';
     els.btnRecapPdf.disabled = !sel.length;
   }
   els.recapFilter.addEventListener('change', () => { const r = els.recapFilter.querySelector('input:checked'); recap.filter = r ? r.value : 'tous'; renderRecap(); });
@@ -1391,7 +1407,8 @@
     if (!pieces.length) { notice('warn', 'Aucun décompte coché.'); return; }
     const title = `Récapitulatif des décomptes – ${RECAP_LABEL[recap.filter]} ${state.reg.annee}`;
     try {
-      const res = await F.buildRecapPdf(pieces, state.reg, { title });
+      const partsEtat = new Map(); for (const p of pieces) { const x = partEtat(p); if (x != null) partsEtat.set(p.id, x); }
+      const res = await F.buildRecapPdf(pieces, state.reg, { title, partsEtat: partsEtat.size ? partsEtat : null });
       const name = `${title}.pdf`;
       const saved = await saveBlob(new Blob([res.bytes], { type: 'application/pdf' }), name);
       if (saved === 'cancelled') return;
@@ -1909,6 +1926,7 @@
     if (!window.CaisseDgeo) return;
     try { state.dgeo.list = await window.CaisseDgeo.list(); } catch (e) { state.dgeo.list = []; }
     renderDgeo();
+    renderRecap(); // la part de l'État vient de ces décomptes
   }
   function renderDgeo() {
     const pending = state.dgeo.list.filter((d) => !d.saisi);

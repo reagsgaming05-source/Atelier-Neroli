@@ -86,6 +86,14 @@ test('récapitulatif des décomptes : tableau, total, pagination, texte relisibl
   assert.ok(big.pages >= 2, 'pagination');
   assert.equal(big.total, P.round2(many.reduce((s, p) => s + p.montant, 0) + 2560));
   assert.ok(big.entrees > 0 && big.sorties > 0);
+  // la part de l'État de chaque décompte, quand on la connaît (décomptes DGEO liés aux pièces)
+  const avecEtat = await F.buildRecapPdf([b, a], reg, { title: 'Récapitulatif', date: '16.09.2026', partsEtat: new Map([[a.id, 15.2]]) });
+  assert.equal(avecEtat.totalEtat, 15.2);
+  assert.equal(avecEtat.total, 756.35, 'le total de la caisse ne change pas');
+  const d2 = await pdfjs.getDocument({ data: new Uint8Array(avecEtat.bytes), isEvalSupported: false, verbosity: 0 }).promise;
+  const t2 = (await (await d2.getPage(1)).getTextContent()).items.map((i) => i.str).join(' ');
+  assert.match(t2, /Part État/);
+  assert.match(t2, /Part de l'État \(décomptes DGEO\) : (CHF )?15\.20/);
 });
 
 /* ------------------------------------------------------------------ */

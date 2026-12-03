@@ -903,6 +903,8 @@ test('récapitulatif : le camp que l\'on vient de passer en caisse y est, sans c
   const html = f.el('recapBody').innerHTML;
   assert.doesNotMatch(html, /Aucun décompte/, 'filtre « Courses d\'école » d\'office : le camp n\'apparaissait pas');
   assert.match(html, /DUP220626/);
+  assert.match(html, /<td class="num legend">544\.10<\/td>/, 'la part de l\'État (total du décompte DGEO) ne se lisait nulle part');
+  assert.match(f.el('recapSummary').innerHTML, /part de l'État <b>544\.10<\/b>/);
   const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
   assert.match(page, /name="recapFilter" value="tous" checked/, 'le filtre coché d\'office montre tous les décomptes');
 });

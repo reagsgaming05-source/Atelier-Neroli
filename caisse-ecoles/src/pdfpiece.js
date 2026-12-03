@@ -227,7 +227,17 @@
     const normal = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const left = 56; const right = A4[0] - 56; const top = A4[1] - 56; const bottom = 60;
-    const cols = [
+    // opts.partsEtat : Map id de pièce → part de l'État (total du décompte DGEO), colonne en plus
+    const etat = opts.partsEtat || null;
+    const cols = etat ? [
+      { key: 'no', label: 'N°', w: 30, align: 'right' },
+      { key: 'date', label: 'Date', w: 58 },
+      { key: 'desc', label: 'Décompte', w: 150 },
+      { key: 'personne', label: 'Enseignant-e', w: 74 },
+      { key: 'ref', label: 'Réf. DGEO', w: 58 },
+      { key: 'etat', label: 'Part État', w: 56, align: 'right' },
+      { key: 'montant', label: 'Montant CHF', w: right - left - (30 + 58 + 150 + 74 + 58 + 56), align: 'right' },
+    ] : [
       { key: 'no', label: 'N°', w: 34, align: 'right' },
       { key: 'date', label: 'Date', w: 62 },
       { key: 'desc', label: 'Décompte', w: 188 },
@@ -235,6 +245,7 @@
       { key: 'ref', label: 'Réf. DGEO', w: 58 },
       { key: 'montant', label: 'Montant CHF', w: right - left - (34 + 62 + 188 + 84 + 58), align: 'right' },
     ];
+    const col = (k) => cols.findIndex((c) => c.key === k);
     const rows = pieces.slice().sort((a, b) => (a.no == null ? 1e9 : a.no) - (b.no == null ? 1e9 : b.no)).map((p) => ({
       no: p.no == null ? '' : String(p.no),
       date: P.isoToDisplay(p.date),
@@ -242,9 +253,12 @@
       personne: p.personne || '',
       ref: p.ref || '',
       montant: fmtCHF(p.montant).replace('CHF ', ''),
+      etat: etat && etat.has(p.id) ? fmtCHF(etat.get(p.id)).replace('CHF ', '') : '–',
+      etatValue: etat && etat.has(p.id) ? Number(etat.get(p.id)) || 0 : null,
       sens: p.sens,
       value: Number(p.montant) || 0,
     }));
+    const totalEtat = etat ? P.round2(rows.reduce((s, r) => s + (r.etatValue || 0), 0)) : null;
     const total = P.round2(rows.reduce((s, r) => s + r.value, 0));
     const sorties = P.round2(rows.filter((r) => r.sens === 'credit').reduce((s, r) => s + r.value, 0));
     const entrees = P.round2(rows.filter((r) => r.sens === 'debit').reduce((s, r) => s + r.value, 0));
@@ -272,22 +286,23 @@
     }
     header();
     for (const r of rows) {
-      const descLines = wrap(normal, size, r.desc, cols[2].w - 2 * pad);
-      const persLines = wrap(normal, size, r.personne, cols[3].w - 2 * pad);
+      const descLines = wrap(normal, size, r.desc, cols[col('desc')].w - 2 * pad);
+      const persLines = wrap(normal, size, r.personne, cols[col('personne')].w - 2 * pad);
       const n = Math.max(1, descLines.length, persLines.length);
       const h = n * lineH + pad;
       if (y - h < bottom + 30) header();
-      rightText(normal, r.no, cellX(0) + cols[0].w - pad, y - lineH + 3);
-      text(normal, r.date, cellX(1) + pad, y - lineH + 3);
-      descLines.forEach((l, k) => text(normal, l, cellX(2) + pad, y - lineH * (k + 1) + 3));
-      persLines.forEach((l, k) => text(normal, l, cellX(3) + pad, y - lineH * (k + 1) + 3));
-      text(normal, r.ref, cellX(4) + pad, y - lineH + 3, 8.5, GREY);
+      rightText(normal, r.no, cellX(col('no')) + cols[col('no')].w - pad, y - lineH + 3);
+      text(normal, r.date, cellX(col('date')) + pad, y - lineH + 3);
+      descLines.forEach((l, k) => text(normal, l, cellX(col('desc')) + pad, y - lineH * (k + 1) + 3));
+      persLines.forEach((l, k) => text(normal, l, cellX(col('personne')) + pad, y - lineH * (k + 1) + 3));
+      text(normal, r.ref, cellX(col('ref')) + pad, y - lineH + 3, 8.5, GREY);
+      if (etat) rightText(normal, r.etat, cellX(col('etat')) + cols[col('etat')].w - pad, y - lineH + 3, size, GREY);
       rightText(r.sens === 'debit' ? normal : bold, r.montant, right - pad, y - lineH + 3);
       y -= h;
       page.drawLine({ start: { x: left, y: y + 1 }, end: { x: right, y: y + 1 }, thickness: 0.4, color: rgb(0.85, 0.87, 0.9) });
     }
     // total
-    if (y - 2 * lineH - 10 < bottom + 30) header();
+    if (y - 3 * lineH - 10 < bottom + 30) header();
     y -= 6;
     page.drawLine({ start: { x: left, y: y + 2 }, end: { x: right, y: y + 2 }, thickness: 1, color: BLACK });
     y -= lineH + 2;
@@ -297,6 +312,10 @@
       y -= lineH;
       text(normal, `dont sorties de caisse ${fmtCHF(sorties)} et entrées en caisse ${fmtCHF(entrees)}`, left + pad, y, 8.5, GREY);
     }
+    if (etat) {
+      y -= lineH;
+      text(normal, `Part de l'État (décomptes DGEO) : ${fmtCHF(totalEtat)}`, left + pad, y, 8.5, GREY);
+    }
     // pieds de page
     pages.forEach((pg, i) => {
       const s = safe(normal, `${title} – page ${i + 1} / ${pages.length}`);
@@ -304,7 +323,7 @@
       pg.drawText(safe(normal, 'Caisse écoles – Compta Blonay'), { x: left, y: 30, size: 8, font: normal, color: GREY });
     });
     const bytes = await doc.save();
-    return { bytes, pages: doc.getPageCount(), total, sorties, entrees };
+    return { bytes, pages: doc.getPageCount(), total, sorties, entrees, totalEtat };
   }
 
   /**
