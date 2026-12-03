@@ -25,6 +25,29 @@ def test_take_adult_fares_plein_first_then_demi_capped_by_titres():
     assert take_adult_fares(fares, 0) == []
 
 
+def test_effectifs_titres_et_total_des_personnes():
+    """Titré·e·s = enseignant·e·s DGEO + enseignant·e·s J+S ; total = élèves + titré·e·s + moniteurs J+S
+    + autres. 1000.00 ÷ (17 + 3 + 2 + 3) × 3 = 120.00."""
+    d = Dossier(id="t", effectifs=Effectifs(eleves=17, enseignants_dgeo=2, enseignants_js=1, moniteurs_js=2, autres=3),
+                pieces=[piece(1, kind="facture", total=1000.0, rubrique="Activité")])
+    propose(d)
+    compute_rows(d)
+    assert (d.effectifs.titres, d.effectifs.non_titres, d.effectifs.total) == (3, 5, 25)
+    assert d.total == 120.0
+
+
+def test_effectifs_negatifs_refuses():
+    """2 titré·e·s et « -1 » élève : un total d'une personne, et 100.00 ÷ 1 × 2 = 200.00 réclamés pour
+    une facture de 100.00. La page borne déjà la saisie à 0 ; le modèle le refuse aussi."""
+    import pytest
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Effectifs(eleves=-1, enseignants_dgeo=2)
+    with pytest.raises(ValidationError):
+        Dossier.model_validate({"id": "t", "effectifs": {"eleves": 20, "autres": -3, "enseignants_dgeo": 2}})
+
+
 def test_facture_de_voyage_en_groupe_plusieurs_trajets():
     """Facture CFF d'un voyage de groupe qui détaille quatre trajets, chacun « adultes 2 × … ; enfants
     23 × … ». Le décompte fait à la main retient 2 × le tarif adulte de chaque trajet ; le logiciel

@@ -135,11 +135,13 @@ class Piece(BaseModel):
 
 
 class Effectifs(BaseModel):
-    eleves: int = 0
-    enseignants_dgeo: int = 0
-    enseignants_js: int = 0
-    moniteurs_js: int = 0
-    autres: int = 0
+    # Jamais négatifs : 2 titré·e·s et « -1 » élève faisaient un total d'une personne, et la règle de
+    # trois réclamait alors à l'État le double du montant (100.00 ÷ 1 × 2 = 200.00).
+    eleves: int = Field(default=0, ge=0)
+    enseignants_dgeo: int = Field(default=0, ge=0)
+    enseignants_js: int = Field(default=0, ge=0)
+    moniteurs_js: int = Field(default=0, ge=0)
+    autres: int = Field(default=0, ge=0)
 
     @property
     def titres(self) -> int:
