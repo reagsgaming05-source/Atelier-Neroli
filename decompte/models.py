@@ -115,6 +115,17 @@ class FareLine(BaseModel):
         return round(self.qty * self.unit_price, 2)
 
 
+class Deduction(BaseModel):
+    """Ce qu'on retire d'une pièce retenue : les entrées des seuls élèves comptées dans une facture
+    (« 23 × 12 € + visite guidée 60 € »). Le décompte fait à la main l'écrit « -(12*0.9415) » à la
+    fin du libellé et le soustrait dans la colonne H."""
+
+    montant: Optional[float] = None  # dans la devise de la déduction (vide : pas encore saisi, ignorée)
+    devise: Currency = "CHF"
+    taux: Optional[float] = None  # EUR → CHF ; vide : le taux de la pièce, sinon celui du dossier
+    motif: str = ""
+
+
 class Piece(BaseModel):
     id: int  # ordre de lecture (1, 2, 3…) — proposé comme n° de pièce
     numero: str = ""  # n° de pièce affiché (modifiable)
@@ -134,6 +145,11 @@ class Piece(BaseModel):
     # compte que pour ce qui concerne aussi les enseignant·e·s : la visite guidée (200 EUR) d'une
     # facture qui compte aussi les entrées des élèves (545 EUR).
     montant_retenu: Optional[float] = None
+    # Taux EUR → CHF de la partie retenue, tel que le décompte fait à la main l'écrit : « (200x0.9231) ».
+    # Vide : le taux de la pièce (montant débité ÷ total, taux imprimé, taux du dossier).
+    taux_retenu: Optional[float] = None
+    # Ce qu'on retire de la pièce : « -(12*0.9415) » en fin de libellé, soustrait dans la colonne H.
+    deductions: list[Deduction] = Field(default_factory=list)
     include: bool = True
     exclusion_reason: Optional[str] = None
     notes: list[str] = Field(default_factory=list)

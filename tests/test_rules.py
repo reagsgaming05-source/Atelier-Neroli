@@ -50,15 +50,60 @@ def test_facture_retenue_en_partie():
     pièce."""
     musee = piece(21, kind="facture", total=545.0, currency="EUR", rubrique="Activité", montant_retenu=200.0)
     d = dossier([piece(20, kind="facture", total=276.03, rubrique="Activité"), musee], titres=2, eleves=23, autres=0, taux_eur_chf=0.9231)
-    assert [(r.libelle, r.cout_total) for r in d.rows] == [("Pces 20-21 (276.03+(200.00x0.9231))", 460.65)]
+    assert [(r.libelle, r.cout_total) for r in d.rows] == [("Pces 20-21 (276.03+(200x0.9231))", 460.65)]
     assert "partie retenue 200.00 sur 545.00 EUR" in d.resultats[21].texte
     # montant CHF débité connu (501.45 pour 545 EUR) : la partie est convertie au taux de ce débit
     musee.total_chf = 501.45
     compute_rows(d)
-    assert [(r.libelle, r.cout_total) for r in d.rows] == [("Pces 20-21 (276.03+(200.00x0.9201))", 460.05)]
+    assert [(r.libelle, r.cout_total) for r in d.rows] == [("Pces 20-21 (276.03+(200x0.9201))", 460.05)]
     # en francs : 60.00 retenus sur 336.00
     d = dossier([piece(27, kind="facture", total=336.0, rubrique="Activité", montant_retenu=60.0)], titres=2, eleves=23, autres=0)
     assert [(r.libelle, r.cout_total) for r in d.rows] == [("Pce 27", 60.0)]
+
+
+def test_partie_retenue_a_son_taux_et_deductions_en_fin_de_ligne():
+    """Ligne Activité de la forme du vrai décompte DUN (montants inventés) :
+    « Pces 3+20-28 (…+(200x0.9231)+…+313.55+101.75-(12*0.9415)) ». La partie retenue d'une
+    facture en EUR porte son propre taux (la visite guidée à 0.9254, alors que le débit de la carte,
+    frais compris, ferait 0.9196 : 165.53 au lieu de 166.57) ; une déduction (les entrées des
+    élèves d'une autre facture) s'écrit en fin de ligne et se soustrait."""
+    from decompte.models import Deduction
+
+    autres = [(3, 91.2), (20, 268.75), (22, 247.3), (23, 79.6), (24, 88.45), (25, 139.9), (26, 82.1), (28, 97.4)]
+    pieces = [piece(n, kind="facture", total=m, rubrique="Activité") for n, m in autres]
+    pieces.append(piece(21, kind="facture", total=512.0, total_chf=470.85, currency="EUR", rubrique="Activité", montant_retenu=180.0, taux_retenu=0.9254))
+    pieces.append(piece(27, kind="facture", total=320.0, total_chf=298.65, currency="EUR", rubrique="Activité",
+                        deductions=[Deduction(montant=14.0, devise="EUR", taux=0.9387, motif="entrées des élèves")]))
+    d = dossier(pieces, titres=2, eleves=23, autres=0)
+    [row] = d.rows
+    assert row.libelle == "Pces 3+20-28 (91.2+268.75+(180x0.9254)+247.3+79.6+88.45+139.9+82.1+298.65+97.4-(14*0.9387))"
+    # 180 × 0.9254 = 166.57 ; 14 × 0.9387 = 13.14, soustrait
+    assert row.montants == [91.2, 268.75, 166.57, 247.3, 79.6, 88.45, 139.9, 82.1, 298.65, 97.4, -13.14]
+    assert row.cout_total == 1546.78
+    assert "moins 13.14" in d.resultats[27].texte and d.resultats[21].montant is not None
+    # sans son taux, la partie retenue prend celui du débit (470.85 ÷ 512)
+    pieces[-2].taux_retenu = None
+    compute_rows(d)
+    assert "(180x0.9196)" in d.rows[0].libelle and d.rows[0].montants[2] == 165.53
+
+
+def test_deductions_en_francs_et_sans_taux():
+    from decompte.models import Deduction
+
+    # en francs : « -12.5 » ; une pièce seule avec sa déduction montre son détail
+    d = dossier([piece(4, kind="facture", total=150.0, rubrique="Activité", deductions=[Deduction(montant=12.5)])], titres=2, eleves=23, autres=0)
+    assert (d.rows[0].libelle, d.rows[0].cout_total, d.rows[0].montants) == ("Pce 4 (150-12.5)", 137.5, [150.0, -12.5])
+    # en EUR sans taux, sur une pièce en francs : le taux du dossier
+    p = piece(4, kind="facture", total=150.0, rubrique="Activité", deductions=[Deduction(montant=10.0, devise="EUR")])
+    d = dossier([p], titres=2, eleves=23, autres=0, taux_eur_chf=0.94)
+    assert (d.rows[0].libelle, d.rows[0].cout_total) == ("Pce 4 (150-(10*0.9400))", 140.6)
+    # et sans aucun taux : non compté, et la page le dit
+    d = dossier([p], titres=2, eleves=23, autres=0)
+    assert d.rows == [] and any("déduction en EUR" in w for w in d.warnings)
+    # sur une dépense comptée en entier : la déduction se soustrait aussi (« Pce 2 (24.00-(3*0.94)) »)
+    e = piece(2, kind="facture", total=24.0, rubrique="Nourriture", mode="entier", deductions=[Deduction(montant=3.0, devise="EUR", taux=0.94)])
+    d = dossier([e], titres=2, eleves=23, autres=0)
+    assert [(r.mode, r.libelle, r.cout_direct, r.formule) for r in d.rows] == [("direct", "Pce 2 (24.00-(3*0.9400))", 21.18, "24.00 + -2.82")]
 
 
 def test_effectifs_titres_et_total_des_personnes():
@@ -150,7 +195,7 @@ def test_same_amount_twice_is_flagged_but_counted():
 
 def test_prorata_grouping_and_libelle_with_several_pieces():
     d = dossier([piece(2, kind="facture", total=300.0, rubrique="Activité"), piece(3, kind="facture", total=150.0, rubrique="Activité")], titres=2, eleves=19, autres=0)
-    assert d.rows[0].libelle == "Pces 2-3 (300.00+150.00)"
+    assert d.rows[0].libelle == "Pces 2-3 (300+150)"
     assert d.rows[0].cout_total == 450.0
 
 
@@ -270,7 +315,7 @@ def test_montant_chf_egal_a_la_contre_valeur_dune_piece_eur_reste_dans_le_detail
                  piece(2, kind="facture", total=100.0, currency="CHF", rubrique="Activité")], titres=2, eleves=19, autres=0)
     row = next(r for r in d.rows if r.rubrique == "Activité")
     assert row.cout_total == 200.0
-    assert row.libelle == "Pces 1-2 ((100.00x1.0000)+100.00)"
+    assert row.libelle == "Pces 1-2 ((100x1.0000)+100)"
 
 
 def test_piece_sans_tarif_adulte_ni_total_nest_pas_annoncee_dans_la_ligne():
@@ -374,26 +419,26 @@ def test_taux_du_libelle_assez_precis_pour_retrouver_la_part():
 
 def test_libelle_montants_dans_l_ordre_des_numeros():
     """Pièce n° 4 à 10.00 lue avant la pièce n° 2 à 20.00 : le libellé écrivait « 10.00 + 20.00
-    (Pces 2, 4) », et on lisait 10.00 pour la pièce 2. Il écrit « Pces 2+4 (20.00+10.00) »."""
+    (Pces 2, 4) », et on lisait 10.00 pour la pièce 2. Il écrit « Pces 2+4 (20+10) »."""
     d = dossier([piece(1, kind="facture", total=10.0, rubrique="Activité", numero="4"),
                  piece(2, kind="facture", total=20.0, rubrique="Activité", numero="2")], titres=2, eleves=19, autres=0)
-    assert d.rows[0].libelle == "Pces 2+4 (20.00+10.00)"
+    assert d.rows[0].libelle == "Pces 2+4 (20+10)"
     # « ? » (sans numéro) à la fin, après les numéros dans l'ordre
     d = dossier([piece(1, kind="facture", total=10.0, rubrique="Activité", numero="3"),
                  piece(2, kind="facture", total=20.0, rubrique="Activité", numero=""),
                  piece(3, kind="facture", total=30.0, rubrique="Activité", numero="1")], titres=2, eleves=19, autres=0)
-    assert d.rows[0].libelle == "Pces 1+3+? (30.00+10.00+20.00)"
+    assert d.rows[0].libelle == "Pces 1+3+? (30+10+20)"
     # une pièce en EUR garde sa place (montant CHF imprimé : tel quel)
     d = dossier([piece(1, kind="facture", total=100.0, rubrique="Activité", numero="5"),
                  piece(2, kind="facture", total=45.0, currency="EUR", total_chf=42.3, rubrique="Activité", numero="2")], titres=2, eleves=19, autres=0)
-    assert d.rows[0].libelle == "Pces 2+5 (42.30+100.00)"
+    assert d.rows[0].libelle == "Pces 2+5 (42.3+100)"
 
 
 def test_libelle_numero_repete_et_suites():
     """Les tickets de courses d'un camp rangés sous la pièce 1 : « Pce 1 (…) », pas « Pces 1, 1, 1 »."""
     d = dossier([piece(i, kind="facture", total=t, rubrique="Nourriture", numero="1") for i, t in ((1, 76.35), (2, 93.8), (3, 12.25))],
                 titres=5, eleves=34, autres=2, type_activite="camp")
-    assert d.rows[0].libelle == "Pce 1 (76.35+93.80+12.25)"
+    assert d.rows[0].libelle == "Pce 1 (76.35+93.8+12.25)"
     # une suite se resserre avec un tiret, les pièces séparées avec un « + » : 1, 2, 3 et 5
     d = dossier([piece(i, kind="facture", total=10.0 * i, rubrique="Activité") for i in (1, 2, 3, 5)], titres=2, eleves=19, autres=0)
     assert d.rows[0].libelle.startswith("Pces 1-3+5 (")
@@ -413,12 +458,12 @@ def test_libelle_au_format_des_decomptes_faits_a_la_main():
                 titres=2, eleves=21, autres=0, type_activite="camp", taux_eur_chf=0.9231)
     assert [(r.rubrique, r.libelle) for r in d.rows] == [
         ("Nourriture", "Pce 40"),
-        ("Hébergement", "Pces 31-32 (1395.40+1388.15)"),
+        ("Hébergement", "Pces 31-32 (1395.4+1388.15)"),
         ("Transport", "Pces 35-36 (4*12.00)"),
-        ("Transport", "Pces 8+30 (52.30+128.60)"),
+        ("Transport", "Pces 8+30 (52.3+128.6)"),
         # une pièce en EUR convertie au taux montre sa conversion, entre parenthèses parmi les autres
-        ("Activité", "Pces 3+5 (88.40+(200.00x0.9231))"),
+        ("Activité", "Pces 3+5 (88.4+(200x0.9231))"),
     ]
     # seule, la conversion n'a pas de double parenthèse
     d = dossier([eur], titres=2, eleves=21, autres=0, taux_eur_chf=0.9231)
-    assert d.rows[0].libelle == "Pce 5 (200.00x0.9231)" and d.rows[0].cout_total == 184.62
+    assert d.rows[0].libelle == "Pce 5 (200x0.9231)" and d.rows[0].cout_total == 184.62

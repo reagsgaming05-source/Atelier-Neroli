@@ -133,18 +133,18 @@ def test_colonne_h_comme_sur_les_decomptes_faits_a_la_main():
     (« =1482.5+1481.37 »), une ligne de billets laisse H vide (« =15+15+15+15 » en I)."""
     d = make("course", [
         DecompteRow(rubrique="Transport", libelle="Pces 35-36 (4*12.00)", mode="direct", cout_total=552.0, cout_direct=48.0, formule="4*12.00"),
-        DecompteRow(rubrique="Hébergement", libelle="Pces 31-32 (1395.40+1388.15)", mode="prorata", cout_total=2783.55, montants=[1395.4, 1388.15]),
+        DecompteRow(rubrique="Hébergement", libelle="Pces 31-32 (1395.4+1388.15)", mode="prorata", cout_total=2783.55, montants=[1395.4, 1388.15]),
         DecompteRow(rubrique="Activité", libelle="Pce 4", mode="prorata", cout_total=300.0, montants=[300.0]),
         # avoir (montant négatif) : écrit avec un « - »
-        DecompteRow(rubrique="Autre", libelle="Pces 5+7 (120.00-20.00)", mode="prorata", cout_total=100.0, montants=[120.0, -20.0]),
+        DecompteRow(rubrique="Autre", libelle="Pces 5+7 (120-20)", mode="prorata", cout_total=100.0, montants=[120.0, -20.0]),
         # montant retouché à la main : il ne correspond plus aux pièces, c'est lui qui est écrit
         DecompteRow(rubrique="Nourriture", libelle="Pces 2-3", mode="prorata", cout_total=450.0, montants=[396.0, 57.5]),
     ])
     ws = load(build_workbook(d))
     assert ws["H12"].value is None and ws["I12"].value == "=ROUND(4*12.00,2)"
-    assert ws["H13"].value == "=1395.40+1388.15" and ws["I13"].value == "=IFERROR(H13/$G$11*$F$11,0)"
+    assert ws["H13"].value == "=1395.4+1388.15" and ws["I13"].value == "=IFERROR(H13/$G$11*$F$11,0)"
     assert ws["H14"].value == 300.0
-    assert ws["H15"].value == "=120.00-20.00"
+    assert ws["H15"].value == "=120-20"
     assert ws["H16"].value == 450.0
 
 
@@ -166,6 +166,18 @@ def test_montants_comptes_en_entier_dans_la_colonne_i():
     # partie d'une facture en EUR comptée en entier : la conversion reste dans la formule
     assert _direct_formula(DecompteRow(rubrique="Activité", libelle="Pce 4", mode="direct", cout_direct=196.62,
                                        formule="2*6.00 + 200.00 EUR*0.9231")) == "=ROUND(2*6.00+ROUND(200.00*0.9231,2),2)"
+
+
+def test_deductions_soustraites_dans_les_colonnes_h_et_i():
+    from decompte.excel import _direct_formula
+
+    # règle de trois : « =…+101.75-11.3 » comme le décompte fait à la main
+    d = make("camp", [DecompteRow(rubrique="Activité", libelle="Pces 27-28 (313.55+101.75-(12*0.9415))", mode="prorata",
+                                  cout_total=404.0, montants=[313.55, 101.75, -11.3])])
+    assert load(build_workbook(d))["H12"].value == "=313.55+101.75-11.3"
+    # en entier : la déduction en francs dans la formule de la colonne I
+    assert _direct_formula(DecompteRow(rubrique="Nourriture", libelle="Pce 2 (24.00-(3*0.9400))", mode="direct", cout_direct=21.18,
+                                       formule="24.00 + -2.82")) == "=ROUND(24.00-2.82,2)"
 
 
 def test_impression_en_tete_du_modele_et_une_page():

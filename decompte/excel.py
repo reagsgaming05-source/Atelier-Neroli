@@ -21,7 +21,7 @@ from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.worksheet.worksheet import Worksheet
 
 from .models import Dossier
-from .rules import arrondi
+from .rules import arrondi, nombre_court
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 TEMPLATES = {"course": "modele_course.xltx", "camp": "modele_camp.xltx"}
@@ -143,24 +143,26 @@ def _direct_formula(row) -> "str | float":
         return amount  # un seul montant compté en entier (voiture de camp : 56) : le nombre, comme à la main
     termes, total = [], Decimal(0)
     for term in detail.split("+"):
+        # un terme négatif est une déduction déjà en francs (« -11.30 »)
+        moins = term.startswith("-")
         eur = "EUR" in term
-        expr = term.replace("EUR", "").replace("CHF", "")
+        expr = term.lstrip("-").replace("EUR", "").replace("CHF", "")
         value = _product(expr)
         if value is None:
             return amount
         if eur and not seul:
             value = value.quantize(CENTIME, rounding=ROUND_HALF_UP)
             expr = f"ROUND({expr},2)"
-        termes.append(expr)
-        total += value
+        termes.append(f"-{expr}" if moins else expr)
+        total += -value if moins else value
     if total.quantize(CENTIME, rounding=ROUND_HALF_UP) != Decimal(f"{amount:.2f}"):
         return amount
-    return f"=ROUND({'+'.join(termes)},2)"
+    return f"=ROUND({'+'.join(termes).replace('+-', '-')},2)"
 
 
 def _somme_formula(row) -> "str | float":
     """Colonne H d'une ligne en règle de trois : la somme des montants des pièces, écrite comme sur les
-    décomptes faits à la main (« =1482.50+1481.37 »), ou le montant seul. La formule n'est écrite que
+    décomptes faits à la main (« =1482.5+1481.37 »), ou le montant seul. La formule n'est écrite que
     si elle redonne exactement le montant de la ligne (une retouche à la main l'emporte)."""
     amount = arrondi(row.cout_total or 0.0)
     montants = list(getattr(row, "montants", None) or [])
@@ -169,7 +171,7 @@ def _somme_formula(row) -> "str | float":
     somme = sum((Decimal(f"{m:.2f}") for m in montants), Decimal(0))
     if somme != Decimal(f"{amount:.2f}"):
         return amount
-    texte = "".join(f"-{abs(m):.2f}" if m < 0 else f"+{m:.2f}" for m in montants)
+    texte = "".join(f"-{nombre_court(abs(m))}" if m < 0 else f"+{nombre_court(m)}" for m in montants)
     return "=" + texte.lstrip("+")
 
 

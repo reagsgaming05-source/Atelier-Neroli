@@ -197,6 +197,13 @@ def _fmt(x: float) -> str:
     return f"{x:.2f}"
 
 
+def nombre_court(x: float) -> str:
+    """Un montant écrit comme dans les décomptes faits à la main : sans zéros inutiles, « 85.8 »,
+    « 1450 », « 313.55 »."""
+    texte = f"{x:.2f}".rstrip("0").rstrip(".")
+    return "0" if texte in ("", "-0") else texte
+
+
 def _taux(rate: float, montant_eur: float) -> str:
     """Taux écrit dans le libellé et la formule d'un tarif en EUR : 4 décimales, davantage s'il le
     faut pour qu'on retrouve, en recalculant à la main ou dans l'Excel, le montant compté au centime
@@ -354,7 +361,7 @@ def _resultat_direct(taken: list[tuple[int, float, str]], rate: Optional[float],
 
 
 def _groupe(groups, rub: str, mode: str) -> dict:
-    return groups.setdefault((rub, mode), {"numeros": [], "ids": [], "parts": OrderedDict(), "entiers": [], "amounts": [], "details": [], "totals": []})
+    return groups.setdefault((rub, mode), {"numeros": [], "ids": [], "parts": OrderedDict(), "entiers": [], "amounts": [], "details": [], "deductions": [], "totals": []})
 
 
 def _montant_retenu(p: Piece) -> Optional[float]:
@@ -367,15 +374,44 @@ def _en_chf(p: Piece, montant: float, rate: Optional[float], dossier: Dossier) -
 
     Pièce en EUR dont le montant CHF payé est connu (imprimé, relevé du même montant) et retenue en
     entier : ce montant, tel quel, comme à la main. Convertie au taux, ou retenue en partie : la
-    conversion se voit, « 200.00x0.9231 »."""
+    conversion se voit, « 200x0.9231 » — au taux propre à la partie retenue s'il est saisi (le
+    décompte fait à la main convertit la visite guidée à 0.9231, quand le débit de la carte, frais
+    compris, donne 0.9201)."""
     if p.currency != "EUR":
         chf = arrondi(montant)
-        return chf, _fmt(chf), False
+        return chf, nombre_court(chf), False
+    if p.taux_retenu:
+        return arrondi(montant * p.taux_retenu), f"{nombre_court(montant)}x{_taux(p.taux_retenu, montant)}", True
     chf = arrondi(montant * rate)
     partielle = p.montant_retenu is not None and (p.total is None or abs(p.montant_retenu - p.total) > 0.004)
     if _chf_debite(p, dossier) and not partielle:
-        return chf, _fmt(chf), False
-    return chf, f"{_fmt(montant)}x{_taux(rate, montant)}", True
+        return chf, nombre_court(chf), False
+    return chf, f"{nombre_court(montant)}x{_taux(rate, montant)}", True
+
+
+def _taux_general(dossier: Dossier) -> Optional[float]:
+    """Taux EUR → CHF du dossier : pièce « taux de change » ou reçu de carte, sinon le taux saisi."""
+    for other in dossier.pieces:
+        if other.kind in ("recu_carte", "taux_change") and other.rate:
+            return other.rate
+    return dossier.taux_eur_chf
+
+
+def _deductions(p: Piece, rate: Optional[float], dossier: Dossier) -> Optional[list[tuple[str, float]]]:
+    """Ce qu'on retire de la pièce : [(texte du libellé, montant CHF)], « -(12*0.9415) » ou « -12.5 ».
+    None : une déduction en EUR sans taux (ni le sien, ni celui de la pièce ou du dossier)."""
+    out = []
+    for d in p.deductions:
+        if not d.montant:
+            continue  # ligne ajoutée à la page, montant pas encore tapé
+        if d.devise == "EUR":
+            taux = d.taux or (rate if p.currency == "EUR" else None) or _taux_general(dossier)
+            if not taux:
+                return None
+            out.append((f"-({nombre_court(d.montant)}*{_taux(taux, d.montant)})", arrondi(d.montant * taux)))
+        else:
+            out.append((f"-{nombre_court(d.montant)}", arrondi(d.montant)))
+    return out
 
 
 def compute_rows(dossier: Dossier) -> None:
@@ -406,7 +442,7 @@ def compute_rows(dossier: Dossier) -> None:
         rate = _eur_rate_for(p, dossier)
         # (un tarif en EUR sur un billet lu en CHF faisait échouer tout le recalcul : « Le calcul
         # n'a pas pu être refait », faute de taux pour le convertir)
-        if _besoin_taux(p) and rate is None:
+        if _besoin_taux(p) and rate is None and not (p.currency == "EUR" and p.taux_retenu and _mode_piece(p, rub) != "direct"):
             warnings.append(f"[calcul] Justificatif n° {num} en EUR sans taux de change : non compté. Indiquez le taux EUR → CHF (section 2).")
             resultats[p.id] = ResultatPiece(texte="indiquez le taux EUR → CHF (section 2).")
             continue
@@ -440,11 +476,19 @@ def compute_rows(dossier: Dossier) -> None:
             warnings.append(f"[calcul] Justificatif n° {num} : total illisible, non compté.")
             resultats[p.id] = ResultatPiece(texte="total illisible, à saisir ci-dessus.")
             continue
+        deductions = _deductions(p, rate, dossier)
+        if deductions is None:
+            warnings.append(f"[calcul] Justificatif n° {num} : une déduction en EUR n'a pas de taux : non compté. Indiquez son taux.")
+            resultats[p.id] = ResultatPiece(texte="une déduction en EUR attend son taux.")
+            continue
         chf, texte, conversion = _en_chf(p, montant, rate, dossier)
         if p.currency == "EUR":
             avant += f"{_fmt(montant)} EUR = {_fmt(chf)} CHF ; "
         if p.montant_retenu is not None and p.total is not None and abs(p.montant_retenu - p.total) > 0.004:
             avant = f"partie retenue {_fmt(p.montant_retenu)} sur {_fmt(p.total)} {p.currency or 'CHF'} ; " + avant
+        net = arrondi(chf - sum(m for _, m in deductions))
+        if deductions:
+            avant += f"{_fmt(chf)} moins {' et '.join(_fmt(m) for _, m in deductions)} retirés = {_fmt(net)} ; "
         if mode == "entier":
             # dépense des seul·e·s enseignant·e·s : comptée en entier, en saisie directe
             g = _groupe(groups, rub, "direct")
@@ -453,16 +497,21 @@ def compute_rows(dossier: Dossier) -> None:
             if n == 0:
                 resultats[p.id] = ResultatPiece(montant=0.0, texte=f"{_ens(n)} : rien pour l'État.")
                 continue
-            formule = f"{_fmt(montant)} EUR*{_taux(rate, montant)}" if conversion else _fmt(chf)
-            g["entiers"].append((num, chf, f"({texte})" if conversion else texte, formule))
-            resultats[p.id] = ResultatPiece(montant=chf, texte=f"{avant}{_fmt(chf)} en entier : dépense des enseignant·e·s seul·e·s")
+            formule = f"{_fmt(montant)} EUR*{_taux(p.taux_retenu or rate, montant)}" if conversion else _fmt(chf)
+            formule += "".join(f" + -{_fmt(m)}" for _, m in deductions)
+            # en saisie directe, les montants gardent leurs centimes, comme à la main : « Pce 2 (3.60+20.30) »
+            libelle = (f"({texte})" if conversion else _fmt(chf)) + "".join(t for t, _ in deductions)
+            g["entiers"].append((num, net, libelle, formule))
+            resultats[p.id] = ResultatPiece(montant=net, texte=f"{avant}{_fmt(net)} en entier : dépense des enseignant·e·s seul·e·s")
             continue
         g = _groupe(groups, rub, "prorata")
         g["numeros"].append(num)
         g["ids"].append(p.id)
-        g["amounts"].append(chf)
+        g["amounts"].append(net)
         g["details"].append((num, texte, conversion, chf))
-        resultats[p.id] = _resultat_partage(chf, dossier, avant)
+        # les déductions s'écrivent en fin de ligne, comme à la main : « …+101.75-(12*0.9415) »
+        g["deductions"] += [(num, t, -m) for t, m in deductions]
+        resultats[p.id] = _resultat_partage(net, dossier, avant)
 
     rows: list[DecompteRow] = []
     order = rubriques_for(dossier.type_activite)
@@ -489,7 +538,7 @@ def compute_rows(dossier: Dossier) -> None:
             if not terms:
                 continue
             # un seul montant entier, en francs : le libellé n'a pas à le répéter (« Pce 8 »)
-            seul = not g["parts"] and len(g["entiers"]) == 1 and not g["entiers"][0][2].startswith("(")
+            seul = not g["parts"] and len(g["entiers"]) == 1 and g["entiers"][0][2] == _fmt(g["entiers"][0][1])
             libelle = _libelle("" if seul else "+".join(terms), g["numeros"])
             cout_total = arrondi(sum(g["totals"])) if g["totals"] else None
             rows.append(DecompteRow(rubrique=rub, libelle=libelle, mode="direct", cout_total=cout_total, cout_direct=arrondi(total), pieces=g["ids"], formule=" + ".join(formules)))
@@ -500,9 +549,14 @@ def compute_rows(dossier: Dossier) -> None:
             # Chaque montant garde son texte (une pièce en EUR convertie au taux montre sa conversion) :
             # les repérer par leur valeur ferait disparaître un montant égal par hasard à un autre.
             details = sorted(g["details"], key=lambda x: _ordre_numero(x[0]))
-            # une conversion parmi d'autres montants se met entre parenthèses : « 97.55+(200.00x0.9231) »
-            detail = "+".join(f"({t})" if conv and len(details) > 1 else t for _, t, conv, _ in details) if len(details) > 1 or any(conv for _, _, conv, _ in details) else ""
-            rows.append(DecompteRow(rubrique=rub, libelle=_libelle(detail, g["numeros"]), mode="prorata", cout_total=total, montants=[m for *_, m in details], pieces=g["ids"]))
+            deductions = sorted(g["deductions"], key=lambda x: _ordre_numero(x[0]))
+            # une conversion parmi d'autres montants se met entre parenthèses : « 97.55+(200x0.9231) »,
+            # et les déductions suivent, en fin de ligne : « …+101.75-(12*0.9415) »
+            avec_detail = len(details) > 1 or any(conv for _, _, conv, _ in details) or bool(deductions)
+            entre = len(details) > 1 or bool(deductions)
+            detail = ("+".join(f"({t})" if conv and entre else t for _, t, conv, _ in details) + "".join(t for _, t, _ in deductions)) if avec_detail else ""
+            montants = [m for *_, m in details] + [m for _, _, m in deductions]
+            rows.append(DecompteRow(rubrique=rub, libelle=_libelle(detail, g["numeros"]), mode="prorata", cout_total=total, montants=montants, pieces=g["ids"]))
     dossier.rows = rows
     dossier.resultats = resultats
     dossier.warnings = warnings
