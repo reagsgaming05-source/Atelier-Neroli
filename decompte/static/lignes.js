@@ -78,14 +78,26 @@
 
   const titres = (eff) => (eff.enseignants_dgeo || 0) + (eff.enseignants_js || 0);
   const personnes = (eff) => (eff.eleves || 0) + titres(eff) + (eff.moniteurs_js || 0) + (eff.autres || 0);
-  /** Part de l'État d'une ligne (colonne J), comme l'Excel la calcule. */
+  /**
+   * Arrondi de l'Excel (rules.arrondi) : ROUND(x;2) pour un pas de 0.01, MROUND(x;0.05) pour 0.05.
+   * Le nombre est lu à 15 chiffres comme dans Excel et LibreOffice (100.50 ÷ 20 = 5.025, et non
+   * 5.02499999…), puis arrondi au plus proche, la moitié loin de zéro. Math.round(x / 0.05) donnait
+   * 5.00 là où l'Excel écrit 5.05, et ce total-là partait à la caisse.
+   * (Correctif proposé par l'équipe « calcul ».)
+   */
+  function arrondi(x, pas) {
+    const q = Number((Number(Number(x).toPrecision(15)) / pas).toPrecision(15));
+    const n = Math.sign(q) * Math.round(Math.abs(q));
+    return Math.round(n * pas * 100) / 100;
+  }
+  /** Part de l'État d'une ligne (colonne J), comme l'Excel la calcule (montants au centime, comme en H et I). */
   function montant(r, eff) {
-    if (r.mode === "direct") return Number(r.cout_direct || 0);
+    if (r.mode === "direct") return arrondi(r.cout_direct || 0, 0.01);
     const total = personnes(eff);
     if (!total || r.cout_total == null) return 0;
-    return Number(r.cout_total) / total * titres(eff);
+    return arrondi(r.cout_total, 0.01) / total * titres(eff);
   }
-  const arrondi005 = (x) => Math.round(Math.round(x / 0.05) * 0.05 * 100) / 100;
+  const arrondi005 = (x) => arrondi(x, 0.05);
   const total = (rows, eff) => arrondi005((rows || []).reduce((s, r) => s + montant(r, eff), 0));
 
   /** Texte d'attente pendant la lecture : « Lecture de la page 12 sur 85 · encore environ 4 min ». */
@@ -100,5 +112,5 @@
     return `Lecture de la page ${page} sur ${pages}${reste}`;
   }
 
-  return { cle, meme, effectives, retoucher, reprendre, deplacer, orphelines, nombre, titres, personnes, montant, arrondi005, total, attente };
+  return { cle, meme, effectives, retoucher, reprendre, deplacer, orphelines, nombre, titres, personnes, montant, arrondi, arrondi005, total, attente };
 });
