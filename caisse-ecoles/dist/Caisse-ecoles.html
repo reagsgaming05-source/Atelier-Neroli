@@ -26541,7 +26541,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
    * l'année ne se lisait nulle part, et un décompte refait ne s'y voyait pas.
    */
   function partEtat(p) {
-    const l = state.dgeo.list || [];
+    // le décompte le plus récent de cette pièce : un décompte refait (dossier redéposé) puis
+    // rattaché à la pièce existante remplace l'ancien, dont la part de l'État restait affichée
+    const l = (state.dgeo.list || []).slice().sort((x, y) => String(y.capturedAt || '').localeCompare(String(x.capturedAt || '')));
     const d = l.find((x) => x.pieceId === p.id) || (p.ref ? l.find((x) => x.saisi && String(x.numero || x.filename || '').trim() === String(p.ref).trim()) : null);
     return d && d.total != null && !Number.isNaN(Number(d.total)) ? Number(d.total) : null;
   }

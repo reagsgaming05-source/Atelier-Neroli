@@ -861,7 +861,7 @@ function pontSimule(liste) {
 const decompteDgeo = (id, extra) => Object.assign({ id, numero: 'BER120626', filename: 'BER120626.pdf', type_activite: 'course', classe: '6P/2', activite: 'Lausanne', enseignant: 'A. Berger', date_debut: '12.06.2026', date_fin: '12.06.2026', total: 15.2, form_total: 242.4, form_expenses: [{ paye_enseignant: 132 }], saisi: false, pieceId: null }, extra || {});
 
 test('un dossier redéposé dans Décompte DGEO ne fait pas une seconde pièce DECOMPTE sans le dire', async () => {
-  const liste = [decompteDgeo('aaaaaaaaaaaa')];
+  const liste = [decompteDgeo('aaaaaaaaaaaa', { capturedAt: '2026-06-20T10:00:00.000Z' })];
   const pont = pontSimule(liste);
   let reponse = true;
   const f = await ficheSimulee({ dgeo: pont, reponse: () => reponse });
@@ -874,7 +874,7 @@ test('un dossier redéposé dans Décompte DGEO ne fait pas une seconde pièce D
   assert.ok(premiere, 'la première pièce DECOMPTE est enregistrée');
   assert.equal(liste[0].saisi, true);
   // le même dossier, redéposé puis refait : nouvel identifiant, même n° de décompte
-  liste.push(decompteDgeo('bbbbbbbbbbbb', { total: 21.2 }));
+  liste.push(decompteDgeo('bbbbbbbbbbbb', { total: 21.2, capturedAt: '2026-09-02T08:00:00.000Z' }));
   await f.S.refreshDgeo();
   const attente = f.el('dgeoPending').innerHTML;
   assert.match(attente, /Déjà en caisse : pièce n° \d+/, 'la liste « à passer en pièce » ne disait pas que ce décompte y est déjà');
@@ -891,6 +891,7 @@ test('un dossier redéposé dans Décompte DGEO ne fait pas une seconde pièce D
   await pause(40);
   assert.equal(JSON.stringify(pont.marques.slice(-1)[0]), JSON.stringify(['bbbbbbbbbbbb', { saisi: true, pieceId: premiere.id }]));
   assert.equal(f.S.state.editingId, premiere.id, 'la pièce existante s\'ouvre pour vérifier son montant');
+  assert.match(f.el('recapBody').innerHTML, /<td class="num legend">21\.20<\/td>/, 'le récapitulatif montrait encore la part de l\'État de l\'ancien décompte');
 });
 
 test('récapitulatif : le camp que l\'on vient de passer en caisse y est, sans changer de filtre', async () => {
