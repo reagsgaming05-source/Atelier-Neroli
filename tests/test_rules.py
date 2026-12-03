@@ -35,7 +35,7 @@ def test_facture_de_voyage_en_groupe_plusieurs_trajets():
                 FareLine(label="enfants", category="enfant", qty=23, unit_price=9.5, trajet=t)]
     facture = piece(7, fares=trajet(1, 24.8) + trajet(2, 19.4) + trajet(3, 14.2) + trajet(4, 24.8), total=1311.4)
     d = dossier([facture], titres=2, eleves=23, autres=0)
-    assert [(r.libelle, r.cout_direct) for r in d.rows] == [("4*24.80 + 2*19.40 + 2*14.20 (Pce 7)", 166.4)]
+    assert [(r.libelle, r.cout_direct) for r in d.rows] == [("Pce 7 (4*24.80+2*19.40+2*14.20)", 166.4)]
     # sans trajets (un seul billet) : au plus 2 tarifs adultes, comme avant
     assert take_adult_fares([fare("plein", 2, 24.8), fare("plein", 2, 19.4)], 2) == [(2, 24.8, "CHF")]
 
@@ -49,7 +49,7 @@ def test_ans100325_like_dossier():
     assert len(d.rows) == 1
     row = d.rows[0]
     assert row.rubrique == "Transport" and row.mode == "direct"
-    assert row.libelle == "6*2.80 + 6*4.20 + 2*2.10 (Pces 1-4)"
+    assert row.libelle == "Pces 1-4 (6*2.80+6*4.20+2*2.10)"
     assert row.cout_direct == 46.20
     assert d.total == 46.20
 
@@ -58,8 +58,8 @@ def test_del311025_like_dossier():
     d = dossier([piece(1, fares=[fare("demi", 1, 5.5), fare("enfant", 19, 5.5)], total=110.0),
                  piece(2, kind="facture", total=300.0, rubrique="Activité")], titres=2, eleves=19, autres=0)
     assert [(r.rubrique, r.mode, r.libelle, r.cout_total, r.cout_direct) for r in d.rows] == [
-        ("Transport", "direct", "1*5.50 (Pce 1)", 110.0, 5.5),  # coût total du billet en H (information), part État directe en I
-        ("Activité", "prorata", "(Pce 2)", 300.0, None),
+        ("Transport", "direct", "Pce 1 (1*5.50)", 110.0, 5.5),  # coût total du billet en H (information), part État directe en I
+        ("Activité", "prorata", "Pce 2", 300.0, None),
     ]
     assert d.rows[0].formule == "1*5.50"
     assert d.total == 34.05  # 5.50 + 300/21*2 = 34.07 → arrondi à 0.05
@@ -91,17 +91,18 @@ def test_same_amount_twice_is_flagged_but_counted():
 
 def test_prorata_grouping_and_libelle_with_several_pieces():
     d = dossier([piece(2, kind="facture", total=300.0, rubrique="Activité"), piece(3, kind="facture", total=150.0, rubrique="Activité")], titres=2, eleves=19, autres=0)
-    assert d.rows[0].libelle == "300.00 + 150.00 (Pces 2-3)"
+    assert d.rows[0].libelle == "Pces 2-3 (300.00+150.00)"
     assert d.rows[0].cout_total == 450.0
 
 
 def test_eur_piece_uses_printed_chf_or_rate():
     printed = piece(1, kind="facture", total=100.0, currency="EUR", total_chf=95.0, rubrique="Activité")
     d = dossier([printed], titres=2, eleves=18, autres=0)
-    assert d.rows[0].cout_total == 95.0 and "100.00 EUR = 95.00 CHF" in d.rows[0].libelle
+    # montant CHF imprimé : retenu tel quel, sans conversion dans le libellé (comme à la main)
+    assert d.rows[0].cout_total == 95.0 and d.rows[0].libelle == "Pce 1"
     rated = piece(1, fares=[fare("plein", 2, 10.0, "EUR")], total=20.0, currency="EUR")
     d = dossier([rated], titres=2, eleves=18, autres=0, taux_eur_chf=0.95)
-    assert d.rows[0].cout_direct == 19.0 and d.rows[0].libelle == "2*10.00 EUR*0.9500 (Pce 1)"
+    assert d.rows[0].cout_direct == 19.0 and d.rows[0].libelle == "Pce 1 (2*10.00 EUR*0.9500)"
     missing = piece(1, kind="facture", total=20.0, currency="EUR", rubrique="Activité")
     d = dossier([missing], titres=2, eleves=18, autres=0)
     assert d.rows == [] and any("taux" in w for w in d.warnings)
@@ -148,7 +149,7 @@ def test_direct_rows_keep_ticket_totals_and_formula_detail():
     row = d.rows[0]
     # deux billets (aller, retour) : 2 titrés retenus sur chacun ; coût total des deux billets en H
     assert row.mode == "direct" and row.cout_direct == 79.8 and row.cout_total == 287.8
-    assert row.formule == "4*19.95" and row.libelle == "4*19.95 (Pces 1-2)"
+    assert row.formule == "4*19.95" and row.libelle == "Pces 1-2 (4*19.95)"
 
 
 # ---------------------------------------------------------------------------
@@ -174,7 +175,7 @@ def test_montant_chf_egal_a_la_contre_valeur_dune_piece_eur_reste_dans_le_detail
                  piece(2, kind="facture", total=100.0, currency="CHF", rubrique="Activité")], titres=2, eleves=19, autres=0)
     row = next(r for r in d.rows if r.rubrique == "Activité")
     assert row.cout_total == 200.0
-    assert row.libelle == "100.00 EUR*1.0000 = 100.00 CHF + 100.00 (Pces 1-2)"
+    assert row.libelle == "Pces 1-2 ((100.00x1.0000)+100.00)"
 
 
 def test_piece_sans_tarif_adulte_ni_total_nest_pas_annoncee_dans_la_ligne():
@@ -186,7 +187,7 @@ def test_piece_sans_tarif_adulte_ni_total_nest_pas_annoncee_dans_la_ligne():
     compute_rows(d)
     row = next(r for r in d.rows if r.rubrique == "Transport")
     assert row.pieces == [1]
-    assert row.libelle == "2*2.80 (Pce 1)"
+    assert row.libelle == "Pce 1 (2*2.80)"
     assert any("n° 2" in w and "non compté" in w for w in d.warnings)
 
 
@@ -232,7 +233,7 @@ def test_tarif_en_eur_sur_un_billet_lu_en_chf_ne_fait_plus_echouer_le_calcul():
     assert d.rows == [] and any("n° 1" in w and "taux" in w for w in d.warnings)
     # avec le taux du dossier : 2 × 10.00 EUR × 0.95 = 19.00
     d = dossier([billet], titres=2, eleves=20, autres=0, taux_eur_chf=0.95)
-    assert [(r.libelle, r.cout_direct) for r in d.rows] == [("2*10.00 EUR*0.9500 (Pce 1)", 19.0)]
+    assert [(r.libelle, r.cout_direct) for r in d.rows] == [("Pce 1 (2*10.00 EUR*0.9500)", 19.0)]
     assert d.total == 19.0
 
 
@@ -244,7 +245,7 @@ def test_eur_le_montant_chf_debite_passe_avant_un_taux_general():
                  piece(2, kind="facture", total=45.0, currency="EUR", rubrique="Activité"),
                  piece(3, kind="recu_carte", total=45.0, currency="EUR", total_chf=42.30, rubrique="Autre")],
                 titres=2, eleves=18, autres=0)
-    assert [(r.cout_total, r.libelle) for r in d.rows] == [(42.3, "45.00 EUR*0.9400 = 42.30 CHF (Pce 2)")]
+    assert [(r.cout_total, r.libelle) for r in d.rows] == [(42.3, "Pce 2")]
     # une autre facture en EUR, sans relevé : le taux de la pièce « taux de change »
     d = dossier([piece(1, kind="taux_change", total=1.0, currency="EUR", rate=0.95, rubrique="Autre"),
                  piece(2, kind="facture", total=40.0, currency="EUR", rubrique="Activité")], titres=2, eleves=18, autres=0)
@@ -257,10 +258,10 @@ def test_taux_du_libelle_assez_precis_pour_retrouver_la_part():
     415.89 à la main comme dans l'Excel."""
     d = dossier([piece(1, fares=[fare("plein", 10, 45.0, "EUR"), fare("enfant", 20, 20.0, "EUR")], total=850.0, total_chf=785.58, currency="EUR")],
                 titres=10, eleves=20, autres=0)
-    assert (d.rows[0].cout_direct, d.rows[0].libelle) == (415.9, "10*45.00 EUR*0.924212 (Pce 1)")
+    assert (d.rows[0].cout_direct, d.rows[0].libelle) == (415.9, "Pce 1 (10*45.00 EUR*0.924212)")
     # un taux qui tombe juste garde ses quatre décimales
     d = dossier([piece(1, fares=[fare("plein", 2, 10.0, "EUR")], total=20.0, currency="EUR")], titres=2, eleves=18, autres=0, taux_eur_chf=0.95)
-    assert d.rows[0].libelle == "2*10.00 EUR*0.9500 (Pce 1)"
+    assert d.rows[0].libelle == "Pce 1 (2*10.00 EUR*0.9500)"
 
 
 # ---------------------------------------------------------------------------
@@ -270,26 +271,51 @@ def test_taux_du_libelle_assez_precis_pour_retrouver_la_part():
 
 def test_libelle_montants_dans_l_ordre_des_numeros():
     """Pièce n° 4 à 10.00 lue avant la pièce n° 2 à 20.00 : le libellé écrivait « 10.00 + 20.00
-    (Pces 2, 4) », et on lisait 10.00 pour la pièce 2."""
+    (Pces 2, 4) », et on lisait 10.00 pour la pièce 2. Il écrit « Pces 2+4 (20.00+10.00) »."""
     d = dossier([piece(1, kind="facture", total=10.0, rubrique="Activité", numero="4"),
                  piece(2, kind="facture", total=20.0, rubrique="Activité", numero="2")], titres=2, eleves=19, autres=0)
-    assert d.rows[0].libelle == "20.00 + 10.00 (Pces 2, 4)"
+    assert d.rows[0].libelle == "Pces 2+4 (20.00+10.00)"
     # « ? » (sans numéro) à la fin, après les numéros dans l'ordre
     d = dossier([piece(1, kind="facture", total=10.0, rubrique="Activité", numero="3"),
                  piece(2, kind="facture", total=20.0, rubrique="Activité", numero=""),
                  piece(3, kind="facture", total=30.0, rubrique="Activité", numero="1")], titres=2, eleves=19, autres=0)
-    assert d.rows[0].libelle == "30.00 + 10.00 + 20.00 (Pces 1, 3, ?)"
-    # une pièce en EUR garde sa conversion, à sa place
+    assert d.rows[0].libelle == "Pces 1+3+? (30.00+10.00+20.00)"
+    # une pièce en EUR garde sa place (montant CHF imprimé : tel quel)
     d = dossier([piece(1, kind="facture", total=100.0, rubrique="Activité", numero="5"),
                  piece(2, kind="facture", total=45.0, currency="EUR", total_chf=42.3, rubrique="Activité", numero="2")], titres=2, eleves=19, autres=0)
-    assert d.rows[0].libelle == "45.00 EUR = 42.30 CHF + 100.00 (Pces 2, 5)"
+    assert d.rows[0].libelle == "Pces 2+5 (42.30+100.00)"
 
 
 def test_libelle_numero_repete_et_suites():
-    """Les tickets de courses d'un camp rangés sous la pièce 1 : « Pce 1 », pas « Pces 1, 1, 1 »."""
+    """Les tickets de courses d'un camp rangés sous la pièce 1 : « Pce 1 (…) », pas « Pces 1, 1, 1 »."""
     d = dossier([piece(i, kind="facture", total=t, rubrique="Nourriture", numero="1") for i, t in ((1, 76.35), (2, 93.8), (3, 12.25))],
                 titres=5, eleves=34, autres=2, type_activite="camp")
-    assert d.rows[0].libelle == "76.35 + 93.80 + 12.25 (Pce 1)"
-    # une suite dans une liste se resserre : 1, 2, 3 et 5
+    assert d.rows[0].libelle == "Pce 1 (76.35+93.80+12.25)"
+    # une suite se resserre avec un tiret, les pièces séparées avec un « + » : 1, 2, 3 et 5
     d = dossier([piece(i, kind="facture", total=10.0 * i, rubrique="Activité") for i in (1, 2, 3, 5)], titres=2, eleves=19, autres=0)
-    assert d.rows[0].libelle.endswith("(Pces 1-3, 5)")
+    assert d.rows[0].libelle.startswith("Pces 1-3+5 (")
+
+
+def test_libelle_au_format_des_decomptes_faits_a_la_main():
+    """Les décomptes faits à la main écrivent d'abord les numéros, puis le détail entre parenthèses :
+    « Pces 9-19 (306.36+695.08+…) », « Pce 8+30(48.05+141.1) », « Pce 2 (3.60+20.30) », « Pce 3 ».
+    (Montants inventés, de même forme.)"""
+    eur = piece(5, kind="facture", total=200.0, currency="EUR", rubrique="Activité")
+    d = dossier([piece(3, kind="facture", total=88.4, rubrique="Activité"), eur,
+                 piece(8, kind="facture", total=52.3, rubrique="Transport"), piece(30, kind="facture", total=128.6, rubrique="Transport"),
+                 piece(31, kind="facture", total=1395.4, rubrique="Hébergement"), piece(32, kind="facture", total=1388.15, rubrique="Hébergement"),
+                 piece(35, fares=[fare("plein", 2, 12.0), fare("enfant", 21, 12.0)], total=276.0, rubrique="Transport"),
+                 piece(36, fares=[fare("plein", 2, 12.0), fare("enfant", 21, 12.0)], total=276.0, rubrique="Transport"),
+                 piece(40, kind="facture", total=4120.0, rubrique="Nourriture")],
+                titres=2, eleves=21, autres=0, type_activite="camp", taux_eur_chf=0.9231)
+    assert [(r.rubrique, r.libelle) for r in d.rows] == [
+        ("Nourriture", "Pce 40"),
+        ("Hébergement", "Pces 31-32 (1395.40+1388.15)"),
+        ("Transport", "Pces 35-36 (4*12.00)"),
+        ("Transport", "Pces 8+30 (52.30+128.60)"),
+        # une pièce en EUR convertie au taux montre sa conversion, entre parenthèses parmi les autres
+        ("Activité", "Pces 3+5 (88.40+(200.00x0.9231))"),
+    ]
+    # seule, la conversion n'a pas de double parenthèse
+    d = dossier([eur], titres=2, eleves=21, autres=0, taux_eur_chf=0.9231)
+    assert d.rows[0].libelle == "Pce 5 (200.00x0.9231)" and d.rows[0].cout_total == 184.62

@@ -169,7 +169,8 @@ def _ordre_numero(numero: str) -> tuple:
 
 
 def _piece_label(numeros: list[str]) -> str:
-    """Numéros des pièces tels qu'on les écrit sur un décompte : « Pce 1 », « Pces 1-3 », « Pces 1-3, 5 ».
+    """Numéros des pièces tels qu'on les écrit sur un décompte : « Pce 1 », « Pces 1-3 », « Pces 3+20-28 »
+    (une suite avec un tiret, des pièces séparées avec un « + », comme sur les décomptes faits à la main).
 
     Un numéro répété ne s'écrit qu'une fois : plusieurs tickets rangés sous la même pièce (les
     courses d'un camp sous « pce 1 ») donnaient « Pces 1, 1, 1 ». Les numéros sont dans l'ordre,
@@ -189,21 +190,32 @@ def _piece_label(numeros: list[str]) -> str:
         morceaux.append(f"{ints[i]}-{ints[j]}" if j > i else str(ints[i]))
         i = j + 1
     morceaux += [n for n in uniques if not n.isdigit()]
-    return "Pces " + ", ".join(morceaux)
+    return "Pces " + "+".join(morceaux)
 
 
 def _libelle(detail: str, numeros: list[str]) -> str:
-    """Libellé d'une ligne : le détail du calcul, puis les numéros entre parenthèses, « (Pce 1) »
-    ou « (Pces 1-3) », comme sur les décomptes établis à la main — c'est par eux qu'on retrouve la
-    pièce papier."""
+    """Libellé d'une ligne : les numéros des pièces, puis le détail entre parenthèses, comme sur les
+    décomptes faits à la main : « Pces 9-19 (306.36+695.08+…) », « Pce 2 (3.60+20.30) », « Pce 4 ».
+    Les numéros d'abord : c'est par eux qu'on retrouve la pièce papier, et un libellé trop long pour
+    la case se coupe à l'impression par la fin, pas par les numéros."""
     label = _piece_label(numeros)
-    return f"{detail} ({label})" if detail else f"({label})"
+    return f"{label} ({detail})" if detail else label
 
 
 def _besoin_taux(piece: Piece) -> bool:
     """Pièce en EUR, ou billet dont un tarif adulte est en EUR (ticket lu en CHF qui porte aussi un
     prix en EUR) : sans taux, la part de l'État ne se calcule pas."""
     return piece.currency == "EUR" or (piece.mode == "direct" and any(f.currency == "EUR" for f in piece.adult_fares()))
+
+
+def _chf_debite(piece: Piece, dossier: Dossier) -> bool:
+    """Le montant CHF réellement payé est connu : imprimé sur la pièce, ou sur le relevé (reçu de
+    carte) du même montant en EUR. Le libellé montre alors ce montant, sans conversion."""
+    if piece.currency != "EUR" or piece.total is None:
+        return False
+    if piece.total_chf and piece.total:
+        return True
+    return any(o is not piece and o.currency == "EUR" and o.total and o.total == piece.total and o.total_chf for o in dossier.pieces)
 
 
 def _eur_rate_for(piece: Piece, dossier: Dossier) -> Optional[float]:
@@ -369,8 +381,9 @@ def compute_rows(dossier: Dossier) -> None:
                 continue
             if p.currency == "EUR":
                 chf = arrondi(p.total * rate)
-                printed = p.total_chf is not None
-                g["details"].append((num, f"{_fmt(p.total)} EUR = {_fmt(chf)} CHF" if printed else f"{_fmt(p.total)} EUR*{rate:.4f} = {_fmt(chf)} CHF", True))
+                # le montant débité tel quel, comme à la main ; sinon la conversion « 45.00x0.9387 »
+                debite = _chf_debite(p, dossier)
+                g["details"].append((num, _fmt(chf) if debite else f"{_fmt(p.total)}x{_taux(rate, p.total)}", not debite))
                 g["amounts"].append(chf)
                 resultats[p.id] = _resultat_partage(chf, dossier, f"{avant}{_fmt(p.total)} EUR = {_fmt(chf)} CHF ; ")
             else:
@@ -396,17 +409,18 @@ def compute_rows(dossier: Dossier) -> None:
                 total += chf
             if not terms:
                 continue
-            libelle = _libelle(" + ".join(terms), g["numeros"])
+            libelle = _libelle("+".join(terms), g["numeros"])
             cout_total = arrondi(sum(g["totals"])) if g["totals"] else None
             rows.append(DecompteRow(rubrique=rub, libelle=libelle, mode="direct", cout_total=cout_total, cout_direct=arrondi(total), pieces=g["ids"], formule=" + ".join(terms)))
         else:
             total = arrondi(sum(g["amounts"]))
-            # Les montants dans l'ordre des numéros de pièce, comme les numéros du libellé : « 10.00 +
-            # 20.00 (Pces 2, 4) » donnait 10.00 à la pièce 2 alors qu'il était celui de la pièce 4.
-            # Chaque montant garde son texte (une pièce en EUR montre sa conversion) : les repérer
-            # par leur valeur ferait disparaître un montant CHF égal par hasard à une contre-valeur.
+            # Les montants dans l'ordre des numéros de pièce, comme les numéros du libellé : « Pces 2+4
+            # (10.00+20.00) » donnait 10.00 à la pièce 2 alors qu'il était celui de la pièce 4.
+            # Chaque montant garde son texte (une pièce en EUR convertie au taux montre sa conversion) :
+            # les repérer par leur valeur ferait disparaître un montant égal par hasard à un autre.
             details = sorted(g["details"], key=lambda x: _ordre_numero(x[0]))
-            detail = " + ".join(t for _, t, _ in details) if len(details) > 1 or any(eur for _, _, eur in details) else ""
+            # une conversion parmi d'autres montants se met entre parenthèses : « 97.55+(200.00x0.9231) »
+            detail = "+".join(f"({t})" if conv and len(details) > 1 else t for _, t, conv in details) if len(details) > 1 or any(conv for _, _, conv in details) else ""
             rows.append(DecompteRow(rubrique=rub, libelle=_libelle(detail, g["numeros"]), mode="prorata", cout_total=total, pieces=g["ids"]))
     dossier.rows = rows
     dossier.resultats = resultats

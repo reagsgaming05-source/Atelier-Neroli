@@ -62,7 +62,7 @@ def test_les_numeros_proposes_sautent_les_recus_de_carte():
     d = course()
     assert [p.numero for p in d.pieces] == ["1", "2", "", "3", "4"]
     nourriture = next(r for r in d.rows if r.rubrique == "Nourriture")
-    assert nourriture.libelle == "396.00 + 57.50 (Pces 2-3)"
+    assert nourriture.libelle == "Pces 2-3 (396.00+57.50)"
 
 
 def test_un_justificatif_compte_sans_numero_se_voit():
@@ -74,5 +74,5 @@ def test_un_justificatif_compte_sans_numero_se_voit():
     recu.kind, recu.include, recu.rubrique = "billet", True, "Nourriture"
     compute_rows(d)
     nourriture = next(r for r in d.rows if r.rubrique == "Nourriture")
-    assert nourriture.libelle.endswith("(Pces 2-3, ?)")  # et non « (Pces 2, 3, 3) » ; « ? » à la fin
+    assert nourriture.libelle.startswith("Pces 2-3+? (")  # et non « Pces 2, 3, 3 » ; « ? » à la fin
     assert any("sans numéro" in w for w in d.warnings)
