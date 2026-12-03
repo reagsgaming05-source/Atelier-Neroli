@@ -221,9 +221,9 @@ def test_repas_des_eleves_ecarte_mais_collations_comptees():
 def test_montants_entiers_capital_social_et_total_a_la_ligne():
     p = analyse_block(block(["Invoice - 0059 Atelier di Pasta", "TOTAL 300 EUR"]), 1)
     assert (p.total, p.currency) == (300.0, "EUR")
-    giusti = ["Acetaia Fittizia S.r.l. Fattura", "MODENA Cap. Sociale", "€ 15.600,00", "Codice Descrizione Importo",
+    acetaia = ["Acetaia Fittizia S.r.l. Fattura", "MODENA Cap. Sociale", "€ 15.600,00", "Codice Descrizione Importo",
               "EVENTI Visita guidata 23 pax 226,23", "22 IVA al 22% 226,23 49,77", "TOTALE GENERALE :", "S.E. & O.", "276,00"]
-    p = analyse_block(block(giusti), 1)
+    p = analyse_block(block(acetaia), 1)
     assert p.total == 276.0, p.total
 
 
