@@ -106,6 +106,30 @@ def test_le_total_du_logiciel_est_celui_que_libreoffice_recalcule(tmp_path):
     assert feuilles["eur2"]["I12"].value == 415.9
 
 
+def test_impression_une_page_libelles_entiers(tmp_path):
+    """Douze lignes de camp, des libellés de 80 caractères : une seule page, chaque libellé lisible
+    jusqu'au bout, l'en-tête de l'établissement sans « _x000a_ »."""
+    pymupdf = pytest.importorskip("pymupdf")
+    rubs = ["Nourriture", "Hébergement", "Transport", "Activité", "Autre", "Cuisinière"]
+    rows = []
+    for i, rub in enumerate(rubs):
+        rows.append(DecompteRow(rubrique=rub, libelle=f"Pces {10 * i + 1}-{10 * i + 9} (" + "+".join(f"{100 + j * 11.15:.2f}" for j in range(9)) + ")",
+                               mode="prorata", cout_total=1301.4, montants=[]))
+        rows.append(DecompteRow(rubrique=rub, libelle=f"Pce {10 * i + 9} (2*12.00)", mode="direct", cout_direct=24.0, formule="2*12.00"))
+    d = dossier("impression", [], titres=3, eleves=24, autres=2, type_activite="camp", rows=rows)
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "impression.xlsx").write_bytes(build_workbook(d))
+    subprocess.run([SOFFICE, f"-env:UserInstallation=file://{tmp_path / 'profil'}", "--headless", "--convert-to", "pdf",
+                    "--outdir", str(tmp_path), str(src / "impression.xlsx")], capture_output=True, timeout=600, check=True)
+    doc = pymupdf.open(tmp_path / "impression.pdf")
+    assert doc.page_count == 1
+    texte = doc[0].get_text().replace("\n", " ")
+    assert "_x000a_" not in texte
+    for r in rows:
+        assert r.libelle in texte, r.libelle
+
+
 def test_decomptes_de_la_forme_des_vrais(tmp_path):
     """Deux décomptes de la forme des deux vrais décomptes faits à la main (noms fictifs, montants
     inventés) : pièces → règles → Excel → LibreOffice, et le total attendu, calculé à la main.

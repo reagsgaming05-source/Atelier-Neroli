@@ -146,3 +146,24 @@ def test_colonne_h_comme_sur_les_decomptes_faits_a_la_main():
     assert ws["H14"].value == 300.0
     assert ws["H15"].value == "=120.00-20.00"
     assert ws["H16"].value == 450.0
+
+
+def test_impression_en_tete_du_modele_et_une_page():
+    import zipfile
+
+    long = "Pces 9-19 (" + "+".join(f"{100 + i * 7.35:.2f}" for i in range(11)) + ")"
+    d = make("camp", [DecompteRow(rubrique="Nourriture", libelle=long, mode="prorata", cout_total=1000.0),
+                      DecompteRow(rubrique="Autre", libelle="Pce 4", mode="prorata", cout_total=20.0)])
+    data = build_workbook(d)
+    xml = zipfile.ZipFile(io.BytesIO(data)).read("xl/worksheets/sheet1.xml").decode("utf-8")
+    # l'adresse de l'établissement garde ses retours à la ligne et son gras (openpyxl écrivait « _x000a_ »)
+    assert "_x000a_" not in xml
+    assert '&amp;"-,Gras"Etablissement primaire et secondaire \r\nde Blonay' in xml
+    ws = load(data)
+    # « Ajuster à 1 page », et la colonne Description élargie au libellé, comme sur les décomptes faits à la main
+    assert ws.sheet_properties.pageSetUpPr.fitToPage and ws.page_setup.fitToHeight in (1, None)
+    assert ws.column_dimensions["C"].width >= len(long) * 0.95
+    # un libellé démesuré (soixante pièces) passe à la ligne au lieu d'élargir la page sans fin
+    tres_long = "Pces 1-60 (" + "+".join(f"{10 + i:.2f}" for i in range(60)) + ")"
+    ws = load(build_workbook(make("course", [DecompteRow(rubrique="Autre", libelle=tres_long, mode="prorata", cout_total=1000.0)])))
+    assert ws.column_dimensions["C"].width == 100 and ws["C12"].alignment.wrap_text

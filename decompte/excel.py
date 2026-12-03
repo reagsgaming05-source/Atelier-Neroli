@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import io
 import re
+import zipfile
 from copy import copy
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -16,6 +17,7 @@ from pathlib import Path
 import openpyxl
 from openpyxl.utils import get_column_letter
 from openpyxl.workbook.properties import CalcProperties
+from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.worksheet.worksheet import Worksheet
 
 from .models import Dossier
@@ -235,10 +237,59 @@ def build_workbook(dossier: Dossier, today: dt.date | None = None) -> bytes:
         cell.value = _parse_date(dossier.date_decompte) or today or dt.date.today()
         cell.number_format = DATE_FMT
 
+    _mise_en_page(ws, rows)
     wb.calculation = CalcProperties(fullCalcOnLoad=True)
     buf = io.BytesIO()
     wb.save(buf)
-    return buf.getvalue()
+    return _entete_du_modele(buf.getvalue(), template)
+
+
+LIBELLE_LARGEUR_MAX = 100  # au-delà, le libellé passe à la ligne dans sa case
+
+
+def _mise_en_page(ws: Worksheet, rows) -> None:
+    """Impression sur une page, libellés entiers, comme sur les décomptes faits à la main : la colonne
+    Description est élargie au plus long libellé (le modèle lui donne 23 caractères ; « Pces 9-19
+    (306.36+695.08+…) » en fait 80 à 100) et la page est ajustée à une feuille (« Ajuster à 1 page »).
+    Le libellé débordait sur les colonnes D à G et s'arrêtait net devant H : à l'impression, la fin du
+    détail — et, avec les numéros en fin de libellé, les numéros de pièces — disparaissait."""
+    col = ws.column_dimensions["C"]
+    largeur = max((len(r.libelle or "") for r in rows), default=0) * 0.95 + 2
+    if largeur > (col.width or 0):
+        col.width = min(largeur, LIBELLE_LARGEUR_MAX)
+    for i, r in enumerate(rows):
+        if len(r.libelle or "") * 0.95 + 2 > LIBELLE_LARGEUR_MAX:
+            cell = ws.cell(FIRST_DATA_ROW + i, 3)
+            al = copy(cell.alignment)
+            al.wrap_text = True
+            al.vertical = "top"
+            cell.alignment = al
+    ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 1
+
+
+HEADER_FOOTER_RE = re.compile(r"<headerFooter\b.*?</headerFooter>|<headerFooter\s*/>", re.S)
+
+
+def _entete_du_modele(data: bytes, template: Path) -> bytes:
+    """Remet l'en-tête et le pied de page du modèle tels quels. openpyxl les réécrit : les retours à la
+    ligne de l'adresse de l'établissement devenaient « _x000a_ », imprimés tels quels par LibreOffice
+    (« … secondaire _x000a_de Blonay – St-Légier_x000a_Ch. de … »), et le nom perdait son gras."""
+    with zipfile.ZipFile(template) as z:
+        m = HEADER_FOOTER_RE.search(z.read("xl/worksheets/sheet1.xml").decode("utf-8"))
+    if not m:
+        return data
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            contenu = zin.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                xml, n = HEADER_FOOTER_RE.subn(lambda _: m.group(0), contenu.decode("utf-8"), count=1)
+                if n:
+                    contenu = xml.encode("utf-8")
+            zout.writestr(item, contenu)
+    return out.getvalue()
 
 
 def output_filename(dossier: Dossier) -> str:
