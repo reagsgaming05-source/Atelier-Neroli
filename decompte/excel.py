@@ -9,15 +9,19 @@ from __future__ import annotations
 import datetime as dt
 import io
 import re
+import zipfile
 from copy import copy
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import openpyxl
 from openpyxl.utils import get_column_letter
 from openpyxl.workbook.properties import CalcProperties
+from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.worksheet.worksheet import Worksheet
 
 from .models import Dossier
+from .rules import arrondi
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 TEMPLATES = {"course": "modele_course.xltx", "camp": "modele_camp.xltx"}
@@ -105,35 +109,68 @@ def _parse_date(s: str | None) -> dt.date | None:
 TERM_RE = re.compile(r"\d+(?:\.\d+)?(?:\*\d+(?:\.\d+)?)*")
 
 
-def _sum_of_products(expr: str) -> float | None:
-    """Valeur d'une somme de produits (« 6*2.8+2*2.1 »), ou None si ce n'est pas cette forme.
+CENTIME = Decimal("0.01")
+
+
+def _product(term: str) -> Decimal | None:
+    """Valeur exacte d'un produit (« 6*2.80 »), ou None si ce n'est pas cette forme.
 
     Calculée à la main : la formule vient de la page (elle peut être modifiée par l'utilisateur ou
     par ce qui lui est envoyé) et une expression Python évaluée telle quelle pourrait bloquer le
     programme (« 9**9**9 »)."""
-    total = 0.0
-    for term in expr.split("+"):
-        if not TERM_RE.fullmatch(term):
-            return None
-        value = 1.0
-        for factor in term.split("*"):
-            value *= float(factor)
-        total += value
-    return total
+    if not TERM_RE.fullmatch(term):
+        return None
+    value = Decimal(1)
+    for factor in term.split("*"):
+        value *= Decimal(factor)
+    return value
 
 
 def _direct_formula(row) -> "str | float":
-    """Colonne I d'une ligne « saisie directe » : « =6*2.8+6*4.2+2*2.1 » (le détail des tarifs adultes retenus),
-    ou le montant si le détail n'est pas disponible (ligne saisie à la main)."""
-    amount = round(row.cout_direct or 0.0, 2)
+    """Colonne I d'une ligne « saisie directe » : « =ROUND(6*2.80+6*4.20+2*2.10,2) » (le détail des tarifs
+    adultes retenus), ou le montant si le détail n'est pas disponible (ligne saisie à la main).
+
+    La formule n'est écrite que si l'Excel en tire exactement le montant de la page, au centime :
+    l'écart toléré (1 centime) laissait passer « =ROUND(10*45.00*0.9242,2) » = 415.89 pour une part
+    de 415.90 (taux imprimé 785.58 ÷ 850 = 0.924211…). Un tarif en EUR est arrondi à part, comme le
+    logiciel le fait, quand la ligne a plusieurs termes."""
+    amount = arrondi(row.cout_direct or 0.0)
     detail = (row.formule or "").replace(" ", "")
     if not detail or len(detail) > 500:
         return amount
-    expr = detail.replace("EUR", "").replace("CHF", "")
-    value = _sum_of_products(expr)
-    if value is None or abs(round(value, 2) - amount) > 0.011:
+    seul = "+" not in detail
+    if seul and "*" not in detail:
+        return amount  # un seul montant compté en entier (voiture de camp : 56) : le nombre, comme à la main
+    termes, total = [], Decimal(0)
+    for term in detail.split("+"):
+        eur = "EUR" in term
+        expr = term.replace("EUR", "").replace("CHF", "")
+        value = _product(expr)
+        if value is None:
+            return amount
+        if eur and not seul:
+            value = value.quantize(CENTIME, rounding=ROUND_HALF_UP)
+            expr = f"ROUND({expr},2)"
+        termes.append(expr)
+        total += value
+    if total.quantize(CENTIME, rounding=ROUND_HALF_UP) != Decimal(f"{amount:.2f}"):
         return amount
-    return f"=ROUND({expr},2)"
+    return f"=ROUND({'+'.join(termes)},2)"
+
+
+def _somme_formula(row) -> "str | float":
+    """Colonne H d'une ligne en règle de trois : la somme des montants des pièces, écrite comme sur les
+    décomptes faits à la main (« =1482.50+1481.37 »), ou le montant seul. La formule n'est écrite que
+    si elle redonne exactement le montant de la ligne (une retouche à la main l'emporte)."""
+    amount = arrondi(row.cout_total or 0.0)
+    montants = list(getattr(row, "montants", None) or [])
+    if len(montants) < 2 or len(montants) > 60:
+        return amount
+    somme = sum((Decimal(f"{m:.2f}") for m in montants), Decimal(0))
+    if somme != Decimal(f"{amount:.2f}"):
+        return amount
+    texte = "".join(f"-{abs(m):.2f}" if m < 0 else f"+{m:.2f}" for m in montants)
+    return "=" + texte.lstrip("+")
 
 
 def build_workbook(dossier: Dossier, today: dt.date | None = None) -> bytes:
@@ -177,11 +214,13 @@ def build_workbook(dossier: Dossier, today: dt.date | None = None) -> bytes:
         ws.cell(r, 2).value = row.rubrique
         ws.cell(r, 3).value = row.libelle
         if row.mode == "direct":
-            # coût total des billets en H (information) ; part État en I sous forme de formule montrant le calcul
-            ws.cell(r, 8).value = round(row.cout_total, 2) if row.cout_total is not None else None
+            # Comme sur les décomptes faits à la main : H vide (le coût total des billets n'entre pas
+            # dans le calcul et se lisait comme un montant partagé), part de l'État en I sous forme de
+            # formule qui montre les tarifs retenus.
+            ws.cell(r, 8).value = None
             ws.cell(r, 9).value = _direct_formula(row)
         else:
-            ws.cell(r, 8).value = round(row.cout_total or 0.0, 2)
+            ws.cell(r, 8).value = _somme_formula(row)
             ws.cell(r, 9).value = f"=IFERROR(H{r}/$G$11*$F$11,0)"
         ws.cell(r, 10).value = f"=I{r}"
         for c in (8, 9, 10):
@@ -200,10 +239,59 @@ def build_workbook(dossier: Dossier, today: dt.date | None = None) -> bytes:
         cell.value = _parse_date(dossier.date_decompte) or today or dt.date.today()
         cell.number_format = DATE_FMT
 
+    _mise_en_page(ws, rows)
     wb.calculation = CalcProperties(fullCalcOnLoad=True)
     buf = io.BytesIO()
     wb.save(buf)
-    return buf.getvalue()
+    return _entete_du_modele(buf.getvalue(), template)
+
+
+LIBELLE_LARGEUR_MAX = 100  # au-delà, le libellé passe à la ligne dans sa case
+
+
+def _mise_en_page(ws: Worksheet, rows) -> None:
+    """Impression sur une page, libellés entiers, comme sur les décomptes faits à la main : la colonne
+    Description est élargie au plus long libellé (le modèle lui donne 23 caractères ; « Pces 9-19
+    (306.36+695.08+…) » en fait 80 à 100) et la page est ajustée à une feuille (« Ajuster à 1 page »).
+    Le libellé débordait sur les colonnes D à G et s'arrêtait net devant H : à l'impression, la fin du
+    détail — et, avec les numéros en fin de libellé, les numéros de pièces — disparaissait."""
+    col = ws.column_dimensions["C"]
+    largeur = max((len(r.libelle or "") for r in rows), default=0) * 0.95 + 2
+    if largeur > (col.width or 0):
+        col.width = min(largeur, LIBELLE_LARGEUR_MAX)
+    for i, r in enumerate(rows):
+        if len(r.libelle or "") * 0.95 + 2 > LIBELLE_LARGEUR_MAX:
+            cell = ws.cell(FIRST_DATA_ROW + i, 3)
+            al = copy(cell.alignment)
+            al.wrap_text = True
+            al.vertical = "top"
+            cell.alignment = al
+    ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 1
+
+
+HEADER_FOOTER_RE = re.compile(r"<headerFooter\b.*?</headerFooter>|<headerFooter\s*/>", re.S)
+
+
+def _entete_du_modele(data: bytes, template: Path) -> bytes:
+    """Remet l'en-tête et le pied de page du modèle tels quels. openpyxl les réécrit : les retours à la
+    ligne de l'adresse de l'établissement devenaient « _x000a_ », imprimés tels quels par LibreOffice
+    (« … secondaire _x000a_de Blonay – St-Légier_x000a_Ch. de … »), et le nom perdait son gras."""
+    with zipfile.ZipFile(template) as z:
+        m = HEADER_FOOTER_RE.search(z.read("xl/worksheets/sheet1.xml").decode("utf-8"))
+    if not m:
+        return data
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            contenu = zin.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                xml, n = HEADER_FOOTER_RE.subn(lambda _: m.group(0), contenu.decode("utf-8"), count=1)
+                if n:
+                    contenu = xml.encode("utf-8")
+            zout.writestr(item, contenu)
+    return out.getvalue()
 
 
 def output_filename(dossier: Dossier) -> str:

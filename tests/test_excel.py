@@ -79,8 +79,8 @@ def test_direct_row_writes_ticket_total_and_formula():
     d = make("course", [DecompteRow(rubrique="Transport", libelle="pces 1-4 (6*2.80 + 6*4.20 + 2*2.10)", mode="direct", cout_total=339.2, cout_direct=46.2, formule="6*2.80 + 6*4.20 + 2*2.10"),
                         DecompteRow(rubrique="Activité", libelle="pce 5", mode="prorata", cout_total=300.0)])
     ws = load(build_workbook(d))
-    # billets : coût total en H, part État en I sous forme de formule montrant les tarifs retenus
-    assert ws["H12"].value == 339.2 and ws["I12"].value == "=ROUND(6*2.80+6*4.20+2*2.10,2)" and ws["J12"].value == "=I12"
+    # billets : H vide (comme à la main), part État en I sous forme de formule montrant les tarifs retenus
+    assert ws["H12"].value is None and ws["I12"].value == "=ROUND(6*2.80+6*4.20+2*2.10,2)" and ws["J12"].value == "=I12"
     # montant global : coût total en H, règle de trois du modèle en I
     assert ws["H13"].value == 300.0 and ws["I13"].value == "=IFERROR(H13/$G$11*$F$11,0)"
     # détail incohérent avec le montant (ligne retouchée à la main) : le montant l'emporte
@@ -110,3 +110,80 @@ def test_formule_de_ligne_hostile_ou_incoherente_donne_le_montant():
     assert _direct_formula(DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=33.6, formule="6*2.80 + 6*2.80")) == "=ROUND(6*2.80+6*2.80,2)"
     # tarifs en EUR : la devise est retirée, le taux reste un facteur
     assert _direct_formula(DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=21.7, formule="2*10.00 EUR*1.0850")) == "=ROUND(2*10.00*1.0850,2)"
+
+
+def test_la_formule_des_tarifs_tombe_au_centime_sur_la_part_de_la_page():
+    from decompte.excel import _direct_formula
+
+    # 10 × 45.00 EUR × 0.9242 = 415.89 dans l'Excel, pour une part de 415.90 à la page (taux exact
+    # 0.924211…) : la formule passait (un centime toléré) et l'Excel ne disait plus la même chose
+    row = DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=415.9, formule="10*45.00 EUR*0.9242")
+    assert _direct_formula(row) == 415.9
+    # 1 × 10.10 × 0.95 = 9.595 : ROUND de l'Excel donne 9.60, comme la page
+    assert _direct_formula(DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=9.6, formule="1*10.10 EUR*0.9500")) == "=ROUND(1*10.10*0.9500,2)"
+    # tarif en EUR avec d'autres : arrondi à part, comme la page le compte
+    mix = DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=18.0, formule="2*4.20 + 1*10.10 EUR*0.9500")
+    assert _direct_formula(mix) == "=ROUND(2*4.20+ROUND(1*10.10*0.9500,2),2)"
+    two = DecompteRow(rubrique="Transport", libelle="pce 1", mode="direct", cout_direct=19.2, formule="1*10.10 EUR*0.9500 + 1*10.10 EUR*0.9500")
+    assert _direct_formula(two) == "=ROUND(ROUND(1*10.10*0.9500,2)+ROUND(1*10.10*0.9500,2),2)"
+
+
+def test_colonne_h_comme_sur_les_decomptes_faits_a_la_main():
+    """Décomptes faits à la main : une ligne en règle de trois porte en H la somme de ses pièces
+    (« =1482.5+1481.37 »), une ligne de billets laisse H vide (« =15+15+15+15 » en I)."""
+    d = make("course", [
+        DecompteRow(rubrique="Transport", libelle="Pces 35-36 (4*12.00)", mode="direct", cout_total=552.0, cout_direct=48.0, formule="4*12.00"),
+        DecompteRow(rubrique="Hébergement", libelle="Pces 31-32 (1395.40+1388.15)", mode="prorata", cout_total=2783.55, montants=[1395.4, 1388.15]),
+        DecompteRow(rubrique="Activité", libelle="Pce 4", mode="prorata", cout_total=300.0, montants=[300.0]),
+        # avoir (montant négatif) : écrit avec un « - »
+        DecompteRow(rubrique="Autre", libelle="Pces 5+7 (120.00-20.00)", mode="prorata", cout_total=100.0, montants=[120.0, -20.0]),
+        # montant retouché à la main : il ne correspond plus aux pièces, c'est lui qui est écrit
+        DecompteRow(rubrique="Nourriture", libelle="Pces 2-3", mode="prorata", cout_total=450.0, montants=[396.0, 57.5]),
+    ])
+    ws = load(build_workbook(d))
+    assert ws["H12"].value is None and ws["I12"].value == "=ROUND(4*12.00,2)"
+    assert ws["H13"].value == "=1395.40+1388.15" and ws["I13"].value == "=IFERROR(H13/$G$11*$F$11,0)"
+    assert ws["H14"].value == 300.0
+    assert ws["H15"].value == "=120.00-20.00"
+    assert ws["H16"].value == 450.0
+
+
+def test_effectifs_dans_les_cases_d11_e11_f11():
+    """F11 (titré·e·s) = enseignant·e·s DGEO + J+S ; D11 (non titré·e·s) = moniteurs J+S + autres ;
+    E11 = élèves ; G11 reste la formule du modèle (somme)."""
+    d = make("camp", [DecompteRow(rubrique="Activité", libelle="Pce 1", mode="prorata", cout_total=1000.0)])
+    d.effectifs = Effectifs(eleves=17, enseignants_dgeo=2, enseignants_js=1, moniteurs_js=2, autres=3)
+    ws = load(build_workbook(d))
+    assert (ws["D11"].value, ws["E11"].value, ws["F11"].value, ws["G11"].value) == (5, 17, 3, "=SUM(D11:F11)")
+
+
+def test_montants_comptes_en_entier_dans_la_colonne_i():
+    from decompte.excel import _direct_formula
+
+    # « Pce 2 (3.60+20.30) » : la somme en formule ; « Pce 8 » : le montant seul (56), comme à la main
+    assert _direct_formula(DecompteRow(rubrique="Nourriture", libelle="Pce 2 (3.60+20.30)", mode="direct", cout_direct=23.9, formule="3.60 + 20.30")) == "=ROUND(3.60+20.30,2)"
+    assert _direct_formula(DecompteRow(rubrique="Voiture de camp", libelle="Pce 8", mode="direct", cout_direct=56.0, formule="56.00")) == 56.0
+    # partie d'une facture en EUR comptée en entier : la conversion reste dans la formule
+    assert _direct_formula(DecompteRow(rubrique="Activité", libelle="Pce 4", mode="direct", cout_direct=196.62,
+                                       formule="2*6.00 + 200.00 EUR*0.9231")) == "=ROUND(2*6.00+ROUND(200.00*0.9231,2),2)"
+
+
+def test_impression_en_tete_du_modele_et_une_page():
+    import zipfile
+
+    long = "Pces 9-19 (" + "+".join(f"{100 + i * 7.35:.2f}" for i in range(11)) + ")"
+    d = make("camp", [DecompteRow(rubrique="Nourriture", libelle=long, mode="prorata", cout_total=1000.0),
+                      DecompteRow(rubrique="Autre", libelle="Pce 4", mode="prorata", cout_total=20.0)])
+    data = build_workbook(d)
+    xml = zipfile.ZipFile(io.BytesIO(data)).read("xl/worksheets/sheet1.xml").decode("utf-8")
+    # l'adresse de l'établissement garde ses retours à la ligne et son gras (openpyxl écrivait « _x000a_ »)
+    assert "_x000a_" not in xml
+    assert '&amp;"-,Gras"Etablissement primaire et secondaire \r\nde Blonay' in xml
+    ws = load(data)
+    # « Ajuster à 1 page », et la colonne Description élargie au libellé, comme sur les décomptes faits à la main
+    assert ws.sheet_properties.pageSetUpPr.fitToPage and ws.page_setup.fitToHeight in (1, None)
+    assert ws.column_dimensions["C"].width >= len(long) * 0.95
+    # un libellé démesuré (soixante pièces) passe à la ligne au lieu d'élargir la page sans fin
+    tres_long = "Pces 1-60 (" + "+".join(f"{10 + i:.2f}" for i in range(60)) + ")"
+    ws = load(build_workbook(make("course", [DecompteRow(rubrique="Autre", libelle=tres_long, mode="prorata", cout_total=1000.0)])))
+    assert ws.column_dimensions["C"].width == 100 and ws["C12"].alignment.wrap_text
