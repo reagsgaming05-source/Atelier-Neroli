@@ -39,9 +39,34 @@ def _currency_of(token: str) -> Optional[Currency]:
     return None
 
 
+# Montant entier collé à sa devise : « TOTAL 300 EUR », « CHF 15 », « € 92 ». Sans décimales, il
+# n'était pas lu : la facture d'un atelier à 300 EUR prenait pour total un autre nombre de la page.
+INT_AMOUNT_RE = re.compile(
+    r"(?:(?<=\b(?:CHF|EUR|SFr))|(?<=€)|(?<=\bFr\.))\s?(\d{1,3}(?:['’]\d{3})+|\d{1,5})(?![\d.,:/'’])"
+    r"|(?<![\d.,:/\-'’])(\d{1,3}(?:['’]\d{3})+|\d{1,5})(?=\s?(?:CHF|EUR|€)(?![A-Za-z]))",
+)
+# Capital social d'une société, imprimé en en-tête de facture (« Cap. Sociale € 15.600,00 ») :
+# jamais le montant d'une pièce.
+CAPITAL_RE = re.compile(r"cap(?:itale?|\.)\s*soci|capital social|capitale versato|stammkapital|aktienkapital", re.I)
+
+
 def find_amounts(lines: list[str]) -> list[Amount]:
     out: list[Amount] = []
     for i, line in enumerate(lines):
+        if CAPITAL_RE.search(line):
+            line = line[: CAPITAL_RE.search(line).start()]
+        elif i > 0 and CAPITAL_RE.search(lines[i - 1]) and len(re.sub(r"[\d\s.,'’€:]|CHF|EUR", "", line)) <= 3:
+            continue  # « Cap. Sociale » puis, seul sur la ligne suivante, « € 15.600,00 »
+        decimaux = [(m.start(), m.end()) for m in AMOUNT_RE.finditer(line)]
+        for m in INT_AMOUNT_RE.finditer(line):
+            if any(a <= m.start() < b or a < m.end() <= b for a, b in decimaux):
+                continue
+            g = m.group(1) or m.group(2)
+            cur = _currency_of(re.search(r"CHF|EUR|SFr|Fr|€", line[max(0, m.start() - 4): m.end() + 5]).group(0))
+            try:
+                out.append(Amount(parse_amount(g), cur, i, line))
+            except ValueError:
+                pass
         for m in AMOUNT_RE.finditer(line):
             cur = None
             before = CURRENCY_BEFORE_RE.search(line[: m.start()])
@@ -76,7 +101,7 @@ KIND_KEYWORDS: dict[str, list[str]] = {
     "recepisse": [
         "recepisse", "empfangsschein", "ricevuta", "section paiement", "zahlteil", "point de depot",
         "annahmestelle", "bulletin de versement", "einzahlungsschein", "payable par", "zahlbar durch",
-        "compte / payable a", "konto / zahlbar an", "compte/payable a",
+        "compte / payable a", "konto / zahlbar an", "compte/payable a", "monnaie montant", "wahrung betrag",
     ],
     "recu_carte": [
         "quittance", "kartenzahlung", "maestro", "mastercard", "visa", "twint", "postfinance card", "debit",
@@ -112,17 +137,21 @@ RUBRIQUE_KEYWORDS: dict[str, list[str]] = {
         "chaplin", "papiliorama", "aquatis", "technorama", "swissminiatur", "verkehrshaus", "aquarium", "parc",
         "billetterie", "fondation", "exposition", "concert", "opera", "opéra", "stade", "match", "location",
         "animation", "moniteur", "guide", "cours", "initiation", "grottes", "mines", "chateau", "abbaye",
+        "projection", "film", "visita", "guidata", "museo", "ingresso", "biglietto d'ingresso", "planetari",
     ],
     "Nourriture": [
         "restaurant", "migros", "coop", "denner", "aldi", "lidl", "boulangerie", "pique-nique", "repas", "menu",
         "cafe", "pizza", "kebab", "mcdonald", "burger", "boisson", "snack", "kiosque", "epicerie", "alimentation",
         "landi", "volg", "prix garantie", "buvette", "cantine", "traiteur", "brasserie", "auberge", "pain",
         "sandwich", "glace", "eau", "jus", "nourriture", "food", "lebensmittel", "manor food", "aligro",
+        "ristorante", "trattoria", "osteria", "pizzeria", "gelateria", "cremeria", "panificio", "forno", "bar",
+        "pasticceria", "collation", "croissant",
     ],
     "Hébergement": [
         "hotel", "hostel", "nuitee", "nuit", "chalet", "colonie", "centre de vacances", "gite", "logement",
         "taxe de sejour", "camping", "cabane", "dortoir", "hebergement", "unterkunft", "jugendherberge",
-        "pension", "sejour", "auberge de jeunesse", "nuitees",
+        "pension", "sejour", "auberge de jeunesse", "nuitees", "ostello", "albergo", "pernottament", "alloggio",
+        "acompte hebergement",
     ],
 }
 
@@ -134,8 +163,238 @@ VENDOR_SKIP = re.compile(
 )
 
 
+# ---------------------------------------------------------------------------
+# Relevés et confirmations de paiement (PostFinance, e-finance, application de la banque)
+# ---------------------------------------------------------------------------
+# Dans un vrai dossier, chaque ticket payé par carte est suivi du « Justificatif comptable »
+# PostFinance de son débit, et chaque facture de l'ordre e-finance et du relevé de compte qui la
+# paient. Ce ne sont pas des pièces de plus — mais ils donnent le montant CHF réellement débité
+# d'une pièce en EUR (« EUR 325.00 au cours de 0.9287 + 1.5 % de frais = 306.36 »). Lus comme des
+# pièces, ils comptaient chaque dépense deux fois, et un relevé de compte apportait son solde
+# (489'358.96) au décompte.
+
+RELEVE_FORTS = [
+    "justificatif comptable", "impression directe depuis e-finance", "confirmation de paiement e-finance",
+    "details de la transaction", "apple pay achat", "monnaie du compte",
+]
+RELEVE_MOTS = [
+    "paiement international (sepa)", "montant du versement", "montant de debit", "montant du debit",
+    "compte de debit", "date de comptabilisation", "frais de traitement", "donneur d'ordre", "credit groupe",
+    "e-finance", "postfinance", "cours de change", "date d'execution", "numero e-finance", "solde",
+    "reference de l'expediteur", "compte beneficiaire", "banque beneficiaire",
+]
+
+
+def is_releve(text_norm: str) -> bool:
+    if any(k in text_norm for k in RELEVE_FORTS):
+        return True
+    return sum(1 for k in RELEVE_MOTS if k in text_norm) >= 3
+
+
+@dataclass
+class Operation:
+    """Un paiement en EUR lu sur un relevé : montant EUR, taux, montant CHF débité."""
+
+    eur: float
+    chf: float
+    taux: Optional[float]
+    exact: bool  # CHF = EUR × taux (+ frais) au centime près : les trois nombres se confirment
+    calcule: bool  # CHF non imprimé : calculé avec le taux
+
+
+RATE_ANY_RE = re.compile(r"(?<![\d.,])((?:0|1)[.,]\d{4,8})(?!\d)")
+
+
+def _taux(line: str) -> list[float]:
+    out = []
+    for r in RATE_ANY_RE.findall(line):
+        v = float(r.replace(",", "."))
+        if 0.5 < v < 1.5:
+            out.append(v)
+    return out
+
+
+def operations_releve(lines: list[str]) -> list[Operation]:
+    """Paiements en EUR d'un relevé, avec leur débit en CHF (frais de traitement compris).
+
+    Les trois nombres (EUR, taux, CHF) se contrôlent l'un l'autre : un chiffre mal lu par l'OCR
+    (« 276.93 » pour 276.03) donne une opération « non exacte », qui passe après une exacte."""
+    # « EUR -18.50 » (application de la banque) : le signe moins empêchait de voir le montant ;
+    # « CHF 1'481:37 » : deux-points lu à la place du point par l'OCR
+    lines = [re.sub(r"(?<=\d['’]\d{3}):(?=\d{2}\b)", ".", re.sub(r"(?<=[A-Za-z€] )-\s?(?=\d)", "", l)) for l in lines]
+    lines = [re.sub(r"(\d[.,]\d)[OoCc](?=\s|$)", r"\g<1>0", l) for l in lines]  # « 1 482.5C » : 0 lu comme C
+    norm = [normalize(l) for l in lines]
+    tous_taux = sorted({t for l in lines for t in _taux(l)})
+    ops: list[Operation] = []
+    for i, line in enumerate(lines):
+        m = re.search(r"\beur\b|€", norm[i])
+        if not m or re.search(r"\b1[.,]00\s*=", line):
+            continue
+        pos = line.lower().find("eur")
+        # le montant EUR suit le mot « EUR » (« EUR 325.00 au cours de… ») ou précède « € »
+        eur_vals = [a.value for a in find_amounts([line[pos:]])] if pos >= 0 else []
+        if not eur_vals:
+            eur_vals = [a.value for a in find_amounts([line]) if a.currency == "EUR"]
+        if not eur_vals:
+            continue
+        e = eur_vals[0]
+        if e <= 0 or any(abs(o.eur - e) < 0.005 for o in ops):
+            continue
+        lo, hi = max(0, i - 3), min(len(lines), i + 5)
+        proches = [t for j in sorted(range(lo, hi), key=lambda j: abs(j - i)) for t in _taux(lines[j])]
+        taux = proches[0] if proches else (tous_taux[0] if len(tous_taux) == 1 else None)
+        frais = 1.015 if any("frais de traitement" in norm[j] for j in range(lo, hi)) else 1.0
+        cands = [
+            a.value for j in range(lo, hi) for a in find_amounts([lines[j]])
+            if a.currency != "EUR" and abs(a.value - e) > 0.005 and a.value > 0.1 * e
+        ]
+        if taux:
+            attendu = e * taux * frais
+            best = min(cands, key=lambda c: abs(c - attendu)) if cands else None
+            if best is not None and abs(best - attendu) <= max(0.02, 0.01 * attendu):
+                ops.append(Operation(e, best, taux, abs(best - attendu) <= 0.015, False))
+            else:
+                ops.append(Operation(e, round(attendu, 2), taux, False, True))
+        else:
+            dans = [c for c in cands if 0.85 <= c / e <= 1.05]
+            if len(set(dans)) == 1:
+                ops.append(Operation(e, dans[0], None, False, False))
+    return ops
+
+
+# ---------------------------------------------------------------------------
+# Voyage de groupe CFF (« Détails des coûts », trajet par trajet)
+# ---------------------------------------------------------------------------
+# Le récapitulatif des CFF détaille chaque trajet : « De: Brig À: Milano Centrale … CHF296.70 »,
+# puis « Tarif de groupe adultes 2 CHF27.60 ». Le décompte fait à la main retient, trajet par
+# trajet, les tarifs adultes des enseignant·e·s (2 × 27.60 + 2 × 23.30 + …), et seulement les
+# trajets du montant facturé (« facturé le 18.12.25 CHF1441.20 ») : les cartes journalières des
+# trajets en Suisse sont « facturées deux mois avant », ce sont d'autres pièces.
+
+TRAJET_RE = re.compile(r"^\s*de\s*:\s*(.+?)\s+[aà]\s*:\s*(.+?)(?:\s+total parcours.*)?$")
+TARIF_GROUPE_RE = re.compile(r"(adulte|enfant|jeune|gratuit)\w*\D*?(?:(\d{1,3})\s*)?chf\s?(\d+[.,]\d{2})")
+
+
+@dataclass
+class VoyageGroupe:
+    facture: Optional[float]
+    fares: list
+    trajets: list  # (départ, arrivée, jour.mois)
+
+
+def est_recap_voyage(text_norm: str) -> bool:
+    return "voyages de groupe" in text_norm and ("details des couts" in text_norm or "total parcours" in text_norm)
+
+
+def suite_recap_voyage(text_norm: str) -> bool:
+    premiere = text_norm.strip().split("\n", 1)[0]
+    return bool(TRAJET_RE.match(premiere)) or "total parcours" in text_norm or "facture le" in text_norm or "voyages de groupe" in text_norm
+
+
+def lire_voyage_groupe(lines: list[str]) -> Optional[VoyageGroupe]:
+    norm = [normalize(l) for l in lines]
+    trajets: list[dict] = []
+    facture = frais = None
+    for n in norm:
+        m = TRAJET_RE.match(n)
+        if m:
+            trajets.append({"de": m.group(1).strip(), "a": m.group(2).strip(), "partiel": None, "jour": "", "fares": []})
+            continue
+        mf = re.search(r"facture\w*\s+le\s+[\d.]+\s+chf\s?(\d[\d',]*[.,]\d{2})", n)
+        if mf:
+            facture = parse_amount(mf.group(1))
+            continue
+        mr = re.search(r"frais de reservation\s+chf\s?(\d[\d',]*[.,]\d{2})", n)
+        if mr:
+            frais = parse_amount(mr.group(1))
+            continue
+        if not trajets:
+            continue
+        t = trajets[-1]
+        if "heure de d" in n:
+            md = re.search(r"(\d{1,2})\.(\d{1,2})\.\d{4}", n)
+            if md and not t["jour"]:
+                t["jour"] = f"{int(md.group(1))}.{int(md.group(2))}"
+            mp = re.search(r"chf\s?(\d[\d',]*[.,]\d{2})", n)
+            if mp:
+                t["partiel"] = parse_amount(mp.group(1))
+            continue
+        mt = TARIF_GROUPE_RE.search(n)
+        if mt and "classe" in n:
+            cat = {"adulte": "plein", "enfant": "enfant", "jeune": "enfant", "gratuit": "invite"}[mt.group(1)]
+            q = int(mt.group(2)) if mt.group(2) else (0 if cat == "invite" else 1)
+            t["fares"].append((cat, q, parse_amount(mt.group(3)), lines[norm.index(n)]))
+    if not trajets:
+        return None
+    retenus = list(range(len(trajets)))
+    if facture is not None:
+        partiels = [(i, t["partiel"]) for i, t in enumerate(trajets) if t["partiel"] is not None]
+        for k in range(len(partiels), 0, -1):
+            trouve = None
+            for combo in itertools.combinations(partiels, k):
+                s = sum(p for _, p in combo)
+                if abs(s - facture) <= 0.05 or (frais is not None and abs(s + frais - facture) <= 0.05):
+                    trouve = [i for i, _ in combo]
+                    break
+            if trouve:
+                retenus = trouve
+                break
+    fares = []
+    for rang, i in enumerate(retenus, start=1):
+        t = trajets[i]
+        for cat, q, u, src in t["fares"]:
+            fares.append(FareLine(label=f"{t['de']} → {t['a']} : {cat}", category=cat, qty=q, unit_price=u, source_line=src, trajet=rang))
+    return VoyageGroupe(facture, fares, [(trajets[i]["de"], trajets[i]["a"], trajets[i]["jour"]) for i in retenus])
+
+
+# Documents joints au dossier qui ne sont pas des dépenses : rien à compter.
+HORS_DEPENSE = [
+    (("demande de remboursement",), "Demande de remboursement : elle reprend des tickets comptés un par un, ce n'est pas une pièce de plus"),
+    (("piece comptable", "avance"), "Pièce comptable d'avance : une avance n'est pas une dépense"),
+    (("piece comptable",), "Pièce comptable (écriture de la caisse, décompte ou avance) : jamais une dépense"),
+    (("pcecomptable",), "Pièce comptable (écriture de la caisse, décompte ou avance) : jamais une dépense"),
+    (("caisse de classe",), "Caisse de classe (recettes) : pas une dépense"),
+    (("coordinate bonifico",), "Coordonnées bancaires pour un virement : pas une pièce de plus"),
+    (("riepilogo di viaggio",), "Liste des voyageurs : annexe d'un billet, pas une pièce de plus"),
+    (("modalita di utilizzo",), "Conditions générales : annexe, pas une pièce de plus"),
+    (("conditions generales",), "Conditions générales : annexe, pas une pièce de plus"),
+]
+
+
+def motif_hors_depense(text_norm: str) -> Optional[str]:
+    for mots, motif in HORS_DEPENSE:
+        if all(m in text_norm for m in mots):
+            return motif
+    return None
+
+
+PAGE_SUITE_RE = re.compile(r"\b(?:page|pagina|seite|p\.)\s*(\d{1,2})\s*(?:/|de|di|sur|von|of)\s*(\d{1,2})\b")
+
+
+def est_suite(text_norm: str) -> bool:
+    """Page 2 (ou plus) d'un document de plusieurs pages : « Page 2/2 », « Pagina 2 di 3 »,
+    « Facture n° … (suite) », « Report 3'678.80 »."""
+    for m in PAGE_SUITE_RE.finditer(text_norm):
+        k, n = int(m.group(1)), int(m.group(2))
+        if 2 <= k <= n:
+            return True
+    return bool(re.search(r"\(suite\)|^report\b|\nreport\b|\bubertrag\b|\briporto\b", text_norm))
+
+
 def classify_kind(text_norm: str) -> tuple[str, dict[str, int]]:
     sc = {k: sum(1 for kw in kws if kw in text_norm) for k, kws in KIND_KEYWORDS.items()}
+    if is_releve(text_norm):
+        return "recu_carte", sc
+    if ("monnaie montant" in text_norm or "wahrung betrag" in text_norm) and sc["facture"] == 0 and sc["billet"] == 0:
+        return "recepisse", sc  # morceau de bulletin QR détaché (« Monnaie Montant CHF 101.75 »)
+    if re.search(r"\w*ntant residuel|achat de devises|vente de devises|change de devises", text_norm):
+        return "taux_change", sc  # change d'argent (quittance de la Poste « montant résiduel EUR … CHF »)
+    if ("section paiement" in text_norm or "zahlteil" in text_norm) and ("monnaie" in text_norm or "payable par" in text_norm) and sc["facture"] < 2:
+        return "recepisse", sc  # partie paiement d'un bulletin QR, séparée de son récépissé
+    if ("recepisse" in text_norm or "empfangsschein" in text_norm) and ("section paiement" in text_norm or "zahlteil" in text_norm) and sc["facture"] < 2:
+        # Bulletin QR seul : son « Informations supplémentaires : Facture selon détail » en faisait une
+        # facture, comptée en plus de la vraie.
+        return "recepisse", sc
     if sc["facture"] >= 2:
         return "facture", sc
     # Le ticket de caisse d'abord : payé par carte, il porte les mots de la carte en plus des
@@ -163,18 +422,47 @@ def classify_kind(text_norm: str) -> tuple[str, dict[str, int]]:
     return "autre", sc
 
 
+def _kw_re(kw: str) -> re.Pattern:
+    """Mot-clé court cherché comme mot entier : « jus » se trouvait dans « payable jusqu'au » de
+    chaque facture et « eau » dans « bureau » — autant de points pour « Nourriture » ; « opera »
+    dans « COOP SOCIETE COOPERATIVE » faisait d'un ticket Coop une « Activité »."""
+    k = kw.strip()
+    if len(k) <= 3:
+        return re.compile(r"\b" + re.escape(k) + r"\b")
+    if len(k) <= 5:
+        return re.compile(r"\b" + re.escape(k))  # début de mot : « nuit » → « nuitées », pas « cooperative »
+    return re.compile(re.escape(kw))
+
+
+_RUBRIQUE_RX = {rub: [_kw_re(k) for k in kws] for rub, kws in RUBRIQUE_KEYWORDS.items()}
+CUISINIER_SALAIRE_RE = re.compile(r"salaire|honoraire|indemnit|jours? a |journee|remuneration|lohn")
+COURSES_RE = re.compile(r"courses|achats?\b|denrees|ticket de caisse|supermarche|epicerie|migros|coop|denner|aldi|lidl")
+VOITURE_RE = re.compile(
+    r"indemnite kilometrique|frais kilometriques|\d+\s?km\s?(?:a|x|×|@)|kilometres? parcourus|vehicule prive|propre voiture"
+    r"|voiture privee|frais de voiture|voiture de camp"
+)
+AGENCE_RE = re.compile(r"facilitation|frais d'organisation|frais organisation|agence de voyage|voyage d'etude")
+
+
 def guess_rubrique(text_norm: str, kind: str) -> str:
-    # Frais de cuisinière : tout ce qu'elle coûte, son salaire compris, va dans « Nourriture », en
-    # règle de trois — c'est la règle de la personne qui établit les décomptes. La ligne
-    # « Cuisinière » du modèle du camp reste disponible à la main, mais rien n'y va tout seul.
-    # Le mot tranche avant le décompte des autres : une facture de cuisinière qui parle aussi du
-    # chalet ou des nuitées aurait fini dans « Hébergement ».
+    # Règle confirmée (R5) : le salaire et les honoraires du cuisinier ou de la cuisinière ont leur
+    # propre ligne, « Cuisinier » (règle de trois) ; ses achats de nourriture restent dans
+    # « Nourriture ». Le mot tranche avant le décompte des autres : une facture de cuisinière qui
+    # parle aussi du chalet ou des nuitées aurait fini dans « Hébergement ».
     # « cuisine » seul ne suffit pas : c'est la pièce, pas la personne.
     if "cuisinier" in text_norm:  # attrape aussi « cuisinière » une fois les accents retirés
-        return "Nourriture"
+        if kind == "billet" or COURSES_RE.search(text_norm) and not CUISINIER_SALAIRE_RE.search(text_norm):
+            return "Nourriture"  # ticket de caisse, courses faites par le cuisinier
+        return "Cuisinier"
+    if AGENCE_RE.search(text_norm):  # frais d'agence (« facilitation voyage d'étude ») : règle R8
+        return "Activité"
+    if VOITURE_RE.search(text_norm):  # R6 : l'enseignant·e a pris sa propre voiture (km, indemnité)
+        return "Voiture de camp"
+    # « Merci de votre visite » au bas d'un ticket de caisse n'est pas une visite guidée
+    text_norm = re.sub(r"(?:merci|thank you|danke)[^.!\n]{0,20}visite?", " ", text_norm)
     best, best_score = "Autre", 0
-    for rub, kws in RUBRIQUE_KEYWORDS.items():
-        score = sum(1 for kw in kws if kw in text_norm)
+    for rub, rxs in _RUBRIQUE_RX.items():
+        score = sum(1 for rx in rxs if rx.search(text_norm))
         if score > best_score:
             best, best_score = rub, score
     if best == "Autre" and kind == "billet":
@@ -189,7 +477,7 @@ def guess_rubrique(text_norm: str, kind: str) -> str:
 FARE_CATEGORIES: list[tuple[str, re.Pattern]] = [
     ("invite", re.compile(r"invit|inv[il1]t|gratuit|offert|\bfree\b|\bfrei\b|kostenlos|mediation", re.I)),
     ("enfant", re.compile(r"jeune|enfant|\bkind|ecole|ecoles|eleve|etudiant|student|junior|scolaire|schuler|\b6-(?:24|16|15)|\bado\b", re.I)),
-    ("demi", re.compile(r"demi|1/2|½|halbtax|\bhalb|reduit|ermassigt|ermaessigt|\bred\.|\babo\b|\bag\b", re.I)),
+    ("demi", re.compile(r"demi(?!-?\s?journ)|1/2|½|halbtax|\bhalb|reduit|ermassigt|ermaessigt|\bred\.|\babo\b|\bag\b", re.I)),
     ("plein", re.compile(r"prix entier|plein tarif|tarif entier|adulte|adult|erwachsen|\bentier\b|\bnormal\b|\bstandard\b|\bplein\b", re.I)),
 ]
 
@@ -199,6 +487,8 @@ FARE_CATEGORIES: list[tuple[str, re.Pattern]] = [
 STAFF_RE = re.compile(r"accompagnat|acc\.|enseignant|maitre|maitresse|professeur|\bprof\b|lehrer|lehrperson|begleit", re.I)
 STAFF_LABEL_MAX = 40
 
+ETRANGER_EUR_RE = re.compile(r"\bimponibile\b|\bfattura\b|partita iva|\bp\.\s?iva\b|\biban:?\s?it\d|\bsiret\b|\bnetto a pagare\b|\btotale documento\b")
+FORFAIT_RE = re.compile(r"\bforfait|\bpauschal|\bflat rate|\bforfettari")
 TOTAL_COUNT_RE = re.compile(r"^\s*(\d{1,3})\s+(total|tot\.?)\s*$", re.I)
 QTY_PREFIX_RE = re.compile(r"^\s*(\d{1,3})\s*[xX×]?\s+(?=[A-Za-zÀ-ÿ])")
 QTY_MIDDLE_RE = re.compile(r"(?:^|\s)(\d{1,3})\s*[xX×]\s*(?=\d)")
@@ -255,6 +545,10 @@ def parse_fare_line_ex(
     line: str, default_currency: Currency, piece_total: Optional[float]
 ) -> Optional[tuple[FareLine, list[float]]]:
     """Reconnaît « 3 Prix entier CHF 2.80 », « ECOLES 15,-groupe 38 15,00 570,00 », « Erwachsene 2 x 12.40 »…"""
+    if FORFAIT_RE.search(normalize(line)):
+        # « Visite guidée pour groupe scolaire, forfait 150.00 » : un prix de groupe, pas un tarif par
+        # personne. Lu comme tarif « enfant », il écartait la facture du musée comme « seulement des élèves ».
+        return None
     cat = fare_category(line, piece_total)
     if cat == "autre":
         return None
@@ -456,8 +750,19 @@ def pick_total(amounts: list[Amount], lines: list[str], currency: Currency) -> O
     def is_fare(a: Amount) -> bool:
         return fare_category(lines[a.line_index]) != "autre"
 
+    def sous_total(a: Amount) -> bool:
+        """Montant seul sur la ligne qui suit « TOTALE GENERALE : » (l'étiquette sans montant)."""
+        if len(re.sub(r"[\d\s.,'’€$:-]|CHF|EUR", "", lines[a.line_index])) > 3:
+            return False
+        for j in (a.line_index - 1, a.line_index - 2):  # « TOTALE GENERALE : » / « S.E. & O. » / « 276,00 »
+            if j >= 0 and TOTAL_LINE_RE.search(lines[j]) and not any(b.line_index == j for b in amounts):
+                return True
+            if j >= 0 and any(b.line_index == j for b in amounts):
+                return False
+        return False
+
     tiers = [
-        [a for a in same if TOTAL_LINE_RE.search(lines[a.line_index]) and not TOTAL_COUNT_RE.match(lines[a.line_index]) and not is_fare(a)],
+        [a for a in same if (TOTAL_LINE_RE.search(lines[a.line_index]) and not TOTAL_COUNT_RE.match(lines[a.line_index]) or sous_total(a)) and not is_fare(a)],
         [a for a in same if AMOUNT_LINE_RE.search(lines[a.line_index]) and not is_fare(a)],
         [a for a in same if a.currency == currency and not is_fare(a)],
         [a for a in same if not is_fare(a)],
@@ -477,6 +782,10 @@ def analyse_block(block: Block, piece_id: int) -> Piece:
     amounts = find_amounts(lines)
     has_eur = any(a.currency == "EUR" for a in amounts) or bool(re.search(r"\b(eur|euro)\b|€", norm))
     has_chf = any(a.currency == "CHF" for a in amounts)
+    etranger = not has_eur and not has_chf and bool(amounts) and bool(ETRANGER_EUR_RE.search(norm))
+    if etranger:
+        # facture italienne sans signe monétaire (« Imponibile … 700,00 », IBAN IT…) : des euros
+        has_eur = True
     currency: Currency = "EUR" if has_eur and not has_chf else "CHF"
     if has_eur and has_chf:
         # devise du total = celle de la ligne « total » si elle existe, sinon EUR (pièce étrangère)
@@ -484,6 +793,8 @@ def analyse_block(block: Block, piece_id: int) -> Piece:
         currency = tot_lines[-1].currency if tot_lines else "EUR"
     total = pick_total(amounts, lines, currency) if amounts else None
     fares, notes = parse_fares(lines, currency, total)
+    if etranger:
+        notes.append("Pièce étrangère sans devise imprimée : lue en EUR, à vérifier.")
     total_chf = None
     rate = None
     if currency == "EUR":
@@ -498,8 +809,22 @@ def analyse_block(block: Block, piece_id: int) -> Piece:
                 rate = None
         if total_chf is None and rate is None:
             notes.append("Pièce en EUR : montant CHF ou taux de change à préciser")
+        elif total_chf is not None and kind not in ("recu_carte", "taux_change") and not is_releve(norm):
+            # Souvent écrit à la main dans un cadre (« 306.36 CHF ») : l'OCR le lit mal (« 296.03 »
+            # pour 276.03), et rien ne le contrôle. On le garde, mais on le montre.
+            notes.append(f"Montant CHF lu sur la pièce : {total_chf:.2f} (souvent écrit à la main) : vérifiez-le.")
     if kind == "taux_change" and not amounts:
         kind = "autre"
+    rubrique = guess_rubrique(norm, kind)
+    if fares and rubrique in ("Hébergement", "Nourriture") and kind != "recu_carte":
+        # Règles : hébergement et nourriture se partagent en règle de trois. Lus comme des tarifs,
+        # « Nuitées accompagnants 16 × 38.00 » faisait payer à l'État 2 nuitées au lieu de sa part
+        # des 4 nuits, et « 23 Menu enfant » seul écartait le repas comme « seulement des élèves ».
+        notes.append(
+            "Prix par personne lus (" + " ; ".join(f"{f.qty} × {f.unit_price:.2f} {f.label}" for f in fares[:4])
+            + f") : {rubrique.lower()} partagé(e) en règle de trois sur le total."
+        )
+        fares = []
     piece = Piece(
         id=piece_id,
         numero=str(piece_id),
@@ -513,7 +838,7 @@ def analyse_block(block: Block, piece_id: int) -> Piece:
         total_chf=total_chf,
         rate=rate,
         fares=fares,
-        rubrique=guess_rubrique(norm, kind),
+        rubrique=rubrique,
         notes=notes,
         text=text,
     )

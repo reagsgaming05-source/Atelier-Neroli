@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -159,11 +160,18 @@ def _normalize_textlayer_numbers(words: list[Word]) -> list[Word]:
 # ---------------------------------------------------------------------------
 
 
+OCR_TIMEOUT = 120  # secondes par passage de Tesseract
+
+
+class OcrTimeout(RuntimeError):
+    """Tesseract a dépassé son délai sur une page."""
+
+
 def detect_rotation(img: Image.Image) -> int:
     """Angle (0/90/180/270, sens horaire) à appliquer pour redresser la page."""
     try:
-        osd = pytesseract.image_to_osd(img, config="--psm 0")
-    except Exception as exc:  # page vide, trop peu de texte…
+        osd = pytesseract.image_to_osd(img, config="--psm 0", timeout=OCR_TIMEOUT)
+    except Exception as exc:  # page vide, trop peu de texte, délai dépassé…
         log.debug("OSD indisponible: %s", exc)
         return 0
     m = re.search(r"Rotate:\s*(\d+)", osd)
@@ -177,10 +185,75 @@ def rotate_image(img: Image.Image, rotation: int) -> Image.Image:
     return img.rotate(-rotation, expand=True)
 
 
-def words_from_tesseract(img: Image.Image, langs: str, psm: int = 11) -> list[Word]:
+def ink_fraction(img: Image.Image) -> float:
+    """Part de pixels sombres (encre) sur une image réduite : 0 pour une page blanche."""
+    g = img.convert("L")
+    # sans les bords : l'ombre du couvercle du scanner n'est pas de l'encre
+    mx, my = g.width // 20, g.height // 20
+    g = g.crop((mx, my, g.width - mx, g.height - my))
+    g = g.resize((max(1, g.width // 3), max(1, g.height // 3)), Image.BOX)
+    hist = g.histogram()
+    return sum(hist[:170]) / max(1, g.width * g.height)
+
+
+def estimate_skew(img: Image.Image, max_angle: float = 5.0) -> float:
+    """Inclinaison d'un scan penché (degrés, à passer à `Image.rotate` pour la redresser).
+
+    Profil de projection : sur une image réduite et binarisée, les lignes de texte bien
+    horizontales donnent des rangées très noires séparées de rangées blanches ; on garde
+    l'angle qui rend ce profil le plus contrasté. Penché de 3°, un scan coupait chaque ligne
+    d'une facture en deux : l'intitulé « Total » et son montant, au bout de la ligne, ne se
+    retrouvaient plus sur la même ligne lue."""
+    g = img.convert("L")
+    if g.width > 1000:
+        g = g.resize((1000, max(1, round(g.height * 1000 / g.width))), Image.BILINEAR)
+    bw = g.point(lambda v: 255 if v < 150 else 0)
+    hist = bw.histogram()
+    if hist[255] < 0.002 * bw.width * bw.height:
+        return 0.0
+
+    def score(angle: float) -> float:
+        r = bw.rotate(angle, resample=Image.NEAREST, expand=False, fillcolor=0)
+        prof = r.resize((1, r.height), Image.BOX).tobytes()
+        return float(sum((b - a) * (b - a) for a, b in zip(prof, prof[1:])))
+
+    best, best_s = 0.0, score(0.0)
+    steps = int(max_angle / 0.5)
+    for i in range(-steps, steps + 1):
+        a = i * 0.5
+        if a == 0:
+            continue
+        s = score(a)
+        if s > best_s:
+            best, best_s = a, s
+    centre = best
+    for i in range(-4, 5):
+        a = round(centre + i * 0.1, 2)
+        if a == centre:
+            continue
+        s = score(a)
+        if s > best_s:
+            best, best_s = a, s
+    # un gain de quelques pour cent n'est que du bruit : on ne tourne pas une page droite
+    return best if abs(best) >= 0.3 and best_s > 1.03 * score(0.0) else 0.0
+
+
+def deskew(img: Image.Image) -> tuple[Image.Image, float]:
+    angle = estimate_skew(img)
+    if not angle:
+        return img, 0.0
+    return img.rotate(angle, resample=Image.BICUBIC, expand=False, fillcolor=(255, 255, 255) if img.mode == "RGB" else 255), angle
+
+
+def words_from_tesseract(img: Image.Image, langs: str, psm: int = 11, timeout: float = OCR_TIMEOUT) -> list[Word]:
     gray = img.convert("L")
     # timeout : un tesseract bloqué laissait l'analyse (et la fenêtre de progression) sans fin
-    data = pytesseract.image_to_data(gray, lang=langs, config=f"--psm {psm}", output_type=pytesseract.Output.DICT, timeout=120)
+    try:
+        data = pytesseract.image_to_data(gray, lang=langs, config=f"--psm {psm}", output_type=pytesseract.Output.DICT, timeout=timeout)
+    except RuntimeError as exc:
+        if "timeout" in str(exc).lower():
+            raise OcrTimeout(str(exc)) from exc
+        raise
     words: list[Word] = []
     for i, text in enumerate(data["text"]):
         text = (text or "").strip()
@@ -203,22 +276,28 @@ def _quality(words: list[Word]) -> float:
 
 
 def ocr_page_best_rotation(img: Image.Image, langs: str) -> tuple[Image.Image, list[Word], int]:
-    """OSD d'abord ; si le résultat est pauvre, on essaie les autres orientations."""
+    """OSD d'abord ; si le résultat est pauvre, on sonde les autres orientations.
+
+    La sonde se fait sur l'image réduite de moitié (quatre fois moins de pixels) : c'était
+    auparavant trois lectures complètes de plus pour chaque page pauvre en texte (ticket seul,
+    page presque vide), la moitié du temps d'un dossier. Seule l'orientation gagnante est relue
+    en entier."""
     rotation = detect_rotation(img)
-    rotated = rotate_image(img, rotation)
+    rotated, _ = deskew(rotate_image(img, rotation))
     words = words_from_tesseract(rotated, langs)
-    best = (rotated, words, rotation, _quality(words))
-    if best[3] >= 15:
-        return best[:3]
-    for alt in (0, 90, 180, 270):
-        if alt == rotation:
-            continue
-        r = rotate_image(img, alt)
-        w = words_from_tesseract(r, langs)
-        q = _quality(w)
-        if q > best[3]:
-            best = (r, w, alt, q)
-    return best[:3]
+    q = _quality(words)
+    if q >= 15:
+        return rotated, words, rotation
+    small = img.reduce(2)
+    probes = {alt: _quality(words_from_tesseract(rotate_image(small, alt), langs)) for alt in (0, 90, 180, 270)}
+    alt = max(probes, key=lambda a: (probes[a], a == rotation))
+    if alt == rotation or probes[alt] <= probes[rotation]:
+        return rotated, words, rotation
+    r, _ = deskew(rotate_image(img, alt))
+    w = words_from_tesseract(r, langs)
+    if _quality(w) > q:
+        return r, w, alt
+    return rotated, words, rotation
 
 
 # ---------------------------------------------------------------------------
@@ -227,6 +306,30 @@ def ocr_page_best_rotation(img: Image.Image, langs: str) -> tuple[Image.Image, l
 
 
 ProgressCb = Callable[[int, int], None]
+
+BLANK_INK = 0.0025  # moins de 0,25 % d'encre (bords exclus) : page blanche
+
+
+def _ocr_page_robuste(page: pymupdf.Page, img: Image.Image, langs: str, scale: float, num: int):
+    """Lecture d'une page scannée qui ne fait jamais tomber le dossier entier.
+
+    Un délai dépassé sur UNE page (PC lent ou chargé) remontait jusqu'à l'analyse et perdait les
+    85 pages. Elle est relue une fois plus simplement (sans recherche d'orientation) ; sinon on
+    prend la couche texte du PDF (OCR du scanner) ; sinon la page reste « non lue »
+    (source « none »), signalée dans les avertissements du dossier."""
+    try:
+        img2, words, rotation = ocr_page_best_rotation(img, langs)
+        return img2, words, rotation, "tesseract"
+    except OcrTimeout:
+        log.warning("page %d : délai de Tesseract dépassé, relecture simple", num)
+    try:
+        return img, words_from_tesseract(img, langs, timeout=OCR_TIMEOUT), 0, "tesseract"
+    except OcrTimeout:
+        log.warning("page %d : délai dépassé une seconde fois", num)
+    words = words_from_textlayer(page, scale)
+    if words:
+        return img, words, 0, "textlayer"
+    return img, [], 0, "none"
 
 
 def load_pages(
@@ -249,14 +352,18 @@ def load_pages(
             num = idx + 1
             if progress:
                 progress(num, len(doc))
+            t0 = time.monotonic()
             img = render_page(page, dpi)
             rotation = 0
             if is_native_text_page(page):
                 words = words_from_textlayer(page, scale)
                 source = "textlayer"
+            elif use_tess and ink_fraction(img) < BLANK_INK:
+                # page blanche (verso, intercalaire) : rien à lire. L'OCR y trouvait des « mots »
+                # dans le grain du papier, qui devenaient une pièce fantôme.
+                words, source = [], "tesseract"
             elif use_tess:
-                img, words, rotation = ocr_page_best_rotation(img, langs)
-                source = "tesseract"
+                img, words, rotation, source = _ocr_page_robuste(page, img, langs, scale, num)
             else:
                 words = words_from_textlayer(page, scale)
                 source = "textlayer" if words else "none"
@@ -274,5 +381,5 @@ def load_pages(
                     kind="pieces" if words else "empty",
                 )
             )
-            log.info("page %d: %s, rotation %d°, %d mots", num, source, rotation, len(words))
+            log.info("page %d: %s, rotation %d°, %d mots, %.1f s", num, source, rotation, len(words), time.monotonic() - t0)
     return pages, engine

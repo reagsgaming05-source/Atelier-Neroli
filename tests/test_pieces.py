@@ -277,12 +277,11 @@ def test_guess_rubrique_nourriture_on_a_school_outing():
         assert normalize_rubrique(devinee, "course") == "Nourriture"
 
 
-def test_guess_rubrique_cuisiniere_va_dans_nourriture():
-    """Règle confirmée : tout ce que coûte la cuisinière va dans « Nourriture », en règle de trois.
-
-    La facture d'une cuisinière avait été envoyée dans la ligne « Cuisinière » du modèle du camp ;
-    cette ligne reste disponible à la main, mais rien n'y va tout seul. Une facture de cuisinière
-    qui parle aussi du chalet ne doit pas pour autant finir dans « Hébergement ».
+def test_guess_rubrique_salaire_du_cuisinier_a_sa_propre_ligne():
+    """Règle confirmée le 3 décembre (R5), qui remplace celle du commit 8f79cfa : le salaire et les
+    honoraires du cuisinier ou de la cuisinière vont sur leur propre ligne (« Cuisinier » dans le
+    modèle du camp), en règle de trois. Ses achats de nourriture restent dans « Nourriture ».
+    Une facture de cuisinière qui parle aussi du chalet ne doit pas finir dans « Hébergement ».
     """
     from decompte.rules import normalize_rubrique
 
@@ -290,8 +289,21 @@ def test_guess_rubrique_cuisiniere_va_dans_nourriture():
                   "honoraires cuisinier semaine du 12 au 16 mai",
                   "cuisiniere chalet des alpes nuitees et repas du personnel"):
         devinee = guess_rubrique(normalize(texte), "facture")
-        assert devinee == "Nourriture", texte
-        assert normalize_rubrique(devinee, "camp") == "Nourriture"
-        assert normalize_rubrique(devinee, "course") == "Nourriture"
-    # la cuisine d'un chalet est une pièce, pas une personne : cela reste de l'hébergement
+        assert devinee == "Cuisinier", texte
+        assert normalize_rubrique(devinee, "camp") == "Cuisinier"
+    # les courses faites par le cuisinier restent de la nourriture
+    assert guess_rubrique(normalize("courses du cuisinier migros pates riz"), "facture") == "Nourriture"
+    assert guess_rubrique(normalize("coop cuisinier lait pain tva merci pour votre achat"), "billet") == "Nourriture"
     assert guess_rubrique(normalize("location chalet avec cuisine equipee dortoir"), "facture") == "Hébergement"
+
+
+def test_voiture_de_camp_repere_les_frais_de_voiture_de_l_enseignant():
+    """Règle confirmée (R6) : les frais de l'enseignant·e qui a pris sa propre voiture ont leur ligne
+    « Voiture de camp » (camp)."""
+    from decompte.rules import normalize_rubrique
+
+    for texte in ("Note de frais A. Berger : trajet Blonay - Leysin et retour, 112 km à 0.50, indemnité kilométrique",
+                  "Frais de voiture privée pour le transport du matériel du camp"):
+        devinee = guess_rubrique(normalize(texte), "facture")
+        assert devinee == "Voiture de camp", texte
+        assert normalize_rubrique(devinee, "camp") == "Voiture de camp"

@@ -246,6 +246,62 @@ def parse_date_any(text: str, default_year: Optional[int]) -> Optional[str]:
     return None
 
 
+OPTIONS_TYPE = [("course", "Course d'école"), ("camp", "Camp"), ("autre", "Autre")]
+MARQUE_RE = re.compile(r"[\[(|]?[xX×☒■✓✔✗][\])|]?")
+
+
+def _encre(img: Image.Image, box: tuple[float, float, float, float]) -> float:
+    x0, y0, x1, y1 = (int(round(v)) for v in box)
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(img.width, x1), min(img.height, y1)
+    if x1 - x0 < 3 or y1 - y0 < 3:
+        return 0.0
+    hist = img.crop((x0, y0, x1, y1)).histogram()
+    return sum(hist[:140]) / max(1, (x1 - x0) * (y1 - y0))
+
+
+def type_coche(fp: FormPages) -> str:
+    """Type d'activité coché : « ☐ Course d'école ☒ Camp ☐ Autre ».
+
+    Les trois mots sont imprimés : le texte à droite de l'étiquette contenait toujours « camp », et
+    chaque course d'école passait pour un camp (modèle Excel du camp, rubriques du camp). On regarde
+    la case à gauche de chaque mot : une croix (lue « X » par l'OCR, ou de l'encre dans la case)."""
+    hits = fp.find(r"type d.?activite")
+    if not hits:
+        return ""
+    hit = hits[0]
+    rang = [w for page, line in fp.lines if page is hit.page for w in line.words if w.x0 >= hit.x1 - 2 and fp._same_row(w, hit)]
+    rang.sort(key=lambda w: w.x0)
+    options = []
+    for i, w in enumerate(rang):
+        n = normalize(w.text)
+        for cle, lib in OPTIONS_TYPE:
+            if n.startswith(cle) and not any(o[0] == cle for o in options):
+                options.append((cle, lib, i, w))
+    if len(options) < 2:
+        return ""
+    # 1. une marque lue juste avant le mot (« X Camp », « [X] Camp »)
+    marques = [lib for cle, lib, i, w in options if i > 0 and MARQUE_RE.fullmatch(rang[i - 1].text.strip())
+               and w.x0 - rang[i - 1].x1 < 2.5 * fp.h]
+    if len(marques) == 1:
+        return marques[0]
+    # 2. de l'encre dans la case, à gauche du mot (l'intérieur seul : le cadre est vide)
+    img = fp.image(hit.page)
+    if img is None:
+        return ""
+    h = fp.h
+    scores = []
+    for cle, lib, i, w in options:
+        cy = (w.y0 + w.y1) / 2
+        # la case et son cadre, juste à gauche du mot ; une case cochée a la croix en plus du cadre
+        box = (w.x0 - 2.6 * h, cy - 0.9 * h, w.x0 - 0.15 * h, cy + 0.9 * h)
+        scores.append((_encre(img, box), lib))
+    scores.sort(reverse=True)
+    if scores[0][0] >= 0.06 and scores[0][0] >= 1.5 * max(0.01, scores[1][0]):
+        return scores[0][1]
+    return ""
+
+
 def parse_form(pages: list[PageData]) -> dict:
     """Extrait les informations du formulaire. Retourne un dict de champs du Dossier."""
     result: dict = {
@@ -267,6 +323,9 @@ def parse_form(pages: list[PageData]) -> dict:
         return ""
 
     result["type_activite_texte"] = first_right(r"type d.?activite\s*:?")
+    coche = type_coche(fp)
+    if coche:
+        result["type_activite_texte"] = coche
     result["activite"] = first_right(r"nom de l.?activite\s*:?")
     result["classe"] = first_right(r"classe\(?s?\)? participante\(?s?\)?\s*:?")
     resp = first_right(r"responsable de l.?activite(?: et telephone)?\s*:?")
@@ -296,7 +355,8 @@ def parse_form(pages: list[PageData]) -> dict:
             if result["date_debut"]:
                 break
     if not result["date_fin"]:
-        for hit in fp.find(r"^au$|\bau\b\s*:"):
+        # « au 08.05.26 » seul en tête de ligne (case du dessous, comme sur le formulaire de la commune)
+        for hit in fp.find(r"^au$|\bau\b\s*:|^au\b(?=\s*\d)"):
             result["date_fin"] = parse_date_any(fp.text_right_of(hit, 10), year_hint)
             if result["date_fin"]:
                 break
@@ -380,6 +440,7 @@ CATEGORY_LABELS = [
     ("Transport", r"^transport\b"),
     ("Divers", r"^divers\b"),
 ]
+NUM_PIECES_FIN_RE = re.compile(r"(?:^|\s)(\d{1,2}(?:\s*(?:à|a|-|/|,)\s*\d{1,2})*)$")
 CATEGORY_PREFIX_RE = re.compile(r"^(nourriture\s*/?\s*boissons|nourriture|hébergement|hebergement|transport|divers)\s*", re.I)
 
 
@@ -426,7 +487,10 @@ def parse_expense_table(fp: FormPages) -> tuple[list[FormExpense], Optional[floa
                 break
     cats.sort()
     expenses: list[FormExpense] = []
+    fragments = [l for l in page_lines if re.fullmatch(r"\s*(?:à|a|/|-)\s*\d{1,2}\s*", l.text)]
     for l in page_lines:
+        if l in fragments:
+            continue
         if not (top + fp.h < l.y0 < bottom - 0.5 * fp.h) or "total des" in normalize(l.text):
             continue
         cells: dict[str, list[Word]] = {k: [] for k in bounds}
@@ -437,11 +501,35 @@ def parse_expense_table(fp: FormPages) -> tuple[list[FormExpense], Optional[floa
         desc = CATEGORY_PREFIX_RE.sub("", " ".join(w.text for w in cells.get("descriptif", [])).strip())
         desc = desc.strip(" |=_-")
         pieces_txt = " ".join(w.text for w in cells.get("pieces", [])).strip(" |=_-")
+        if "pieces" not in bounds:
+            # En-tête « N° pièce » non lu (case encadrée) : le numéro est le dernier nombre avant le
+            # premier montant de la ligne, « Tickets cash et montant midi 4à7 40.30 ». Sans cela,
+            # aucun n° du formulaire n'était lu.
+            # premier montant d'un seul mot : « 9 à 11 400.30 » n'est pas « 11'400.30 »
+            m_amt = re.search(r"(?<!\S)(?:\d{1,3}(?:['’]\d{3})+|\d+)[.,]\d{2}(?!\S)", l.text)
+            avant = re.sub(r"\bCHF\b", "", l.text[: m_amt.start()] if m_amt else l.text).strip(" |=_-")
+            m_num = NUM_PIECES_FIN_RE.search(avant)
+            if m_num:
+                pieces_txt = m_num.group(1)
+                if desc.endswith(pieces_txt):
+                    desc = desc[: -len(pieces_txt)].strip(" |=_-")
+            # suite du n° lue sur une ligne à part dans la même case (« 35 » puis « / 36 », « 20 » puis « à 28 »)
+            for frag in fragments:
+                if abs((frag.y0 + frag.y1) / 2 - (l.y0 + l.y1) / 2) < 0.9 * fp.h and pieces_txt:
+                    pieces_txt = f"{pieces_txt} {frag.text.strip()}"
+        if re.fullmatch(r"\d{1,2}\s*(?:à|a)\s*\d{1,2}", pieces_txt):
+            pieces_txt = re.sub(r"\s*(?:à|a)\s*", "-", pieces_txt)  # « 4à7 » → « 4-7 »
 
         def amt(k: str) -> Optional[float]:
             txt = " ".join(w.text for w in cells.get(k, []))
             if "#" in txt:
                 return None
+            # un montant d'un seul mot d'abord : le n° de pièce tombé dans la case (« 37 648.34 »)
+            # se lisait sinon comme 37'648.34, l'espace pris pour un séparateur de milliers
+            for w in cells.get(k, []):
+                m1 = AMOUNT_RE.fullmatch(w.text.strip(" |"))
+                if m1:
+                    return parse_amount(m1.group(0))
             m = AMOUNT_RE.search(txt)
             return parse_amount(m.group(0)) if m else None
 

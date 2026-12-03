@@ -30,6 +30,7 @@ HEADER_KEYWORDS = [
 RECEIPT_SPLIT_KEYWORDS = ["recepisse", "empfangsschein", "section paiement", "zahlteil", "ricevuta"]
 
 MIN_COLUMN_WIDTH_RATIO = 0.22  # une colonne doit faire ≥ 22 % de la largeur de la région
+NUMERO_SEUL_RE = re.compile(r"\W{0,2}\d{1,3}\W{0,2}")  # « 3 », « (12) » : n° de pièce écrit à la main
 MAX_VERTICAL_MERGE_FACTOR = 24.0  # blanc maximal (en hauteurs de mot) pour rattacher un bas de pièce
 
 
@@ -118,6 +119,64 @@ def _bbox_words(words: list[Word]) -> BBox:
     return (min(w.x0 for w in words), min(w.y0 for w in words), max(w.x1 for w in words), max(w.y1 for w in words))
 
 
+def _absorber_etroites(parts: list[list[Word]], width: float) -> list[list[Word]]:
+    """Un n° de pièce écrit à la main entre deux tickets collés côte à côte forme à lui seul une
+    « colonne » étroite. La règle qui refuse les colonnes étroites (pour ne pas séparer une colonne
+    de prix) refusait alors toute la découpe : les deux tickets ne faisaient qu'une pièce. Une partie
+    étroite de trois mots au plus rejoint sa voisine la plus proche."""
+    def large(p: list[Word]) -> bool:
+        b = _bbox_words(p)
+        return (b[2] - b[0]) >= MIN_COLUMN_WIDTH_RATIO * width or len(p) > 3
+
+    larges = [p for p in parts if large(p)]
+    if len(larges) < 2 or len(larges) == len(parts):
+        return parts
+    out = [list(p) for p in larges]
+    for p in parts:
+        if large(p):
+            continue
+        b = _bbox_words(p)
+
+        def dist(q: list[Word]) -> float:
+            c = _bbox_words(q)
+            return max(0.0, c[0] - b[2], b[0] - c[2])
+
+        min(out, key=dist).extend(p)
+    return out
+
+
+def _colonne_de_prix(gauche: list[Word], droite: list[Word], h: float) -> bool:
+    """La partie droite n'est que la colonne des prix de la partie gauche : ses lignes sont alignées
+    à droite et chacune a sa ligne d'intitulé à gauche, à la même hauteur. Coupé là, un billet CFF
+    de groupe perdait ses tarifs (« 20 Enfant 6-16 ans » à gauche, « CHF 12.40 » à droite) et passait
+    en règle de trois sans rien dire. Deux tickets collés côte à côte, eux, ont chacun leur marge
+    gauche (lignes alignées à gauche)."""
+    lignes_d = [l for l in build_lines(droite) if not NUMERO_SEUL_RE.fullmatch(l.text)]
+    lignes_g = build_lines(gauche)
+    if not lignes_d or not lignes_g:
+        return False
+    alignees = sum(1 for l in lignes_d if any(abs((l.y0 + l.y1) / 2 - (g.y0 + g.y1) / 2) < 0.5 * h for g in lignes_g))
+    if len(lignes_d) < 3:
+        # « Montant reçu … CHF 96.00 » : le montant seul, à la hauteur de son intitulé
+        return alignees == len(lignes_d) and sum(len(l.words) for l in lignes_d) <= 6 and any(AMOUNT_RE.search(l.text) for l in lignes_d)
+    x1s = sorted(l.x1 for l in lignes_d)
+    x0s = sorted(l.x0 for l in lignes_d)
+    # plus de la moitié des lignes finissent au même endroit (à 1 hauteur de mot près)
+    fin_commune = max(sum(1 for x in x1s if abs(x - r) < h) for r in x1s)
+    debut_commun = max(sum(1 for x in x0s if abs(x - r) < h) for r in x0s)
+    return alignees >= 0.7 * len(lignes_d) and fin_commune >= 0.5 * len(lignes_d) and fin_commune > debut_commun
+
+
+def _sans_colonnes_de_prix(parts: list[list[Word]], h: float) -> list[list[Word]]:
+    out: list[list[Word]] = []
+    for p in parts:
+        if out and _colonne_de_prix(out[-1], p, h):
+            out[-1] = out[-1] + p
+        else:
+            out.append(p)
+    return out
+
+
 def xy_cut(words: list[Word], h: float) -> list[list[Word]]:
     if len(words) < 2:
         return [words]
@@ -125,9 +184,9 @@ def xy_cut(words: list[Word], h: float) -> list[list[Word]]:
     width = max(1.0, x1 - x0)
     xgaps = _full_extent_gaps([(w.x0, w.x1) for w in words], 3.0 * h)
     if xgaps:
-        parts = _split_at(words, xgaps, axis=0)
+        parts = _sans_colonnes_de_prix(_absorber_etroites(_split_at(words, xgaps, axis=0), width), h)
         # on refuse de séparer une simple colonne de prix : chaque colonne doit être large
-        if all((_bbox_words(p)[2] - _bbox_words(p)[0]) >= MIN_COLUMN_WIDTH_RATIO * width for p in parts):
+        if len(parts) > 1 and all((_bbox_words(p)[2] - _bbox_words(p)[0]) >= MIN_COLUMN_WIDTH_RATIO * width for p in parts):
             return [r for p in parts for r in xy_cut(p, h)]
     ygaps = _full_extent_gaps([(w.y0, w.y1) for w in words], 2.5 * h)
     if ygaps:
@@ -196,6 +255,12 @@ class _Region:
 
     @property
     def first_text(self) -> str:
+        """Première ligne qui dit ce qu'est la pièce : le n° écrit à la main au-dessus de l'en-tête
+        (« 2 », « (3) ») ne compte pas, sinon « Patinoire du Vallon » n'était plus vu comme un
+        en-tête et trois quittances fondaient en une seule pièce."""
+        for l in self.lines:
+            if not NUMERO_SEUL_RE.fullmatch(l.text):
+                return l.text
         return self.lines[0].text if self.lines else ""
 
     @property
@@ -327,10 +392,35 @@ def _top_columns(words: list[Word], h: float) -> list[list[Word]]:
     gaps = _full_extent_gaps([(w.x0, w.x1) for w in words], 3.0 * h)
     if not gaps:
         return [words]
-    parts = _split_at(words, gaps, axis=0)
+    parts = _sans_colonnes_de_prix(_absorber_etroites(_split_at(words, gaps, axis=0), width), h)
     if all((_bbox_words(p)[2] - _bbox_words(p)[0]) >= MIN_COLUMN_WIDTH_RATIO * width for p in parts):
         return parts
     return [words]
+
+
+def _scinder_jumeaux(b: _Region, h: float) -> list[_Region]:
+    """Deux billets identiques collés côte à côte (deux cartes journalières), sous une note écrite
+    à la main qui les couvre tous deux : aucune bande verticale vide ne les sépare, et ils ne
+    faisaient qu'une pièce (deux « Prix entier » de trop, ou un seul billet compté). Quand le même
+    en-tête de billet apparaît deux fois à la même hauteur, côte à côte, on coupe entre les deux."""
+    # deux billets, donc deux totaux (« 25 Total » … « 25 Total ») ; un en-tête répété seul (« Billetterie
+    # scolaire » en tête de facture et dans son bulletin QR) ne suffit pas
+    if sum(1 for l in b.lines if re.search(r"\btotal\b", normalize(l.text))) < 2:
+        return [b]
+    entetes = [l for l in b.lines if any((re.sub(r"^\W+", "", normalize(l.text)) + " ").startswith(k) for k in TICKET_HEADER_KEYWORDS)]
+    for a in entetes:
+        for c in entetes:
+            if c is a or c.x0 <= a.x1 or abs(c.y0 - a.y0) > 3 * h:
+                continue
+            if re.sub(r"^\W+", "", normalize(a.text))[:12] != re.sub(r"^\W+", "", normalize(c.text))[:12]:
+                continue
+            coupe = (a.x1 + c.x0) / 2
+            mots = [w for l in b.lines for w in l.words]
+            gauche = [w for w in mots if w.cx < coupe]
+            droite = [w for w in mots if w.cx >= coupe]
+            if len(gauche) >= 5 and len(droite) >= 5:
+                return [_Region(b.page, build_lines(gauche)), _Region(b.page, build_lines(droite))]
+    return [b]
 
 
 def segment_page(page: PageData) -> list[Block]:
@@ -344,6 +434,7 @@ def segment_page(page: PageData) -> list[Block]:
     blocks: list[_Region] = []
     for col in _top_columns(words, h):
         blocks.extend(_segment_column(page.number, col, h, repeated))
+    blocks = [s for b in blocks if b.lines for s in _scinder_jumeaux(b, h)]
     blocks = _reading_order([b for b in blocks if b.lines])
     return [Block(page=page.number, bbox=b.bbox, lines=b.lines) for b in blocks]
 
