@@ -296,7 +296,8 @@ def parse_form(pages: list[PageData]) -> dict:
             if result["date_debut"]:
                 break
     if not result["date_fin"]:
-        for hit in fp.find(r"^au$|\bau\b\s*:"):
+        # « au 08.05.26 » seul en tête de ligne (case du dessous, comme sur le formulaire de la commune)
+        for hit in fp.find(r"^au$|\bau\b\s*:|^au\b(?=\s*\d)"):
             result["date_fin"] = parse_date_any(fp.text_right_of(hit, 10), year_hint)
             if result["date_fin"]:
                 break
@@ -380,6 +381,7 @@ CATEGORY_LABELS = [
     ("Transport", r"^transport\b"),
     ("Divers", r"^divers\b"),
 ]
+NUM_PIECES_FIN_RE = re.compile(r"(?:^|\s)(\d{1,2}(?:\s*(?:à|a|-|/|,)\s*\d{1,2})*)$")
 CATEGORY_PREFIX_RE = re.compile(r"^(nourriture\s*/?\s*boissons|nourriture|hébergement|hebergement|transport|divers)\s*", re.I)
 
 
@@ -426,7 +428,10 @@ def parse_expense_table(fp: FormPages) -> tuple[list[FormExpense], Optional[floa
                 break
     cats.sort()
     expenses: list[FormExpense] = []
+    fragments = [l for l in page_lines if re.fullmatch(r"\s*(?:à|a|/|-)\s*\d{1,2}\s*", l.text)]
     for l in page_lines:
+        if l in fragments:
+            continue
         if not (top + fp.h < l.y0 < bottom - 0.5 * fp.h) or "total des" in normalize(l.text):
             continue
         cells: dict[str, list[Word]] = {k: [] for k in bounds}
@@ -437,6 +442,23 @@ def parse_expense_table(fp: FormPages) -> tuple[list[FormExpense], Optional[floa
         desc = CATEGORY_PREFIX_RE.sub("", " ".join(w.text for w in cells.get("descriptif", [])).strip())
         desc = desc.strip(" |=_-")
         pieces_txt = " ".join(w.text for w in cells.get("pieces", [])).strip(" |=_-")
+        if "pieces" not in bounds:
+            # En-tête « N° pièce » non lu (case encadrée) : le numéro est le dernier nombre avant le
+            # premier montant de la ligne, « Tickets cash et montant midi 4à7 40.30 ». Sans cela,
+            # aucun n° du formulaire n'était lu.
+            m_amt = AMOUNT_RE.search(l.text)
+            avant = re.sub(r"\bCHF\b", "", l.text[: m_amt.start()] if m_amt else l.text).strip(" |=_-")
+            m_num = NUM_PIECES_FIN_RE.search(avant)
+            if m_num:
+                pieces_txt = m_num.group(1)
+                if desc.endswith(pieces_txt):
+                    desc = desc[: -len(pieces_txt)].strip(" |=_-")
+            # suite du n° lue sur une ligne à part dans la même case (« 35 » puis « / 36 », « 20 » puis « à 28 »)
+            for frag in fragments:
+                if abs((frag.y0 + frag.y1) / 2 - (l.y0 + l.y1) / 2) < 0.9 * fp.h and pieces_txt:
+                    pieces_txt = f"{pieces_txt} {frag.text.strip()}"
+        if re.fullmatch(r"\d{1,2}\s*(?:à|a)\s*\d{1,2}", pieces_txt):
+            pieces_txt = re.sub(r"\s*(?:à|a)\s*", "-", pieces_txt)  # « 4à7 » → « 4-7 »
 
         def amt(k: str) -> Optional[float]:
             txt = " ".join(w.text for w in cells.get(k, []))
