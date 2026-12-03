@@ -179,11 +179,17 @@ def _libelle(detail: str, numeros: list[str]) -> str:
     return f"{detail} ({label})" if detail else f"({label})"
 
 
+def _besoin_taux(piece: Piece) -> bool:
+    """Pièce en EUR, ou billet dont un tarif adulte est en EUR (ticket lu en CHF qui porte aussi un
+    prix en EUR) : sans taux, la part de l'État ne se calcule pas."""
+    return piece.currency == "EUR" or (piece.mode == "direct" and any(f.currency == "EUR" for f in piece.adult_fares()))
+
+
 def _eur_rate_for(piece: Piece, dossier: Dossier) -> Optional[float]:
     """Taux EUR→CHF applicable à une pièce : implicite (CHF imprimé), sinon pièce, sinon dossier."""
-    if piece.currency != "EUR":
+    if not _besoin_taux(piece):
         return None
-    if piece.total_chf and piece.total:
+    if piece.currency == "EUR" and piece.total_chf and piece.total:
         return piece.total_chf / piece.total
     if piece.rate:
         return piece.rate
@@ -286,7 +292,9 @@ def compute_rows(dossier: Dossier) -> None:
         key = (rub, p.mode)
         g = groups.setdefault(key, {"numeros": [], "ids": [], "parts": OrderedDict(), "amounts": [], "chf_parts": [], "eur_parts": [], "totals": []})
         rate = _eur_rate_for(p, dossier)
-        if p.currency == "EUR" and rate is None:
+        # (un tarif en EUR sur un billet lu en CHF faisait échouer tout le recalcul : « Le calcul
+        # n'a pas pu être refait », faute de taux pour le convertir)
+        if _besoin_taux(p) and rate is None:
             warnings.append(f"[calcul] Justificatif n° {num} en EUR sans taux de change : non compté. Indiquez le taux EUR → CHF (section 2).")
             resultats[p.id] = ResultatPiece(texte="indiquez le taux EUR → CHF (section 2).")
             continue

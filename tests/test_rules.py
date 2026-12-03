@@ -201,3 +201,21 @@ def test_centimes_arrondis_comme_round_de_l_excel():
     # montant tapé avec trois décimales : 2.675 → 2.68 (Python : 2.67)
     d = dossier([piece(1, kind="facture", total=2.675, rubrique="Activité")], titres=1, eleves=19, autres=0)
     assert d.rows[0].cout_total == 2.68
+
+
+# ---------------------------------------------------------------------------
+# Euros
+# ---------------------------------------------------------------------------
+
+
+def test_tarif_en_eur_sur_un_billet_lu_en_chf_ne_fait_plus_echouer_le_calcul():
+    """Le ticket est lu en CHF (son total), mais une ligne tarifaire porte « EUR ». Faute de taux, le
+    recalcul tombait en erreur (TypeError) : la page affichait « Le calcul n'a pas pu être refait »
+    et plus rien ne suivait les corrections."""
+    billet = piece(1, fares=[fare("plein", 2, 10.0, "EUR"), fare("enfant", 20, 5.0, "EUR")], total=115.0, currency="CHF")
+    d = dossier([billet], titres=2, eleves=20, autres=0)
+    assert d.rows == [] and any("n° 1" in w and "taux" in w for w in d.warnings)
+    # avec le taux du dossier : 2 × 10.00 EUR × 0.95 = 19.00
+    d = dossier([billet], titres=2, eleves=20, autres=0, taux_eur_chf=0.95)
+    assert [(r.libelle, r.cout_direct) for r in d.rows] == [("2*10.00 EUR*0.9500 (Pce 1)", 19.0)]
+    assert d.total == 19.0
