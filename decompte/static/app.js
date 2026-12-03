@@ -35,6 +35,8 @@
   const ens = (n) => (n > 1 ? `${n} enseignant·e·s titré·e·s` : `${n} enseignant·e titré·e`);
   // lignes du décompte, retouches et montants : static/lignes.js (testé sans la page)
   const L = window.DgeoLignes;
+  // ce qui reste à vérifier (static/verifier.js, testé sans la page)
+  const V = window.DgeoVerif;
   const titresDe = L.titres, personnesDe = L.personnes;
   const nonTitresDe = (eff) => (eff.moniteurs_js || 0) + (eff.autres || 0);
 
@@ -43,6 +45,8 @@
   let garderPages = false; // prochain envoi : sans retirer de page
   let autoRows = []; // lignes telles que le serveur les calcule
   let retouches = {}; // retouches à la main : { « rubrique|mode » : { champ : { valeur, base } } }
+  let verifs = {}; // { effectifs: true } : cochés comme vérifiés sur le formulaire
+  let excelFait = null; // dernier fichier Excel créé : { nom, quand, total, empreinte }
   let recomputeTimer = null;
   const cartes = new Map(); // id de pièce → éléments de sa fiche mis à jour après chaque calcul
 
@@ -72,6 +76,17 @@
     // lu par la passerelle de Compta Blonay, qui retire sinon la pièce comptable de la caisse
     if (garderPages) fd.append("garder_toutes_les_pages", "1");
     garderPages = false;
+    // où en est la lecture : « page 12 sur 85, encore environ 4 min »
+    const suivi = Math.random().toString(36).slice(2, 12).padEnd(8, "0");
+    fd.append("suivi", suivi);
+    const texteAttente = $("#progress span");
+    texteAttente.textContent = "Préparation du dossier…";
+    const minuteur = setInterval(async () => {
+      try {
+        const p = await (await fetch(`/api/analyse/progression/${suivi}`)).json();
+        if (p.pages) texteAttente.textContent = L.attente(p.page, p.pages, p.secondes);
+      } catch (e) { /* le prochain essai le dira */ }
+    }, 1500);
     let nouveau = false;
     try {
       const r = await fetch("/api/analyse", { method: "POST", body: fd });
@@ -81,8 +96,11 @@
       planifierSauvegarde(0);
       $("#sec-dossier").scrollIntoView({ behavior: "smooth" });
     } catch (err) {
-      $("#upload-error").append(el("div", { class: "error" }, `Le dossier n'a pas pu être lu : ${err.message}. Choisissez à nouveau le fichier pour réessayer.`));
+      // le fichier est encore là : « Réessayer » le renvoie, sans le rechercher dans les dossiers
+      $("#upload-error").append(el("div", { class: "error" }, [`Le dossier « ${f.name} » n'a pas pu être lu : ${err.message}. `,
+        el("button", { type: "button", class: "small", onclick: () => analyser(f) }, "Réessayer avec le même fichier")]));
     } finally {
+      clearInterval(minuteur);
       $("#progress").classList.remove("on");
       drop.disabled = false;
     }
@@ -116,7 +134,7 @@
   let saveTimer = null;
   let aGarder = false;
   const propre = (r) => { const o = Object.assign({}, r); delete o._cle; delete o._marques; delete o._modeAuto; return o; };
-  const etatAGarder = () => ({ version: 1, dossier: Object.assign({}, dossier, { rows: dossier.rows.map(propre) }), auto_rows: autoRows, retouches });
+  const etatAGarder = () => ({ version: 1, dossier: Object.assign({}, dossier, { rows: dossier.rows.map(propre) }), auto_rows: autoRows, retouches, verifs, excel: excelFait });
   const heure = (iso) => { const t = Date.parse(iso); return t ? new Date(t).toLocaleTimeString("fr-CH", { hour: "2-digit", minute: "2-digit" }) : ""; };
   function planifierSauvegarde(delai = 700) {
     if (!dossier) return;
@@ -152,27 +170,52 @@
     if (m < 24 * 60) return `il y a ${Math.round(m / 60)} h`;
     return `le ${new Date(t).toLocaleDateString("fr-CH")}`;
   };
+  // Tous les décomptes gardés sur ce PC : les plus récents d'abord, les autres derrière « Voir
+  // les … autres » et la recherche. Seuls les six derniers étaient proposés : à une vingtaine
+  // par an, celui de la course de juin ne se retrouvait plus en décembre pour le corriger.
+  let listeTous = false, listeCherche = "";
+  const sansAccent = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const DERNIERS = 5;
   async function chargerListe() {
     const box = $("#reprendre");
     let liste = [];
     try { const r = await fetch("/api/dossiers"); if (r.ok) liste = await r.json(); } catch (e) { /* liste indisponible : rien à proposer */ }
+    afficherListe(liste);
+    return liste;
+  }
+  function afficherListe(liste) {
+    const box = $("#reprendre");
     box.innerHTML = "";
     box.hidden = !liste.length;
-    if (!liste.length) return liste;
-    box.append(el("div", { class: "titre" }, "Décomptes commencés sur ce PC"));
-    for (const x of liste.slice(0, 6)) {
+    if (!liste.length) return;
+    box.append(el("div", { class: "titre" }, `Décomptes commencés ou terminés sur ce PC (${liste.length})`));
+    if (liste.length > DERNIERS) {
+      const champ = el("input", { type: "search", class: "recherche", value: listeCherche, placeholder: "Chercher un décompte : n°, classe, activité, enseignant·e, mois (ex. 06.2026)…", "aria-label": "Chercher un décompte",
+        oninput: (e) => { listeCherche = e.target.value; afficherListe(liste); const c = $("#reprendre .recherche"); if (c) { c.focus(); c.setSelectionRange(c.value.length, c.value.length); } } });
+      box.append(champ);
+    }
+    const mots = sansAccent(listeCherche).split(/\s+/).filter(Boolean);
+    const trouves = mots.length ? liste.filter((x) => { const t = sansAccent([x.numero, x.filename, x.classe, x.activite, x.enseignant, x.date_debut, x.type_activite === "camp" ? "camp" : "course"].join(" ")); return mots.every((m) => t.includes(m)); }) : liste;
+    const montres = mots.length || listeTous ? trouves : trouves.slice(0, DERNIERS);
+    if (mots.length && !trouves.length) box.append(el("div", { class: "legend" }, "Aucun décompte ne correspond."));
+    for (const x of montres) {
       const ouvert = !!dossier && dossier.id === x.id;
       const nom = x.numero || x.filename || x.id;
+      const statut = x.excel ? el("span", { class: "statut fait", title: x.excel.nom || "" }, `Excel créé${x.excel.quand ? ` le ${new Date(x.excel.quand).toLocaleDateString("fr-CH")}` : ""}${x.excel.total != null && x.total != null && Math.abs(x.excel.total - x.total) > 0.004 ? " — à recréer" : ""}`) : el("span", { class: "statut" }, "en cours");
       box.append(el("div", { class: "item" + (ouvert ? " ouvert" : "") }, [
-        el("span", { class: "quoi" }, [el("b", {}, nom), ` · ${x.type_activite === "camp" ? "Camp" : "Course d'école"}${x.classe ? " " + x.classe : ""}${x.activite ? " · " + x.activite : ""}`]),
+        el("span", { class: "quoi" }, [el("b", {}, nom), ` · ${x.type_activite === "camp" ? "Camp" : "Course d'école"}${x.classe ? " " + x.classe : ""}${x.activite ? " · " + x.activite : ""}${x.date_debut ? " · " + x.date_debut : ""}`]),
+        statut,
         el("span", { class: "legend" }, `${x.total != null ? `CHF ${fmt(x.total)} · ` : ""}modifié ${depuis(x.enregistre)}`),
         ouvert
           ? el("span", { class: "legend" }, "ouvert ci-dessous")
-          : el("button", { type: "button", class: "small", onclick: () => reprendre(x.id) }, "Reprendre"),
+          : el("button", { type: "button", class: "small", onclick: () => reprendre(x.id) }, x.excel ? "Rouvrir" : "Reprendre"),
         ouvert ? null : el("button", { type: "button", class: "small danger", title: "Retirer de cette liste (le PDF analysé reste sur ce PC)", "aria-label": `Retirer ${nom} de la liste`, onclick: () => oublier(x, nom) }, "✕"),
       ]));
     }
-    return liste;
+    if (!mots.length && trouves.length > DERNIERS) {
+      box.append(el("button", { type: "button", class: "lien", onclick: () => { listeTous = !listeTous; afficherListe(liste); } },
+        listeTous ? "Ne montrer que les plus récents" : `Voir les ${trouves.length - DERNIERS} autres`));
+    }
   }
   async function reprendre(id, discret) {
     await sauvegarderMaintenant();
@@ -198,6 +241,8 @@
     dossier = d;
     autoRows = (etat && etat.auto_rows) || d.rows || [];
     retouches = (etat && etat.retouches) || {};
+    verifs = (etat && etat.verifs) || {};
+    excelFait = (etat && etat.excel) || null;
     $("#bandeau-doublon").hidden = true;
     try { sessionStorage.setItem("dgeo.ouvert", d.id); } catch (e) { /* ignore */ }
     renderAll();
@@ -294,6 +339,7 @@
       el("div", { class: "groupe" }, [el("div", { class: "titre" }, "Classe"), el("div", { class: "champs" }, [effField("Élèves", "eleves")])]),
     );
     renderEffCalc();
+    majVerifEff();
     const hasEur = dossier.pieces.some(p => p.currency === "EUR");
     if (hasEur) g.append(field("Taux EUR → CHF (ex. 0.95)", "taux_eur_chf", { type: "number", recompute: true }));
     const noms = $("#noms");
@@ -323,6 +369,43 @@
     );
   }
 
+  function majVerifEff() {
+    $("#eff-verifies").checked = !!verifs.effectifs;
+    $("#verif-eff").classList.toggle("ok", !!verifs.effectifs);
+  }
+  $("#eff-verifies").addEventListener("change", (e) => { verifs.effectifs = e.target.checked; majVerifEff(); renderAVerifier(); planifierSauvegarde(); });
+
+  // ------------------------------------------------------------ ce qui reste à vérifier
+  function allerA(noeud) {
+    if (!noeud) return;
+    noeud.scrollIntoView({ behavior: "smooth", block: "center" });
+    noeud.classList.add("signalee");
+    setTimeout(() => noeud.classList.remove("signalee"), 2200);
+  }
+  function renderAVerifier() {
+    const box = $("#a-verifier");
+    if (!dossier || !V) { box.hidden = true; return; }
+    const pts = V.points(dossier, verifs);
+    box.innerHTML = "";
+    box.hidden = false;
+    box.classList.toggle("rien", !pts.total);
+    if (!pts.total) { box.append(el("div", { class: "titre" }, "✓ Rien à signaler : effectifs vérifiés, et chaque justificatif compté a un total, un n° du formulaire et une sorte reconnue.")); return; }
+    box.append(el("div", { class: "titre" }, `À vérifier : ${pts.total} point${pts.total > 1 ? "s" : ""}`));
+    const ul = el("ul");
+    if (pts.effectifs.length) ul.append(el("li", {}, [el("button", { type: "button", class: "lien quoi", onclick: () => allerA($("#verif-eff")) }, "Effectifs"), pts.effectifs.join(" · ")]));
+    for (const x of pts.pieces) {
+      const c = cartes.get(x.id);
+      ul.append(el("li", {}, [el("button", { type: "button", class: "lien quoi", onclick: () => allerA(c && c.carte) }, x.numero ? `Justificatif n° ${x.numero}` : "Justificatif sans n°"), x.raisons.join(" · ")]));
+    }
+    if (pts.manquants.length) {
+      const s = pts.manquants.length > 1 ? "s" : "";
+      ul.append(el("li", {}, [el("span", { class: "quoi" }, `N° ${pts.manquants.join(", ")}`),
+        `annoncé${s} dans le formulaire, mais aucun justificatif ne porte ce${s ? "s" : ""} n° : lu${s} avec un autre ticket, ou oublié${s} ? `,
+        el("button", { type: "button", class: "small", onclick: () => ajouterPiece(pts.manquants[0]) }, `+ Ajouter le n° ${pts.manquants[0]}`)]));
+    }
+    box.append(ul);
+  }
+
   function renderWarnings() {
     const w = $("#warnings"); w.innerHTML = "";
     for (const m of dossier.warnings || []) w.append(el("div", {}, m.replace(/^\[calcul\]\s*/, "")));
@@ -332,7 +415,7 @@
     const page = dossier.pages.find(x => x.number === p.page);
     if (!page) return "";
     const [x0, y0, x1, y1] = p.bbox;
-    const W = 230, H = 170, pad = 12;
+    const W = 210, H = 190, pad = 12;
     const bw = Math.max(1, x1 - x0 + 2 * pad), bh = Math.max(1, y1 - y0 + 2 * pad);
     const scale = Math.min(W / bw, H / bh);
     return `background-image:url('${page.url}');background-size:${page.width * scale}px ${page.height * scale}px;background-position:${-(x0 - pad) * scale}px ${-(y0 - pad) * scale}px;`;
@@ -358,6 +441,7 @@
     const form = numerosDuFormulaire();
     for (const p of dossier.pieces) c.append(renderPiece(p, rubs, form));
     majComptePieces();
+    renderAVerifier();
   }
   function majComptePieces() {
     const included = dossier.pieces.filter(p => p.include).length;
@@ -395,7 +479,7 @@
     const card = el("div", { class: "piece" + (p.include ? "" : " ecartee"), "data-piece": p.id });
     const etat = el("div", { class: "etat-piece" });
     const left = el("div", {}, [
-      el("div", { class: "thumb", style: thumbStyle(p), title: "Agrandir", onclick: () => openViewer(p) }),
+      el("div", { class: "thumb", style: thumbStyle(p), title: "Agrandir", role: "button", tabindex: "0", "aria-label": `Agrandir le justificatif ${p.numero || ""}`.trim(), onclick: () => openViewer(p), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openViewer(p); } } }),
       el("div", { class: "thumb-cap" }, [el("span", {}, `page ${p.page}`), el("a", { href: "#", onclick: (e) => { e.preventDefault(); openViewer(p); } }, "voir la page")]),
     ]);
     // Le motif d'exclusion vient du serveur (rules.NON_REMBOURSABLES) et ne se reconnaît pas au
@@ -413,7 +497,7 @@
     includeCb.checked = !!p.include;
     const numInput = el("input", { class: "num-input", value: p.numero || "", placeholder: "?", "aria-label": "N° écrit sur le ticket",
       title: "N° écrit sur le ticket : le même que dans la colonne « N° pièce » du formulaire ; il est repris dans le libellé Excel « (Pce …) »",
-      onchange: (e) => { p.numero = e.target.value.trim(); majAideNumero(p); onChange(true); } });
+      onchange: (e) => { p.numero = e.target.value.trim(); majAideNumero(p); renderAVerifier(); onChange(true); } });
     const head = el("div", { class: "head" }, [
       el("label", { class: "num" }, ["Justificatif n°", numInput]),
       kindSel,
@@ -545,11 +629,27 @@
     dossier.total = total;
     $("#total").textContent = `CHF ${fmt(total)}`;
     renderRetouchesInfo(lignes);
+    renderExcelEtat();
     const n = L.nombre(retouches);
     $("#btn-recompute").hidden = !n;
     $("#rows-state").textContent = n
       ? `${n} retouche${n > 1 ? "s" : ""} à la main (marquée${n > 1 ? "s" : ""}) ; tout le reste suit vos corrections.`
       : "Lignes calculées d'après les justificatifs comptés.";
+  }
+  // Le fichier Excel déjà créé suit-il encore le décompte ? Rouvrir un décompte pour le corriger
+  // ne disait pas que le fichier enregistré (et la pièce de la caisse) gardaient l'ancien total.
+  function renderExcelEtat() {
+    const box = $("#excel-etat");
+    box.hidden = !excelFait;
+    if (!excelFait) { $("#btn-excel").textContent = "⬇ Créer le fichier Excel du décompte"; return; }
+    const quand = new Date(excelFait.quand);
+    const date = Number.isNaN(quand.getTime()) ? "" : ` le ${quand.toLocaleDateString("fr-CH")} à ${heure(excelFait.quand)}`;
+    const ajour = excelFait.empreinte === V.empreinte(dossier);
+    box.classList.toggle("perime", !ajour);
+    $("#btn-excel").textContent = ajour ? "⬇ Créer le fichier Excel du décompte" : "⬇ Recréer le fichier Excel (le décompte a changé)";
+    box.textContent = ajour
+      ? `✓ Fichier Excel « ${excelFait.nom} » créé${date} (CHF ${fmt(excelFait.total)}) : il correspond à ce décompte. Étape suivante : sa pièce dans la caisse (Saisie des pièces, « Créer la pièce »).`
+      : `⚠ Le fichier Excel « ${excelFait.nom} » créé${date} (CHF ${fmt(excelFait.total)}) ne correspond plus à ce décompte (CHF ${fmt(dossier.total)}) : recréez-le. Si sa pièce est déjà dans la caisse, vérifiez ensuite son montant.`;
   }
   function renderRetouchesInfo(lignes) {
     const box = $("#retouches-info"); box.innerHTML = "";
@@ -573,6 +673,7 @@
       autoRows = d.rows; dossier.warnings = d.warnings; dossier.taux_eur_chf = d.taux_eur_chf; dossier.rubriques = d.rubriques; dossier.motifs_exclusion = d.motifs_exclusion; dossier.resultats = d.resultats;
       renderWarnings(); renderRows();
       for (const p of dossier.pieces) majEtatPiece(p);
+      renderAVerifier();
       planifierSauvegarde();
     } catch (err) { alert("Le calcul n'a pas pu être refait : " + err.message); }
   }
@@ -583,6 +684,8 @@
     renderRows(); planifierSauvegarde();
   });
   $("#btn-excel").addEventListener("click", async () => {
+    const dire = V.avantExcel(dossier, verifs);
+    if (dire.length && !confirm(`${dire.join("\n\n")}\n\nOK : créer le fichier Excel quand même.   Annuler : revenir aux effectifs.`)) { allerA($("#verif-eff")); $("#eff-verifies").focus(); return; }
     const btn = $("#btn-excel"); btn.disabled = true;
     try {
       await sauvegarderMaintenant();
@@ -596,21 +699,39 @@
       const nom = utf8 ? decodeURIComponent(utf8[1]) : (m ? m[1] : "decompte.xlsx");
       const a = el("a", { href: URL.createObjectURL(blob), download: nom });
       document.body.append(a); a.click(); a.remove();
+      excelFait = { nom, quand: new Date().toISOString(), total: dossier.total, empreinte: V.empreinte(dossier) };
+      renderExcelEtat();
+      planifierSauvegarde(0);
     } catch (err) { alert("Le fichier Excel n'a pas pu être créé : " + err.message); } finally { btn.disabled = false; }
   });
-  $("#btn-add-piece").addEventListener("click", () => {
+  $("#btn-add-piece").addEventListener("click", () => ajouterPiece(""));
+  function ajouterPiece(numero) {
     const id = Math.max(0, ...dossier.pieces.map(p => p.id)) + 1;
     const page = dossier.pages.find(p => p.kind === "pieces") || dossier.pages[0];
-    dossier.pieces.push({ id, numero: "", page: page ? page.number : 1, bbox: [0, 0, page ? page.width : 100, page ? page.height : 100], kind: "facture", vendor: "", date: null, currency: "CHF", total: null, total_chf: null, rate: null, fares: [], rubrique: "Autre", mode: "prorata", include: true, exclusion_reason: null, notes: ["Ajouté à la main"], text: "" });
+    dossier.pieces.push({ id, numero: numero || "", page: page ? page.number : 1, bbox: [0, 0, page ? page.width : 100, page ? page.height : 100], kind: "facture", vendor: "", date: null, currency: "CHF", total: null, total_chf: null, rate: null, fares: [], rubrique: "Autre", mode: "prorata", include: true, exclusion_reason: null, notes: ["Ajouté à la main"], text: "" });
     renderPieces(); onChange(true);
     const c = cartes.get(id);
-    if (c) { c.carte.scrollIntoView({ behavior: "smooth", block: "center" }); c.num.focus(); }
-  });
+    if (c) { c.carte.scrollIntoView({ behavior: "smooth", block: "center" }); (numero ? $("input[type=number]", c.carte) : c.num).focus(); }
+  }
 
   // ------------------------------------------------------------ visionneuse
   const viewer = $("#viewer"), vImg = $("#viewer-img"), vHl = $("#viewer-hl");
   let vPage = 1, vPiece = null;
-  function openViewer(p) { vPiece = p || null; vPage = p ? p.page : 1; showPage(); viewer.classList.add("open"); }
+  // Au clavier : la visionneuse prend le focus (Échap la ferme, ← → changent de page) et le rend
+  // en se fermant. Le focus restait derrière le voile : Tab parcourait la page cachée dessous.
+  let vRetour = null;
+  function openViewer(p) {
+    vPiece = p || null; vPage = p ? p.page : 1; showPage();
+    vRetour = document.activeElement;
+    viewer.classList.add("open");
+    $("#viewer-close").focus();
+  }
+  function closeViewer() {
+    if (!viewer.classList.contains("open")) return;
+    viewer.classList.remove("open");
+    if (vRetour && vRetour.focus) vRetour.focus();
+    vRetour = null;
+  }
   function showPage() {
     const page = dossier.pages.find(x => x.number === vPage);
     if (!page) return;
@@ -630,10 +751,37 @@
     // précédente
     if (vImg.complete && vImg.naturalWidth) placer();
     $("#viewer-text").textContent = vPiece && vPiece.page === vPage ? vPiece.text : "";
+    // ce que le logiciel a retenu de ce justificatif, à côté de son image : on compare sans
+    // fermer la visionneuse (la fiche, elle, est cachée dessous)
+    const lu = $("#viewer-lu");
+    lu.innerHTML = "";
+    lu.hidden = !(vPiece && vPiece.page === vPage);
+    if (!lu.hidden) {
+      const p = vPiece, res = resultatDe(p);
+      const ligne = (k, v) => [el("dt", {}, k), el("dd", {}, v)];
+      lu.append(el("div", { class: "legend", style: "margin-bottom:4px" }, "Ce qui a été retenu"), el("dl", {}, [
+        ligne("N°", p.numero || "?"), ligne("Sorte", KINDS[p.kind] || p.kind), ligne("Total", p.total != null ? `${p.currency || "CHF"} ${fmt(p.total)}` : "illisible"),
+        p.currency === "EUR" ? ligne("Débité en CHF", p.total_chf != null ? fmt(p.total_chf) : "–") : null,
+        ligne("Rubrique", p.rubrique), ligne("Calcul", MODE_COURT[p.mode] || p.mode),
+        ligne("Compté", p.include ? (res && res.texte ? `oui — ${res.texte}` : "oui") : `non${p.exclusion_reason ? ` — ${p.exclusion_reason}` : ""}`),
+      ]));
+    }
   }
-  $("#viewer-close").addEventListener("click", () => viewer.classList.remove("open"));
-  viewer.addEventListener("click", (e) => { if (e.target === viewer) viewer.classList.remove("open"); });
+  $("#viewer-close").addEventListener("click", closeViewer);
+  viewer.addEventListener("click", (e) => { if (e.target === viewer) closeViewer(); });
   $("#viewer-prev").addEventListener("click", () => { if (vPage > 1) { vPage--; showPage(); } });
   $("#viewer-next").addEventListener("click", () => { if (vPage < dossier.pages.length) { vPage++; showPage(); } });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") viewer.classList.remove("open"); });
+  document.addEventListener("keydown", (e) => {
+    if (!viewer.classList.contains("open")) return;
+    if (e.key === "Escape") closeViewer();
+    else if (e.key === "ArrowLeft" && vPage > 1) { vPage--; showPage(); }
+    else if (e.key === "ArrowRight" && dossier && vPage < dossier.pages.length) { vPage++; showPage(); }
+    else if (e.key === "Tab") {
+      // le focus reste dans la visionneuse
+      const f = [...viewer.querySelectorAll("button")];
+      const i = f.indexOf(document.activeElement);
+      e.preventDefault();
+      f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+    }
+  });
 })();

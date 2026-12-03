@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import shutil
+import time
 import unicodedata
 import urllib.parse
 import uuid
@@ -77,10 +78,29 @@ def health() -> dict:
     return {"version": __version__, "tesseract": tesseract_available(), "tesseract_cmd": TESSERACT_CMD, "data_dir": str(DATA_DIR)}
 
 
+# Où en est la lecture d'un dossier : { clé donnée par la page : { page, pages, secondes } }.
+# 85 pages, c'est plusieurs minutes : la page ne disait que « quelques secondes par page », sans
+# savoir s'il en restait une ou cinquante.
+_progression: dict[str, dict] = {}
+SUIVI_RE = re.compile(r"^[0-9a-z]{6,32}$")
+
+
+@app.get("/api/analyse/progression/{cle}")
+def progression(cle: str) -> dict:
+    return _progression.get(cle) or {"page": 0, "pages": 0, "secondes": 0}
+
+
 @app.post("/api/analyse")
-async def analyse(file: UploadFile = File(...), type_activite: str | None = Form(None)) -> dict:
+async def analyse(file: UploadFile = File(...), type_activite: str | None = Form(None), suivi: str | None = Form(None)) -> dict:
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(400, "Le fichier doit être un PDF.")
+    cle = suivi if suivi and SUIVI_RE.match(suivi) else None
+    debut = time.monotonic()
+
+    def avancer(page: int, pages: int) -> None:
+        if cle:
+            _progression[cle] = {"page": page, "pages": pages, "secondes": round(time.monotonic() - debut, 1)}
+
     dossier_id = uuid.uuid4().hex[:12]
     work = DATA_DIR / dossier_id
     work.mkdir(parents=True, exist_ok=True)
@@ -94,11 +114,15 @@ async def analyse(file: UploadFile = File(...), type_activite: str | None = Form
             work / "pages",
             dossier_id,
             file.filename or "",
+            progress=avancer,
             type_activite=type_activite if type_activite in ("course", "camp") else None,
         )
     except Exception as exc:  # noqa: BLE001 — on veut remonter le message à l'écran
         log.exception("analyse impossible")
         raise HTTPException(500, f"Analyse impossible : {exc}") from exc
+    finally:
+        if cle:
+            _progression.pop(cle, None)
     _dossiers[dossier_id] = dossier
     data = public(dossier)
     # gardé tout de suite : même si la fenêtre se ferme avant la première correction, le
@@ -136,7 +160,12 @@ def _ecrire_etat(path: Path, etat: dict) -> str:
 
 @app.get("/api/dossiers")
 def dossiers_en_cours() -> list[dict]:
-    """Décomptes gardés sur ce PC, le plus récent d'abord (pour « Reprendre »)."""
+    """Décomptes gardés sur ce PC, le plus récent d'abord (pour « Reprendre »).
+
+    Tous, et pas seulement les douze derniers : à une vingtaine de décomptes par an, celui d'il y
+    a six mois sortait de la liste, et il ne restait plus aucun moyen de le rouvrir pour le
+    corriger (le PDF analysé et l'état étaient pourtant encore sur le disque). Chacun dit aussi
+    si son fichier Excel a été créé, et pour quel total."""
     out = []
     for f in DATA_DIR.glob(f"*/{ETAT}"):
         if not ID_RE.match(f.parent.name):
@@ -152,9 +181,18 @@ def dossiers_en_cours() -> list[dict]:
             "id": f.parent.name, "numero": d.get("numero") or "", "filename": d.get("filename") or "",
             "type_activite": d.get("type_activite") or "course", "activite": d.get("activite") or "",
             "classe": d.get("classe") or "", "total": d.get("total"), "enregistre": etat.get("enregistre") or "",
+            "date_debut": d.get("date_debut") or "", "enseignant": d.get("enseignant") or "",
+            "excel": _excel_resume(etat.get("excel")),
         })
     out.sort(key=lambda x: x["enregistre"], reverse=True)
-    return out[:12]
+    return out
+
+
+def _excel_resume(excel) -> dict | None:
+    """Le fichier Excel créé pour ce décompte (nom, quand, total), tel que la page l'a noté."""
+    if not isinstance(excel, dict):
+        return None
+    return {"nom": str(excel.get("nom") or "")[:200], "quand": str(excel.get("quand") or "")[:40], "total": excel.get("total")}
 
 
 @app.get("/api/dossiers/{dossier_id}")

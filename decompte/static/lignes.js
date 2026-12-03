@@ -88,5 +88,17 @@
   const arrondi005 = (x) => Math.round(Math.round(x / 0.05) * 0.05 * 100) / 100;
   const total = (rows, eff) => arrondi005((rows || []).reduce((s, r) => s + montant(r, eff), 0));
 
-  return { cle, meme, effectives, retoucher, reprendre, deplacer, orphelines, nombre, titres, personnes, montant, arrondi005, total };
+  /** Texte d'attente pendant la lecture : « Lecture de la page 12 sur 85 · encore environ 4 min ». */
+  function attente(page, pages, secondes) {
+    if (!pages) return "Préparation du dossier…";
+    const faites = Math.max(0, page - 1);
+    let reste = "";
+    if (faites >= 2 && secondes > 0) {
+      const s = Math.round(secondes / faites * (pages - faites));
+      reste = s < 60 ? " · encore moins d'une minute" : ` · encore environ ${Math.round(s / 60)} min`;
+    }
+    return `Lecture de la page ${page} sur ${pages}${reste}`;
+  }
+
+  return { cle, meme, effectives, retoucher, reprendre, deplacer, orphelines, nombre, titres, personnes, montant, arrondi005, total, attente };
 });

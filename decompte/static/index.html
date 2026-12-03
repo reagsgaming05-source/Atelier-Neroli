@@ -46,12 +46,14 @@
     <h3 class="sous-titre">Effectifs <span class="legend">— c'est vous qui les fixez, d'après le formulaire : tout le calcul en dépend</span></h3>
     <div class="effectifs" id="effectifs"></div>
     <div class="calc" id="effectifs-calc"></div>
+    <label class="verif-eff" id="verif-eff"><input type="checkbox" id="eff-verifies"> <span><b>J'ai vérifié les effectifs sur le formulaire</b> <span class="legend">— titré·e·s, non titré·e·s et élèves : l'écriture à la main se lit mal, et tout le calcul en dépend</span></span></label>
     <div id="noms" class="hint"></div>
     <div class="warnings" id="warnings"></div>
   </section>
 
   <section id="sec-pieces" hidden>
     <h2><span class="step">3</span> Justificatifs <span class="legend" id="pieces-count"></span></h2>
+    <div class="a-verifier" id="a-verifier" hidden></div>
     <p class="hint">Vérifiez chaque ticket ou facture sur son aperçu (cliquez pour agrandir) et <b>reportez le n° écrit sur le ticket</b> : c'est lui qui figure dans la colonne « N° pièce » du formulaire et dans le libellé Excel, « (Pce 4) ». Les reçus de carte, récépissés et taux de change ne sont pas comptés : seul le ticket ou la facture fait foi.</p>
     <div class="pieces" id="pieces"></div>
     <div class="actions"><button type="button" id="btn-add-piece">+ Ajouter un justificatif oublié</button></div>
@@ -71,6 +73,7 @@
       <button type="button" id="btn-recompute" hidden>↺ Annuler toutes les retouches</button>
       <span class="legend" id="rows-state"></span>
     </div>
+    <div class="excel-etat" id="excel-etat" hidden></div>
     <div class="legend garde" id="save-state"></div>
   </section>
   <footer class="note">Les dossiers analysés et les décomptes commencés restent sur ce PC.</footer>
@@ -87,11 +90,12 @@
     </div>
     <div class="content">
       <div class="img-wrap" id="viewer-wrap"><img id="viewer-img" alt="page"><div class="hl" id="viewer-hl" hidden></div></div>
-      <aside><div class="legend" style="margin-bottom:6px">Texte lu sur la page</div><div class="mono" id="viewer-text" style="max-height:none"></div></aside>
+      <aside><div class="viewer-lu" id="viewer-lu" hidden></div><div class="legend" style="margin-bottom:6px">Texte lu sur la page</div><div class="mono" id="viewer-text" style="max-height:none"></div></aside>
     </div>
   </div>
 </div>
 <script src="/static/lignes.js"></script>
+<script src="/static/verifier.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
