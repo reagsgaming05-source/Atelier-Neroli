@@ -174,6 +174,42 @@ def test_camp_rubriques_kept_course_rubriques_folded_to_autre():
     assert d.rows[0].rubrique == "Autre"
 
 
+def test_cuisinier_a_sa_propre_ligne_en_regle_de_trois():
+    """R5 : le salaire et les honoraires du cuisinier ont leur propre ligne « Cuisinier », en règle de
+    trois, la dernière comme sur le décompte fait à la main ; ses achats de nourriture restent dans
+    « Nourriture ». 1000.00 ÷ 41 × 5 = 121.95."""
+    d = dossier([piece(10, kind="facture", total=1000.0, rubrique="Cuisinier"),
+                 piece(1, kind="facture", total=763.4, rubrique="Nourriture"),
+                 piece(3, kind="facture", total=4775.0, rubrique="Hébergement")], titres=5, eleves=34, autres=2, type_activite="camp")
+    assert [(r.rubrique, r.mode, r.libelle) for r in d.rows] == [
+        ("Nourriture", "prorata", "Pce 1"), ("Hébergement", "prorata", "Pce 3"), ("Cuisinier", "prorata", "Pce 10")]
+    # un décompte gardé avec l'ancien nom « Cuisinière » retrouve la ligne, au lieu de tomber dans « Autre »
+    d.pieces[0].rubrique = "Cuisinière"
+    compute_rows(d)
+    assert d.rows[-1].rubrique == "Cuisinier"
+
+
+def test_voiture_de_camp_en_entier_une_seule_la_plus_chere():
+    """R6 : frais de l'enseignant·e qui a pris sa voiture : sa propre ligne « Voiture de camp », en
+    saisie directe, montant entier. Une seule par décompte : la plus chère, les autres exclues."""
+    d = dossier([piece(8, kind="facture", total=56.0, rubrique="Voiture de camp"),
+                 piece(9, kind="facture", total=84.5, rubrique="Voiture de camp"),
+                 piece(4, kind="facture", total=1260.0, rubrique="Transport")], titres=5, eleves=34, autres=2, type_activite="camp")
+    assert [(r.rubrique, r.mode, r.libelle, r.cout_direct) for r in d.rows] == [
+        ("Transport", "prorata", "Pce 4", None), ("Voiture de camp", "direct", "Pce 9", 84.5)]
+    assert not d.pieces[0].include and "une seule par décompte" in d.pieces[0].exclusion_reason and "n° 9" in d.pieces[0].exclusion_reason
+    # recochée à la main : toujours une seule comptée, et la page le dit
+    d.pieces[0].include = True
+    compute_rows(d)
+    assert [r.cout_direct for r in d.rows if r.rubrique == "Voiture de camp"] == [84.5]
+    assert any("une seule voiture de camp" in w for w in d.warnings)
+    assert "la plus chère, n° 9" in d.resultats[8].texte
+    # la voiture se compte en entier même si la pièce était en règle de trois
+    d.pieces[0].include, d.pieces[1].include, d.pieces[0].mode = True, False, "prorata"
+    compute_rows(d)
+    assert [(r.mode, r.cout_direct) for r in d.rows if r.rubrique == "Voiture de camp"] == [("direct", 56.0)]
+
+
 def test_round_005():
     assert round_005(34.07) == 34.05
     assert round_005(34.08) == 34.10

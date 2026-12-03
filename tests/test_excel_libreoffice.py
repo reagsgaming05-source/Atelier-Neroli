@@ -155,19 +155,21 @@ def test_decomptes_de_la_forme_des_vrais(tmp_path):
     voyage = dossier("voyage", pieces, titres=2, eleves=23, type_activite="camp", taux_eur_chf=0.9231)
 
     # Camp de ski, 34 élèves, 5 titré·e·s, 2 non titré·e·s : sept tickets de courses sous la pièce 1,
-    # deux cafés des enseignant·e·s en direct (pièce 2), hébergement, car, location de voiture en
-    # direct (pièce 8), forfaits de ski en direct (5 × 48.60), une activité, la cuisinière (pièce 10,
-    # en Nourriture selon la règle 5). (22.90 + 61.00 + 243.00) + (3242.95 + 4650 + 1185 + 320) ÷ 41 × 5
-    # = 1472.9915 → 1473.00.
+    # deux cafés des seul·e·s enseignant·e·s comptés en entier (pièce 2), hébergement, car, voiture de
+    # camp (pièce 8, en entier), forfaits de ski en direct (5 × 48.60), une activité, le cuisinier
+    # (pièce 10, sa propre ligne en règle de trois). (22.90 + 61.00 + 243.00) + (2292.95 + 4650 + 1185
+    # + 320 + 950) ÷ 41 × 5 = 1472.9915 → 1473.00.
     courses = [piece(i, total=m, rubrique="Nourriture") for i, m in enumerate((741.20, 1012.35, 72.40, 188.90, 79.15, 90.25, 108.70), start=101)]
+    cafes = [piece(i, total=m, rubrique="Nourriture", mode="entier") for i, m in ((201, 4.20), (202, 18.70))]
     for p in courses:
         p.numero = "1"
-    camp = dossier("camp_ski", courses + [
-        piece(2, kind="billet", fares=[fare("plein", 1, 4.20), fare("plein", 1, 18.70)], total=22.90, rubrique="Nourriture"),
+    for p in cafes:
+        p.numero = "2"
+    camp = dossier("camp_ski", courses + cafes + [
         piece(3, total=4650.0, rubrique="Hébergement"), piece(4, total=1185.0, rubrique="Transport"),
-        piece(8, kind="billet", fares=[fare("plein", 1, 61.0)], total=61.0, rubrique="Autre"),
+        piece(8, total=61.0, rubrique="Voiture de camp"),
         piece(6, kind="billet", fares=[fare("plein", 5, 48.6), fare("enfant", 34, 40.0)], total=1603.0),
-        piece(11, total=320.0), piece(10, total=950.0, rubrique="Nourriture"),
+        piece(11, total=320.0), piece(10, total=950.0, rubrique="Cuisinier"),
     ], titres=5, eleves=34, autres=2, type_activite="camp")
 
     feuilles = recalcule([voyage, camp], tmp_path)
@@ -181,3 +183,15 @@ def test_decomptes_de_la_forme_des_vrais(tmp_path):
     assert lignes["Pces 31-32 (1395.40+1388.15)"] == ("Hébergement", 2783.55, 222.684)
     assert lignes["Pces 3+20-28+37-38 (91.20+268.75+(200.00x0.9231)+247.30+79.60+88.45+139.90+82.10+298.65+97.40+612.80+1380.00)"] == (
         "Activité", 3570.77, 285.6616)
+    # le camp : les lignes du décompte fait à la main, dans son ordre
+    ws = feuilles["camp_ski"]
+    assert [(ws.cell(r, 2).value, ws.cell(r, 3).value, round(ws.cell(r, 10).value, 2)) for r in range(12, 20)] == [
+        ("Nourriture", "Pce 2 (4.20+18.70)", 22.9),
+        ("Nourriture", "Pce 1 (741.20+1012.35+72.40+188.90+79.15+90.25+108.70)", 279.63),
+        ("Hébergement", "Pce 3", 567.07),
+        ("Transport", "Pce 4", 144.51),
+        ("Voiture de camp", "Pce 8", 61.0),
+        ("Activité", "Pce 6 (5*48.60)", 243.0),
+        ("Activité", "Pce 11", 39.02),
+        ("Cuisinier", "Pce 10", 115.85),
+    ]

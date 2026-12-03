@@ -22,6 +22,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
 from .models import (
+    RUBRIQUE_CUISINIER,
+    RUBRIQUE_VOITURE,
     RUBRIQUES_CAMP,
     RUBRIQUES_COURSE,
     DecompteRow,
@@ -54,11 +56,39 @@ def rubriques_for(type_activite: str) -> list[str]:
     return RUBRIQUES_CAMP if type_activite == "camp" else RUBRIQUES_COURSE
 
 
+# ancien nom d'une rubrique (décompte gardé sur ce PC avant le changement) → nom actuel
+RUBRIQUES_RENOMMEES = {"Cuisinière": RUBRIQUE_CUISINIER}
+
+
 def normalize_rubrique(rubrique: str, type_activite: str) -> str:
     allowed = rubriques_for(type_activite)
+    rubrique = RUBRIQUES_RENOMMEES.get(rubrique, rubrique)
     if rubrique in allowed:
         return rubrique
     return "Autre"
+
+
+def _mode_piece(p: Piece, rub: str) -> str:
+    """Calcul d'une pièce : la voiture de camp se compte toujours en entier (règle confirmée)."""
+    return "entier" if rub == RUBRIQUE_VOITURE else p.mode
+
+
+def _montant_chf(p: Piece, dossier: Dossier) -> float:
+    """Montant retenu d'une pièce en CHF, pour comparer des pièces entre elles (0 s'il est inconnu)."""
+    montant = _montant_retenu(p)
+    if montant is None:
+        return 0.0
+    if p.currency == "EUR":
+        rate = _eur_rate_for(p, dossier)
+        return montant * rate if rate else 0.0
+    return montant
+
+
+def _voiture_comptee(dossier: Dossier, pieces: list[Piece]) -> Optional[Piece]:
+    """Une seule voiture de camp par décompte, même si plusieurs enseignant·e·s ont pris la leur : la
+    plus chère, pour favoriser la commune (règle confirmée)."""
+    voitures = [p for p in pieces if normalize_rubrique(p.rubrique, dossier.type_activite) == RUBRIQUE_VOITURE]
+    return max(voitures, key=lambda p: _montant_chf(p, dossier)) if voitures else None
 
 
 # ---------------------------------------------------------------------------
@@ -95,8 +125,13 @@ def propose(dossier: Dossier) -> None:
         adults = p.adult_fares()
         invites = [f for f in p.fares if f.category == "invite"]
         kids = [f for f in p.fares if f.category == "enfant"]
-        if p.mode == "entier":
-            # dépense des seul·e·s enseignant·e·s, désignée à la lecture : comptée en entier
+        if p.rubrique == RUBRIQUE_VOITURE:
+            p.mode = "entier"
+        elif p.rubrique == RUBRIQUE_CUISINIER:
+            p.mode = "prorata"  # sa propre ligne, en règle de trois
+        if p.mode == "entier" or p.rubrique == RUBRIQUE_CUISINIER:
+            # dépense des seul·e·s enseignant·e·s, désignée à la lecture, ou voiture de camp : comptée
+            # en entier ; salaire ou honoraires du cuisinier : partagés
             p.include = _montant_retenu(p) is not None
             p.exclusion_reason = None if p.include else "Montant total illisible : à saisir ou à exclure"
         elif adults:
@@ -145,6 +180,12 @@ def propose(dossier: Dossier) -> None:
             if p.rate:
                 dossier.taux_eur_chf = p.rate
                 break
+    comptee = _voiture_comptee(dossier, [p for p in dossier.pieces if p.include])
+    for p in dossier.pieces:
+        if p.include and comptee is not None and p is not comptee and p.rubrique == RUBRIQUE_VOITURE:
+            p.include = False
+            p.exclusion_reason = (f"Voiture de camp : une seule par décompte, la plus chère est gardée "
+                                  f"(n° {comptee.numero or '?'}, {_fmt(_montant_chf(comptee, dossier))})")
 
 
 # ---------------------------------------------------------------------------
@@ -347,6 +388,7 @@ def compute_rows(dossier: Dossier) -> None:
     # et comme un doute : c'est la règle appliquée normalement, et elle se lit sur le billet.
     resultats: dict[int, ResultatPiece] = {}
     groups: "OrderedDict[tuple[str, str], dict]" = OrderedDict()
+    voiture = _voiture_comptee(dossier, [p for p in dossier.pieces if p.include])
     for p in dossier.pieces:
         if not p.include:
             continue
@@ -357,6 +399,10 @@ def compute_rows(dossier: Dossier) -> None:
         if not p.numero:
             warnings.append("[calcul] Un justificatif compté est sans numéro : écrivez le n° inscrit sur le ticket (section 3).")
         rub = normalize_rubrique(p.rubrique, dossier.type_activite)
+        if rub == RUBRIQUE_VOITURE and p is not voiture:
+            warnings.append(f"[calcul] Justificatif n° {num} : une seule voiture de camp par décompte, la plus chère (n° {voiture.numero or '?'}) est comptée.")
+            resultats[p.id] = ResultatPiece(texte=f"une seule voiture de camp par décompte : la plus chère, n° {voiture.numero or '?'}, est comptée.")
+            continue
         rate = _eur_rate_for(p, dossier)
         # (un tarif en EUR sur un billet lu en CHF faisait échouer tout le recalcul : « Le calcul
         # n'a pas pu être refait », faute de taux pour le convertir)
@@ -364,7 +410,7 @@ def compute_rows(dossier: Dossier) -> None:
             warnings.append(f"[calcul] Justificatif n° {num} en EUR sans taux de change : non compté. Indiquez le taux EUR → CHF (section 2).")
             resultats[p.id] = ResultatPiece(texte="indiquez le taux EUR → CHF (section 2).")
             continue
-        mode = p.mode
+        mode = _mode_piece(p, rub)
         if mode == "direct":
             taken = take_adult_fares(p.fares, n)
             adults_on_ticket = sum(f.qty for f in p.adult_fares())
@@ -388,7 +434,7 @@ def compute_rows(dossier: Dossier) -> None:
                 continue
             warnings.append(f"[calcul] Justificatif n° {num} : aucun tarif adulte lisible, son total ({_fmt(p.total)}) est partagé en règle de trois.")
             mode = "prorata"
-        avant = "Aucun tarif adulte lisible, le total est partagé : " if mode != p.mode else ""
+        avant = "Aucun tarif adulte lisible, le total est partagé : " if mode != _mode_piece(p, rub) else ""
         montant = _montant_retenu(p)
         if montant is None:
             warnings.append(f"[calcul] Justificatif n° {num} : total illisible, non compté.")

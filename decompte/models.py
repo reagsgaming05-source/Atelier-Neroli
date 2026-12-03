@@ -87,7 +87,13 @@ PieceMode = Literal["direct", "prorata", "entier"]
 # grosses courses pour la classe y vont, pas dans « Autre ». Le modèle n'impose rien —
 # excel.py écrit le nom de la rubrique dans la colonne B, ligne par ligne.
 RUBRIQUES_COURSE = ["Transport", "Activité", "Nourriture", "Autre"]
-RUBRIQUES_CAMP = ["Nourriture", "Hébergement", "Transport", "Activité", "Autre", "Cuisinière"]
+# Camp (règles confirmées) : « Cuisinier » a sa propre ligne, en règle de trois — son salaire et ses
+# honoraires ; les achats de nourriture, même faits par lui, restent dans « Nourriture ». « Voiture de
+# camp » : les frais de l'enseignant·e qui a pris sa propre voiture, comptés en entier, une seule par
+# décompte. Ordre des lignes : celui des décomptes faits à la main.
+RUBRIQUES_CAMP = ["Nourriture", "Hébergement", "Transport", "Voiture de camp", "Activité", "Autre", "Cuisinier"]
+RUBRIQUE_CUISINIER = "Cuisinier"
+RUBRIQUE_VOITURE = "Voiture de camp"
 
 
 class FareLine(BaseModel):
