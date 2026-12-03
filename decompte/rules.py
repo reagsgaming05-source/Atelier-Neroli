@@ -193,20 +193,20 @@ def _eur_rate_for(piece: Piece, dossier: Dossier) -> Optional[float]:
         return piece.total_chf / piece.total
     if piece.rate:
         return piece.rate
-    for other in dossier.pieces:
-        # reçu de carte / relevé mentionnant le même montant EUR avec sa contre-valeur CHF
-        # (deux totaux illisibles ne sont pas « le même montant » : sans ce garde-fou, une division
-        # par None faisait échouer le recalcul et l'export)
-        if (
-            other is not piece
-            and other.currency == "EUR"
-            and other.total
-            and piece.total is not None
-            and other.total == piece.total
-            and other.total_chf
-        ):
-            return other.total_chf / other.total
-        if other is not piece and other.kind in ("recu_carte", "taux_change") and other.rate:
+    autres = [o for o in dossier.pieces if o is not piece]
+    # D'abord le montant CHF réellement débité pour ce même montant en EUR : reçu de carte, relevé
+    # bancaire (« EUR 325.00 au cours de 0.9287 … = 306.36 », frais compris). C'est lui que retient
+    # un décompte fait à la main. Il passait après le premier taux venu : une pièce « taux de
+    # change » placée plus haut dans le dossier l'emportait, et la facture était convertie à ce taux
+    # au lieu du montant payé. (Deux totaux illisibles ne sont pas « le même montant » : sans ce
+    # garde-fou, une division par None faisait échouer le recalcul et l'export.)
+    if piece.currency == "EUR" and piece.total is not None:
+        for other in autres:
+            if other.currency == "EUR" and other.total and other.total == piece.total and other.total_chf:
+                return other.total_chf / other.total
+    # sinon le taux d'une pièce « taux de change » ou d'un reçu de carte
+    for other in autres:
+        if other.kind in ("recu_carte", "taux_change") and other.rate:
             return other.rate
     return dossier.taux_eur_chf
 

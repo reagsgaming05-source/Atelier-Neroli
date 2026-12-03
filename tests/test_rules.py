@@ -219,3 +219,18 @@ def test_tarif_en_eur_sur_un_billet_lu_en_chf_ne_fait_plus_echouer_le_calcul():
     d = dossier([billet], titres=2, eleves=20, autres=0, taux_eur_chf=0.95)
     assert [(r.libelle, r.cout_direct) for r in d.rows] == [("2*10.00 EUR*0.9500 (Pce 1)", 19.0)]
     assert d.total == 19.0
+
+
+def test_eur_le_montant_chf_debite_passe_avant_un_taux_general():
+    """Facture de 45.00 EUR ; le relevé de la carte (même montant) dit 42.30 CHF débités ; une pièce
+    « taux de change » à 0.95 est classée plus haut dans le dossier. Le montant payé est 42.30 : le
+    logiciel prenait le premier taux venu, 45.00 × 0.95 = 42.75."""
+    d = dossier([piece(1, kind="taux_change", total=1.0, currency="EUR", rate=0.95, rubrique="Autre"),
+                 piece(2, kind="facture", total=45.0, currency="EUR", rubrique="Activité"),
+                 piece(3, kind="recu_carte", total=45.0, currency="EUR", total_chf=42.30, rubrique="Autre")],
+                titres=2, eleves=18, autres=0)
+    assert [(r.cout_total, r.libelle) for r in d.rows] == [(42.3, "45.00 EUR*0.9400 = 42.30 CHF (Pce 2)")]
+    # une autre facture en EUR, sans relevé : le taux de la pièce « taux de change »
+    d = dossier([piece(1, kind="taux_change", total=1.0, currency="EUR", rate=0.95, rubrique="Autre"),
+                 piece(2, kind="facture", total=40.0, currency="EUR", rubrique="Activité")], titres=2, eleves=18, autres=0)
+    assert d.rows[0].cout_total == 38.0
