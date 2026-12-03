@@ -79,6 +79,14 @@ button.lien { border: none; background: none; box-shadow: none; padding: 0; colo
 .aide-num { font-size: 12px; color: #7a4f10; margin-bottom: 6px; }
 .aide-num:empty { display: none; }
 .piece .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 12px; }
+.piece .fields .f.partie { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 4px; }
+.deductions { margin-top: 6px; font-size: 12.5px; }
+.deductions:empty { display: none; }
+.deduction { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.deduction input, .deduction select { font: inherit; padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px; }
+.deduction input.montant { width: 84px; }
+.deduction input.taux { width: 110px; }
+.deduction input.motif { flex: 1; min-width: 140px; }
 .fares { margin-top: 8px; }
 .fares table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
 .fares th { text-align: left; color: var(--muted); font-weight: 500; padding: 2px 6px; border-bottom: 1px solid var(--line); }

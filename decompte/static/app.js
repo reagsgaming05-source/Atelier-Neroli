@@ -560,13 +560,36 @@
       ...(p.currency === "EUR" ? [f("Montant débité en CHF (ticket ou relevé, frais compris)", "total_chf", { type: "number" }), f("Taux sur le justificatif", "rate", { type: "number" })] : []),
       f("Rubrique du décompte", "rubrique", { select: optionsRubrique(rubs, p.rubrique).map(r => [r, r]) }),
       f("Calcul", "mode", { select: modesDu() }),
-      // une partie seulement de la facture (la visite guidée, pas les entrées des élèves)
+      // une partie seulement de la facture (la visite guidée, pas les entrées des élèves), avec son
+      // propre taux en EUR, comme à la main : « (200x0.9231) »
       ...(p.montant_retenu != null || p._partie
         ? [el("label", { class: "f" }, [`Partie retenue (${p.currency || "CHF"}, sinon tout)`, el("input", { type: "number", step: "0.01", value: p.montant_retenu ?? "", placeholder: "tout le total",
             title: "Seulement ce qui concerne aussi les enseignant·e·s, par exemple la visite guidée d'une facture qui compte aussi les entrées des élèves. Vide : tout le total.",
-            onchange: (e) => { p.montant_retenu = num(e.target.value); if (p.montant_retenu == null) delete p._partie; onChange(true); } })])]
-        : [el("div", { class: "f partie" }, [el("button", { type: "button", class: "small", title: "Ne compter qu'une partie de ce justificatif, par exemple la visite guidée sans les entrées des élèves", onclick: () => { p._partie = true; renderPieces(); const c = cartes.get(p.id); if (c) { const i = c.carte.querySelector(".fields input[placeholder='tout le total']"); if (i) i.focus(); } } }, "Ne retenir qu'une partie…")])]),
+            onchange: (e) => { p.montant_retenu = num(e.target.value); if (p.montant_retenu == null && p.taux_retenu == null) delete p._partie; onChange(true); } })]),
+          ...(p.currency === "EUR" ? [el("label", { class: "f" }, ["Taux de cette partie (EUR → CHF)", el("input", { type: "number", step: "0.0001", value: p.taux_retenu ?? "", placeholder: "celui du débit",
+            title: "Le taux auquel convertir la partie retenue, par exemple 0.9231 : le libellé écrit « (200x0.9231) ». Vide : le taux du montant débité ou du justificatif.",
+            onchange: (e) => { p.taux_retenu = num(e.target.value); onChange(true); } })])] : [])]
+        : []),
+      // ce qu'on retire de la pièce (les entrées des seuls élèves) : « -(12*0.9415) » en fin de libellé
+      el("div", { class: "f partie" }, [
+        p.montant_retenu != null || p._partie ? null : el("button", { type: "button", class: "small", title: "Ne compter qu'une partie de ce justificatif, par exemple la visite guidée sans les entrées des élèves", onclick: () => { p._partie = true; renderPieces(); const c = cartes.get(p.id); if (c) { const i = c.carte.querySelector(".fields input[placeholder='tout le total']"); if (i) i.focus(); } } }, "Ne retenir qu'une partie…"),
+        el("button", { type: "button", class: "small", title: "Retirer de ce justificatif ce qui ne concerne que les élèves, par exemple 12 € d'entrées : « -(12*0.9415) » dans le libellé, soustrait dans l'Excel",
+          onclick: () => { (p.deductions = p.deductions || []).push({ montant: null, devise: p.currency || "CHF", taux: null, motif: "" }); renderPieces(); const c = cartes.get(p.id); if (c) { const i = [...c.carte.querySelectorAll(".deduction input.montant")].pop(); if (i) i.focus(); } } }, "Retirer un montant…"),
+      ]),
     ]);
+    // montants retirés de la pièce
+    const deductions = el("div", { class: "deductions" });
+    if ((p.deductions || []).length) deductions.append(el("div", { class: "legend" }, "Retiré de ce justificatif (ne concerne que les élèves) :"));
+    for (const d of p.deductions || []) {
+      deductions.append(el("div", { class: "deduction" }, [
+        "−",
+        el("input", { class: "montant", type: "number", step: "0.01", value: d.montant ?? "", placeholder: "montant", "aria-label": "Montant retiré", onchange: (e) => { d.montant = num(e.target.value); onChange(true); } }),
+        el("select", { "aria-label": "Devise du montant retiré", onchange: (e) => { d.devise = e.target.value; onChange(true); renderPieces(); } }, ["CHF", "EUR"].map((v) => el("option", { value: v, selected: (d.devise || "CHF") === v ? "" : null }, v))),
+        d.devise === "EUR" ? el("input", { class: "taux", type: "number", step: "0.0001", value: d.taux ?? "", placeholder: "taux (ex. 0.9415)", "aria-label": "Taux EUR → CHF du montant retiré", onchange: (e) => { d.taux = num(e.target.value); onChange(true); } }) : null,
+        el("input", { class: "motif", value: d.motif || "", placeholder: "motif (ex. entrées des élèves)", "aria-label": "Motif du montant retiré", onchange: (e) => { d.motif = e.target.value; onChange(false); } }),
+        el("button", { type: "button", class: "small danger", "aria-label": "Ne plus retirer ce montant", onclick: () => { p.deductions = p.deductions.filter((x) => x !== d); onChange(true); renderPieces(); } }, "✕"),
+      ]));
+    }
     // tarifs
     const fares = el("div", { class: "fares" });
     const table = el("table", {}, [el("thead", {}, el("tr", {}, ["Qté", "Catégorie", "Prix unitaire", "Libellé lu", ""].map(t => el("th", {}, t)))), el("tbody")]);
@@ -589,7 +612,7 @@
     );
     const notes = el("div", { class: "notes" });
     for (const n of p.notes || []) notes.append(el("div", {}, `• ${n}`));
-    card.append(etat, left, el("div", { class: "body" }, [head, aideNum, exclure, fields, fares, notes]));
+    card.append(etat, left, el("div", { class: "body" }, [head, aideNum, exclure, fields, deductions, fares, notes]));
     cartes.set(p.id, { carte: card, etat, aideNum, num: numInput, form, exclure, cb: includeCb });
     majEtatPiece(p);
     return card;
@@ -821,7 +844,8 @@
       const ligne = (k, v) => [el("dt", {}, k), el("dd", {}, v)];
       lu.append(el("div", { class: "legend", style: "margin-bottom:4px" }, "Ce qui a été retenu"), el("dl", {}, [
         ligne("N°", p.numero || "?"), ligne("Sorte", KINDS[p.kind] || p.kind), ligne("Total", p.total != null ? `${p.currency || "CHF"} ${fmt(p.total)}` : "illisible"),
-        p.montant_retenu != null ? ligne("Partie retenue", `${p.currency || "CHF"} ${fmt(p.montant_retenu)}`) : null,
+        p.montant_retenu != null ? ligne("Partie retenue", `${p.currency || "CHF"} ${fmt(p.montant_retenu)}${p.taux_retenu ? ` au taux ${p.taux_retenu}` : ""}`) : null,
+        (p.deductions || []).some((d) => d.montant) ? ligne("Retiré", p.deductions.filter((d) => d.montant).map((d) => `${d.devise || "CHF"} ${fmt(d.montant)}${d.devise === "EUR" && d.taux ? ` au taux ${d.taux}` : ""}${d.motif ? ` (${d.motif})` : ""}`).join(", ")) : null,
         p.currency === "EUR" ? ligne("Débité en CHF", p.total_chf != null ? fmt(p.total_chf) : "–") : null,
         ligne("Rubrique", p.rubrique), ligne("Calcul", MODE_COURT[p.mode] || p.mode),
         ligne("Compté", p.include ? (res && res.texte ? `oui — ${res.texte}` : "oui") : `non${p.exclusion_reason ? ` — ${p.exclusion_reason}` : ""}`),
