@@ -232,6 +232,14 @@ def test_total_arrondi_comme_mround_de_l_excel():
     assert [round_005(x) for x in (0.025, 12.125, 2.675, 0.075, 34.07, 34.075, 1.0249999, 46.2)] == [0.05, 12.15, 2.7, 0.1, 34.05, 34.1, 1.0, 46.2]
 
 
+def test_montant_retouche_a_trois_decimales_compte_comme_dans_l_excel():
+    """Montant payé retouché à la main : 10.045. L'Excel écrit 10.05 en H (au centime) et partage
+    10.05 ÷ 2 × 1 = 5.025 → 5.05 ; le logiciel partageait 10.045 → 5.0225 → 5.00."""
+    d = Dossier(id="t", effectifs=Effectifs(eleves=1, enseignants_dgeo=1),
+                rows=[DecompteRow(rubrique="Activité", libelle="Pce 1", mode="prorata", cout_total=10.045)])
+    assert compute_total(d) == 5.05
+
+
 def test_centimes_arrondis_comme_round_de_l_excel():
     # 1 × 10.10 EUR × 0.95 = 9.595 : ROUND(…;2) donne 9.60 dans l'Excel, Python rendait 9.59
     d = dossier([piece(1, fares=[fare("plein", 1, 10.10, "EUR")], total=10.10, currency="EUR")], titres=1, eleves=20, autres=0, taux_eur_chf=0.95)

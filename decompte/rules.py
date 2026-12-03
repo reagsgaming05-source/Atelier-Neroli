@@ -436,7 +436,9 @@ def row_amount_etat(row: DecompteRow, dossier: Dossier) -> float:
     eff = dossier.effectifs
     if eff.total == 0 or row.cout_total is None:
         return 0.0
-    return row.cout_total / eff.total * eff.titres
+    # le montant tel que l'Excel l'écrit en H, au centime : un montant retouché à la main avec trois
+    # décimales (10.045) était partagé tel quel ici, mais arrondi (10.05) dans l'Excel
+    return arrondi(row.cout_total) / eff.total * eff.titres
 
 
 def round_005(x: float) -> float:
