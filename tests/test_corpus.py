@@ -133,7 +133,8 @@ def test_course_d_ecole_cochee_n_est_pas_un_camp(tmp_path):
 
     d = tous_les_dossiers()[0]  # course d'école, case « Course d'école » cochée
     form = pages_sans_ocr(d, tmp_path)[0]
-    assert "course" in normalize(parse_form([form])["type_activite_texte"])
+    texte = normalize(parse_form([form])["type_activite_texte"])
+    assert "course" in texte and "camp" not in texte, texte
 
 
 # ---------------------------------------------------------------------------

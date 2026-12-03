@@ -505,7 +505,8 @@ def parse_expense_table(fp: FormPages) -> tuple[list[FormExpense], Optional[floa
             # En-tête « N° pièce » non lu (case encadrée) : le numéro est le dernier nombre avant le
             # premier montant de la ligne, « Tickets cash et montant midi 4à7 40.30 ». Sans cela,
             # aucun n° du formulaire n'était lu.
-            m_amt = AMOUNT_RE.search(l.text)
+            # premier montant d'un seul mot : « 9 à 11 400.30 » n'est pas « 11'400.30 »
+            m_amt = re.search(r"(?<!\S)(?:\d{1,3}(?:['’]\d{3})+|\d+)[.,]\d{2}(?!\S)", l.text)
             avant = re.sub(r"\bCHF\b", "", l.text[: m_amt.start()] if m_amt else l.text).strip(" |=_-")
             m_num = NUM_PIECES_FIN_RE.search(avant)
             if m_num:
@@ -523,6 +524,12 @@ def parse_expense_table(fp: FormPages) -> tuple[list[FormExpense], Optional[floa
             txt = " ".join(w.text for w in cells.get(k, []))
             if "#" in txt:
                 return None
+            # un montant d'un seul mot d'abord : le n° de pièce tombé dans la case (« 37 648.34 »)
+            # se lisait sinon comme 37'648.34, l'espace pris pour un séparateur de milliers
+            for w in cells.get(k, []):
+                m1 = AMOUNT_RE.fullmatch(w.text.strip(" |"))
+                if m1:
+                    return parse_amount(m1.group(0))
             m = AMOUNT_RE.search(txt)
             return parse_amount(m.group(0)) if m else None
 

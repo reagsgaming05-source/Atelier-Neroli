@@ -10,8 +10,11 @@ from pathlib import Path
 from .forms import is_form_page, parse_form
 from .models import Block, Dossier, PageData, Piece
 from .ocr import load_pages
-from .pieces import analyse_block, est_suite, find_amounts, is_releve, motif_hors_depense, operations_releve
-from .rules import compute_rows, numeroter, propose
+from .pieces import (
+    analyse_block, est_recap_voyage, est_suite, find_amounts, guess_rubrique, is_releve, lire_voyage_groupe, motif_hors_depense,
+    operations_releve, suite_recap_voyage,
+)
+from .rules import _chf_debite, compute_rows, numeroter, propose
 from .segment import normalize, segment_page
 
 log = logging.getLogger(__name__)
@@ -113,8 +116,14 @@ def analyse_pdf(
     ecarter_hors_depenses(dossier)
     montants_chf_des_releves(dossier)
     ecarter_factures_refacturees(dossier)
+    renumeroter(dossier)
     rapprocher_du_formulaire(dossier)
+    voyages_de_groupe(dossier)
+    for p in dossier.pieces:  # les annexes repérées en dernier n'ont pas de n° non plus
+        if (p.exclusion_reason or "").startswith(MOTIFS_ANNEXE):
+            p.numero = ""
     ecarter_eleves_seulement(dossier)
+    indices_de_quantite(dossier)
     compute_rows(dossier)
     return dossier
 
@@ -126,6 +135,36 @@ def _chf(p: Piece, dossier: Dossier) -> float | None:
     if p.currency == "EUR":
         return p.total_chf
     return round(p.total, 2)
+
+
+def _ligne_deja_lue(a: float, dossier: Dossier) -> bool:
+    """Ce montant du formulaire est déjà celui d'une pièce lue (on ne le donne pas à une autre)."""
+    return any(q.include and _chf(q, dossier) is not None and abs(_chf(q, dossier) - a) <= 0.011 for q in dossier.pieces)
+
+
+CATEGORIES_FORMULAIRE = {"Nourriture": "Nourriture", "Hébergement": "Hébergement", "Transport": "Transport"}
+
+
+def _rubrique_du_formulaire(p: Piece, e) -> None:
+    """La catégorie du formulaire (Nourriture, Hébergement, Transport, Divers) l'emporte sur un
+    mot-clé de la pièce ; « Divers » contredit Nourriture, Hébergement ou Transport : Activité."""
+    if p.rubrique in ("Cuisinier", "Voiture de camp"):
+        return  # lus sur la pièce elle-même (salaire du cuisinier, frais de voiture) : ils priment
+    rub = CATEGORIES_FORMULAIRE.get(e.categorie)
+    if e.categorie == "Divers" and p.rubrique in ("Nourriture", "Hébergement", "Transport", "Autre"):
+        rub = "Activité"
+    if rub and rub != p.rubrique:
+        p.notes.append(f"Rubrique « {rub} » d'après le formulaire (au lieu de « {p.rubrique} »).")
+        p.rubrique = rub
+
+
+def _page_source(p: Piece) -> int:
+    """Page du relevé qui a donné le montant CHF d'une pièce (sinon sa propre page)."""
+    for n in p.notes:
+        m = re.search(r"relevé de paiement \(page (\d+)\)", n)
+        if m:
+            return int(m.group(1))
+    return p.page
 
 
 def _chf_estime(p: Piece, dossier: Dossier) -> float | None:
@@ -238,6 +277,8 @@ def rapprocher_du_formulaire(dossier: Dossier) -> None:
             continue
         e, nums = ok[0]
         desc = e.descriptif or e.categorie
+        if p.include:
+            _rubrique_du_formulaire(p, e)
         if len(nums) == 1 and nums[0] not in pris:
             pris.add(nums[0])
             porteurs.add(p.id)
@@ -252,12 +293,108 @@ def rapprocher_du_formulaire(dossier: Dossier) -> None:
             p.exclusion_reason = f"Ne concerne que les élèves, d'après le formulaire (« {desc} ») : rien pour l'État. Recochez si des enseignant·e·s en ont profité."
 
 
+    # Pièce en EUR sans montant CHF connu : si une seule ligne du formulaire (un seul n°, pas encore
+    # prise) a un montant CHF plausible pour elle (cours de 0.88 à 1.00), elle donne le montant
+    # débité et le n°, à vérifier (« Solde atelier pâtes, 37 : 648.34 » pour une facture de 700.00 EUR).
+    for p in dossier.pieces:
+        if not p.include or p.currency != "EUR" or p.total_chf or not p.total or _chf_debite(p, dossier):
+            continue
+        libres = [(k, e, a, nums) for k, (e, montants, nums) in enumerate(lignes) for a in montants
+                  if len(nums) <= 1 and (not nums or nums[0] not in pris) and k not in lignes_prises and not _ligne_deja_lue(a, dossier)]
+        cands = [c for c in libres if 0.88 * p.total <= c[2] <= 1.0 * p.total]
+        if len({c[2] for c in cands}) != 1:
+            # sinon un mot du descriptif sur la pièce : « Activité Planétarium lundi » ↔ « Planetario »
+            texte = normalize(p.text)
+            cands = [c for c in libres if any(m[:8] in texte for m in re.findall(r"[a-z]{7,}", normalize(c[1].descriptif or ""))
+                                               if m[:8] not in ("activite", "paiement", "payees p"))]
+        if len({c[2] for c in cands}) == 1:
+            k, e, a, nums = cands[0]
+            lignes_prises.add(k)
+            p.total_chf = a
+            if nums:
+                pris.add(nums[0])
+                porteurs.add(p.id)
+                p.numero = nums[0]
+            _rubrique_du_formulaire(p, e)
+            p.notes = [n for n in p.notes if not n.startswith("Pièce en EUR")]
+            p.notes.append(f"Montant CHF {a:.2f}" + (f" et n° {nums[0]}" if nums else "")
+                           + f" d'après le formulaire (« {e.descriptif or e.categorie} ») : vérifiez.")
+    # Ligne du formulaire pour plusieurs pièces (« Tickets carte EC, 9 à 19, 1957.80 ») : une suite
+    # de pièces consécutives, autant que de n°, dont les montants CHF font ce total (à 5 ct près),
+    # reçoit ces n° dans l'ordre.
+    comptees = [p for p in dossier.pieces if p.include and _chf(p, dossier) is not None]
+    for e, montants, nums in lignes:
+        if len(nums) < 2 or any(n in pris for n in nums):
+            continue
+        k = len(nums)
+        for a in montants:
+            suites = [comptees[i:i + k] for i in range(len(comptees) - k + 1)
+                      if not any(q.id in porteurs for q in comptees[i:i + k])
+                      and abs(sum(_chf(q, dossier) for q in comptees[i:i + k]) - a) <= 0.05]
+            if len(suites) == 1:
+                # dans l'ordre du papier : un ticket lu sur sa page prend la place de son relevé
+                for q, n in zip(sorted(suites[0], key=_page_source), nums):
+                    q.numero = n
+                    porteurs.add(q.id)
+                    pris.add(n)
+                    q.notes.append(f"N° {n} d'après le formulaire (« {e.descriptif or e.categorie} », {k} pièces, total {a:.2f}).")
+                break
     # Un n° repris du formulaire ne doit pas rester en double sur une autre pièce numérotée par
     # ordre de lecture : celle-ci perd son n°, et la page demande de l'écrire d'après le papier.
     for p in dossier.pieces:
         if p.numero in pris and p.id not in porteurs:
             p.notes.append(f"Le n° {p.numero} proposé par ordre de lecture est celui d'une autre pièce d'après le formulaire : écrivez le n° du papier.")
             p.numero = ""
+
+
+QTE_LIGNE_RE = re.compile(r"^\s*(\d{1,3})\s*[xX×]?\s+([A-Za-zÀ-ÿ][^\d]{2,40}?)\s+(\d+[.,]\d{2})\b")
+
+
+COUVERTS_RE = re.compile(r"couverts?\s*:?\s*(\d{1,3})\b|^(?!.*couverts?\s*:?\s*\d)(?:.*\D)?(\d{1,3})\s*couverts?\b")
+
+
+def indices_de_quantite(dossier: Dossier) -> None:
+    """Règle confirmée : sur un ticket sans annotation, comparer la quantité aux effectifs.
+
+    * toutes les quantités = le nombre de titré·e·s (2 menus, 2 cafés) : les profs seulement →
+      comptée en entier (saisie directe) ;
+    * la plus grande quantité ≤ le nombre d'élèves (17 gobelets pour 23 élèves) : les élèves
+      seulement → écartée ;
+    * plus que le nombre d'élèves (24 couverts pour 22 élèves) : les profs en ont pris aussi →
+      règle de trois.
+    Le motif est écrit sur la pièce ; la case « compter » et le mode de calcul restent à un clic."""
+    eff = dossier.effectifs
+    titres, eleves = eff.titres, eff.eleves
+    if not titres or not eleves:
+        return
+    for p in dossier.pieces:
+        if (not p.include or p.mode != "prorata" or p.kind != "billet" or p.rubrique not in ("Nourriture", "Activité")
+                or is_releve(normalize(p.text))):
+            continue
+        qtes = []
+        for l in p.text.split("\n"):
+            m = QTE_LIGNE_RE.match(l)
+            if m:
+                qtes.append((int(m.group(1)), m.group(2).strip(" .:-")))
+            mc = COUVERTS_RE.search(normalize(l))
+            if mc:
+                qtes.append((int(mc.group(1) or mc.group(2)), "couverts"))
+        if not qtes:
+            continue
+        couverts = [q for q, quoi in qtes if quoi == "couverts"]
+        # les personnes servies : les couverts s'ils sont imprimés, sinon la somme des quantités
+        # (« 23 menus enfant » + « 2 plats du jour » = 25 personnes, pas 23)
+        q_max = max(couverts) if couverts else sum(q for q, _ in qtes)
+        quoi = "couverts" if couverts else " + ".join(f"{q} {t}" for q, t in qtes)[:60]
+        if not couverts and all(q == titres for q, _ in qtes):
+            q_max, quoi = titres, qtes[0][1]
+            p.mode = "entier"  # type: ignore[assignment]
+            p.notes.append(f"« {titres} {quoi} » = {titres} enseignant·e·s titré·e·s : les profs seulement → compté en entier (à confirmer).")
+        elif titres < q_max <= eleves:
+            p.include = False
+            p.exclusion_reason = f"{q_max} ({quoi}) pour {eleves} élèves : les élèves seulement → écarté (à confirmer ; recochez si les profs en ont pris)."
+        elif q_max > eleves:
+            p.notes.append(f"{q_max} ({quoi}) pour {eleves} élèves : les profs en ont pris aussi → règle de trois.")
 
 
 def ecarter_eleves_seulement(dossier: Dossier) -> None:
@@ -311,7 +448,8 @@ def lire_pieces(pages: list[PageData]) -> list[Piece]:
             n = _norm_block(block)
             if (
                 i == 0 and dernier is not None and pieces and dernier.page < p.number
-                and est_suite(n) and not is_releve(n) and not is_releve(_norm_block(dernier))
+                and (est_suite(n) or (est_recap_voyage(_norm_block(dernier)) and suite_recap_voyage(n)))
+                and not is_releve(n) and not is_releve(_norm_block(dernier))
                 and pieces[-1].kind not in ("recepisse", "recu_carte", "taux_change")
             ):
                 fusion = Block(page=dernier.page, bbox=dernier.bbox, lines=dernier.lines + block.lines)
@@ -375,9 +513,19 @@ def montants_chf_des_releves(dossier: Dossier) -> None:
                 for o in lus))
     if not ops:
         return
+    # Tickets collés bord à bord sur une page (dix tickets italiens, certains de travers) : lus en
+    # un seul bloc, ils donnent un total qui n'est celui d'aucun ticket. Quand ce bloc n'est pas un
+    # ticket seul, il est écarté ; les tickets payés par carte sont repris par leur relevé, plus bas.
+    for p in dossier.pieces:
+        if p.include and p.currency == "EUR" and _plusieurs_tickets(p.text):
+            p.include = False
+            p.exclusion_reason = (
+                "Plusieurs tickets collés lus ensemble (le total lu n'est celui d'aucun) : les tickets payés par carte "
+                "sont comptés d'après leur relevé de paiement ; ajoutez les autres à la main"
+            )
     pris: set[int] = set()
     for p in dossier.pieces:
-        if p.currency != "EUR" or p.total is None or is_releve(normalize(p.text)):
+        if not p.include or p.currency != "EUR" or p.total is None or is_releve(normalize(p.text)):
             continue
         cands = [(i, q, op) for i, (q, op) in enumerate(ops) if i not in pris and abs(op.eur - p.total) < 0.005]
         if not cands:
@@ -391,3 +539,126 @@ def montants_chf_des_releves(dossier: Dossier) -> None:
         p.notes.append(f"Montant CHF débité d'après le relevé de paiement (page {q.page}) : EUR {p.total:.2f} = CHF {op.chf:.2f}{doute}.")
         if avant is not None and abs(avant - op.chf) > 0.01:
             p.notes.append(f"Montant CHF lu sur la pièce ({avant:.2f}) différent du débit du relevé ({op.chf:.2f}) : vérifiez lequel est juste.")
+    # Paiement par carte dont le ticket n'a pas été lu seul (collé avec d'autres) : le relevé
+    # (« Justificatif comptable », un achat, un montant) devient la pièce, avec ses montants EUR et
+    # CHF débités. La personne vérifie le ticket papier ; c'est ce montant qu'elle retient.
+    nouvelles: list[tuple[int, Piece]] = []
+    for i, (q, op) in enumerate(ops):
+        if i in pris:
+            continue
+        n = normalize(q.text)
+        if not (CARTE_RE.search(n) and len(operations_releve(q.text.split("\n"))) == 1):
+            continue
+        # rubrique d'après le commerçant seul (lignes après « CARTE NO ») : « au cours de » faisait
+        # d'un repas un « cours », donc une « Activité »
+        commercant = n.split("carte no", 1)[1] if "carte no" in n else ""
+        rub = guess_rubrique(commercant, "autre") if commercant else "Nourriture"
+        if rub not in ("Nourriture", "Transport", "Activité", "Hébergement"):
+            rub = "Nourriture"
+        nouvelles.append((dossier.pieces.index(q) + 1, Piece(
+            id=0, page=q.page, bbox=q.bbox, kind="billet", vendor=q.vendor, date=q.date, currency="EUR", total=op.eur,
+            total_chf=op.chf, rubrique=rub, mode="prorata", include=True, text=q.text,
+            notes=[f"Ticket payé par carte, lu d'après son relevé de paiement (page {q.page}) : EUR {op.eur:.2f} = CHF {op.chf:.2f}"
+                   + ("" if op.exact else " (à vérifier)") + ". Vérifiez le ticket papier et sa rubrique."],
+        )))
+    for k, (pos, piece) in enumerate(nouvelles):
+        dossier.pieces.insert(pos + k, piece)
+    if nouvelles:
+        for k, p in enumerate(dossier.pieces, start=1):
+            p.id = k
+        # Restes des tickets collés sur les pages qui précèdent leurs relevés : sans montant CHF ni
+        # en-tête de ticket, ce sont des morceaux de ces tickets, déjà comptés par leur relevé.
+        premiere = min(q.page for _, q in nouvelles)
+        for p in dossier.pieces:
+            if (p.include and p.kind == "autre" and p.currency == "EUR" and not p.total_chf
+                    and premiere - 6 <= p.page < premiere):
+                p.include = False
+                p.exclusion_reason = (
+                    "Plusieurs tickets collés lus ensemble (morceau sans montant CHF) : les tickets payés par carte "
+                    "sont comptés d'après leur relevé de paiement ; ajoutez les autres à la main"
+                )
+
+
+CARTE_RE = re.compile(r"apple pay|achat/service|achat\b|details de la transaction|paiement par carte|carte no")
+TICKET_FIN_RE = re.compile(r"totale complessivo|importo pagato|documento commerciale|^totale?\b|^importo\b", re.M)
+
+
+def _plusieurs_tickets(text: str) -> bool:
+    """Plusieurs tickets de caisse dans un seul bloc : plusieurs « DOCUMENTO COMMERCIALE », ou
+    plusieurs lignes de total aux montants différents."""
+    n = normalize(text)
+    if n.count("documento commerciale") >= 2 or n.count("totale complessivo") >= 2:
+        return True
+    totaux = set()
+    for l in text.split("\n"):
+        if TICKET_FIN_RE.search(normalize(l)):
+            totaux |= {a.value for a in find_amounts([l])}
+    return len(totaux) >= 3
+
+
+def voyages_de_groupe(dossier: Dossier) -> None:
+    """Récapitulatif CFF d'un voyage de groupe : ses tarifs, trajet par trajet, vont à la pièce du
+    montant facturé (la facture CFF, ou le récapitulatif lui-même) ; les billets de ses trajets,
+    joints derrière (Trenitalia « Payment: Cash »), ne sont pas des pièces de plus."""
+    for r in list(dossier.pieces):
+        if not est_recap_voyage(normalize(r.text)):
+            continue
+        vg = lire_voyage_groupe(r.text.split("\n"))
+        if vg is None or not vg.fares:
+            continue
+        cible = r
+        if vg.facture is not None:
+            autres = [p for p in dossier.pieces if p is not r and p.include and p.total is not None and abs(p.total - vg.facture) < 0.005
+                      and p.page < r.page and p.kind not in ("recepisse", "recu_carte", "taux_change")]
+            if autres:
+                cible = autres[-1]
+                r.include = False
+                r.exclusion_reason = f"Détail des trajets de la pièce de la page {cible.page} (ses tarifs y sont repris) : pas une pièce de plus"
+        cible.fares = vg.fares
+        cible.mode = "direct"
+        cible.include, cible.exclusion_reason = True, None
+        if vg.facture is not None:
+            cible.total = vg.facture
+        cible.notes = [n for n in cible.notes if not n.startswith("Somme des lignes")]
+        cible.notes.append(
+            f"Voyage de groupe : {len(vg.trajets)} trajet(s) du montant facturé"
+            + (f" ({vg.facture:.2f})" if vg.facture is not None else "") + " : "
+            + " ; ".join(f"{a} → {b}" for a, b, _ in vg.trajets)
+            + ". Tarifs adultes retenus trajet par trajet."
+        )
+        # billets des trajets joints derrière
+        for p in dossier.pieces:
+            if p is cible or p is r or not p.include or p.page <= r.page or p.page > r.page + 25:
+                continue
+            n = normalize(p.text)
+            for a, b, jour in vg.trajets:
+                if _station(a) in n and _station(b) in n and (not jour or _meme_jour(jour, n)):
+                    p.include = False
+                    p.exclusion_reason = f"Billet du trajet {a} → {b} du voyage de groupe (pièce de la page {cible.page}) : pas une pièce de plus"
+                    break
+
+
+def _station(nom: str) -> str:
+    return re.split(r"\s+", nom.strip())[0][:8]
+
+
+def _meme_jour(jour: str, n: str) -> bool:
+    j, m = jour.split(".")
+    return bool(re.search(rf"\b0?{j}[./]0?{m}[./]\d{{2,4}}", n))
+
+
+# Pièces qui ne sont pas des justificatifs à part entière : elles n'ont pas de n° sur le papier.
+MOTIFS_ANNEXE = ("Relevé ou confirmation", "Demande de remboursement", "Coordonnées bancaires", "Liste des voyageurs",
+                 "Conditions générales", "Facture d'origine", "Détail des trajets", "Billet du trajet", "Plusieurs tickets collés")
+
+
+def renumeroter(dossier: Dossier) -> None:
+    """Numéros par ordre de lecture, sans les annexes (relevés, détails, morceaux de tickets) : avec
+    elles, tous les n° suivants étaient décalés."""
+    rang = 0
+    for p in dossier.pieces:
+        if p.kind in ("recepisse", "recu_carte", "taux_change") or (p.exclusion_reason or "").startswith(MOTIFS_ANNEXE):
+            p.numero = ""
+        else:
+            rang += 1
+            p.numero = str(rang)

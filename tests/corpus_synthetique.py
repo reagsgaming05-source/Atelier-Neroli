@@ -1173,7 +1173,7 @@ def dossier_camp_leysin() -> DossierSynth:
     f.signature(mm(20), y + mm(26), mm(40), rng)
     numero_sur_page(f, "3", rng)
     n = D.ajouter_page(f, bruit=6)
-    D.piece(PieceVraie("Cuisinière S. Monod", "facture", 845.00, rubrique="Cuisinière", numero="3"), n, PAGE_ENTIERE)
+    D.piece(PieceVraie("Cuisinière S. Monod", "facture", 845.00, rubrique="Cuisinier", numero="3"), n, PAGE_ENTIERE)
     # Migros + Coop côte à côte, page scannée de travers (90°)
     p = Feuille.a4()
     tm, vm = ticket_migros("Aigle", "11.05.2026", [("Pain mi-blanc 500g", 4, 2.40), ("M-Budget Eau minérale 6x1.5l", 3, 3.30),
@@ -1207,7 +1207,7 @@ def dossier_course_evian() -> DossierSynth:
     D = DossierSynth("D3-course-evian", "course", "6P", "Course d'école à Évian", "18.06.2026", "18.06.2026", eff)
     form = Formulaire("course", D.activite, D.classe, "T. Morel, 021 000 00 02", D.date_debut, D.date_fin, 1500, eff,
                       "T. Morel, S. Monod", autres_noms="L. Duvernay (parent)",
-                      depenses=[("Nourriture / boissons", "Restaurant à Évian (EUR)", "2", 276.05),
+                      depenses=[("Nourriture / boissons", "Restaurant à Évian (EUR)", "2", 278.31),
                                 ("Transport", "Bateau CGN et Mobilis", "1, 3-4", 0.0)])
     D.ajouter_page(formulaire(form, rng)[0], dpi=200, bruit=5)
     p = Feuille.a4()
@@ -1343,7 +1343,7 @@ def dossier_camp_champery() -> DossierSynth:
     f.texte(mm(190), y, "CHF 450.00", 10.5, "sans-gras", "d")
     numero_sur_page(f, "6", rng)
     n = D.ajouter_page(f, dpi=200)
-    D.piece(PieceVraie("Cuisinière (camp vert)", "facture", 450.00, rubrique="Cuisinière", numero="6"), n, PAGE_ENTIERE)
+    D.piece(PieceVraie("Cuisinière (camp vert)", "facture", 450.00, rubrique="Cuisinier", numero="6"), n, PAGE_ENTIERE)
     p = Feuille.a4()
     tc, vc = ticket_coop("Monthey", "20.05.2026", [("Lait entier 1l", 10, 1.60), ("Céréales", 4, 4.95), ("Confiture abricots", 3, 3.40),
                                                   ("Beurre 250g", 4, 3.95), ("Pain toast", 6, 2.80), ("Jus d'orange 1l", 8, 2.15),

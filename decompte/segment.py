@@ -398,6 +398,31 @@ def _top_columns(words: list[Word], h: float) -> list[list[Word]]:
     return [words]
 
 
+def _scinder_jumeaux(b: _Region, h: float) -> list[_Region]:
+    """Deux billets identiques collés côte à côte (deux cartes journalières), sous une note écrite
+    à la main qui les couvre tous deux : aucune bande verticale vide ne les sépare, et ils ne
+    faisaient qu'une pièce (deux « Prix entier » de trop, ou un seul billet compté). Quand le même
+    en-tête de billet apparaît deux fois à la même hauteur, côte à côte, on coupe entre les deux."""
+    # deux billets, donc deux totaux (« 25 Total » … « 25 Total ») ; un en-tête répété seul (« Billetterie
+    # scolaire » en tête de facture et dans son bulletin QR) ne suffit pas
+    if sum(1 for l in b.lines if re.search(r"\btotal\b", normalize(l.text))) < 2:
+        return [b]
+    entetes = [l for l in b.lines if any((re.sub(r"^\W+", "", normalize(l.text)) + " ").startswith(k) for k in TICKET_HEADER_KEYWORDS)]
+    for a in entetes:
+        for c in entetes:
+            if c is a or c.x0 <= a.x1 or abs(c.y0 - a.y0) > 3 * h:
+                continue
+            if re.sub(r"^\W+", "", normalize(a.text))[:12] != re.sub(r"^\W+", "", normalize(c.text))[:12]:
+                continue
+            coupe = (a.x1 + c.x0) / 2
+            mots = [w for l in b.lines for w in l.words]
+            gauche = [w for w in mots if w.cx < coupe]
+            droite = [w for w in mots if w.cx >= coupe]
+            if len(gauche) >= 5 and len(droite) >= 5:
+                return [_Region(b.page, build_lines(gauche)), _Region(b.page, build_lines(droite))]
+    return [b]
+
+
 def segment_page(page: PageData) -> list[Block]:
     words = page.words
     if not words:
@@ -409,6 +434,7 @@ def segment_page(page: PageData) -> list[Block]:
     blocks: list[_Region] = []
     for col in _top_columns(words, h):
         blocks.extend(_segment_column(page.number, col, h, repeated))
+    blocks = [s for b in blocks if b.lines for s in _scinder_jumeaux(b, h)]
     blocks = _reading_order([b for b in blocks if b.lines])
     return [Block(page=page.number, bbox=b.bbox, lines=b.lines) for b in blocks]
 
