@@ -16,6 +16,8 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
+  /** Motifs choisis à la main pour ne pas compter un justificatif (un clic sur sa fiche). */
+  const MOTIFS_EXCLUSION = ["Ne concerne que les élèves", "Avance, pas une dépense", "Recette, pas une dépense", "Même dépense qu'un autre justificatif"];
   const titres = (e) => (e.enseignants_dgeo || 0) + (e.enseignants_js || 0);
   const nonTitres = (e) => (e.moniteurs_js || 0) + (e.autres || 0);
 
@@ -39,7 +41,10 @@
     if (motifs[p.kind]) return r; // reçu de carte, récépissé, taux : jamais compté, rien à décider
     if (p.kind === "autre") r.push("sorte non reconnue");
     if (p.total == null || p.total === "") r.push(p.include ? "total illisible" : "total illisible : à saisir, ou à laisser de côté");
-    if (!p.include) return r.length ? r : (p.exclusion_reason && !/main/.test(p.exclusion_reason) ? [`pas compté : ${p.exclusion_reason}`] : []);
+    // pas compté par choix (un motif donné à la main) : rien à redire ; pas compté d'office : à
+    // confirmer d'un regard
+    const choisi = !p.exclusion_reason || /main/.test(p.exclusion_reason) || MOTIFS_EXCLUSION.includes(p.exclusion_reason);
+    if (!p.include) return r.length ? r : (choisi ? [] : [`pas compté : ${p.exclusion_reason}`]);
     if (!p.numero) r.push("sans n°");
     else if (form && form.size && !form.has(String(p.numero))) r.push(`n° ${p.numero} absent du formulaire`);
     if (p.currency === "EUR") r.push(p.total_chf != null ? "en EUR : montant CHF débité à vérifier" : "en EUR : montant CHF débité ou taux à vérifier");
@@ -69,6 +74,18 @@
       const raisons = raisonsPiece(p, dossier, form);
       if (raisons.length) out.pieces.push({ id: p.id, numero: p.numero || "", raisons });
     }
+    // « Voiture de camp » : une seule par décompte, la plus chère (règle confirmée). Plusieurs
+    // enseignant·e·s ont pu prendre leur voiture : le dire, et dire laquelle garder.
+    const voitures = (dossier.pieces || []).filter((p) => p.include && /^voiture/i.test(String(p.rubrique || "")));
+    if (voitures.length > 1) {
+      const garder = voitures.slice().sort((x, y) => (Number(y.total) || 0) - (Number(x.total) || 0))[0];
+      for (const v of voitures) {
+        if (v === garder) continue;
+        const deja = out.pieces.find((x) => x.id === v.id);
+        const r = `${voitures.length} justificatifs en « ${v.rubrique} » : une seule voiture par décompte, la plus chère (n° ${garder.numero || "?"}, ${Number(garder.total || 0).toFixed(2)})`;
+        if (deja) deja.raisons.push(r); else out.pieces.push({ id: v.id, numero: v.numero || "", raisons: [r] });
+      }
+    }
     const portes = new Set((dossier.pieces || []).map((p) => String(p.numero || "")).filter(Boolean));
     out.manquants = [...form].filter((n) => !portes.has(n)).sort((a, b) => a - b);
     out.total = (out.effectifs.length ? 1 : 0) + out.pieces.length + out.manquants.length;
@@ -95,5 +112,5 @@
     return JSON.stringify([dossier && dossier.type_activite, dossier && dossier.numero, dossier && dossier.date_decompte, e.eleves || 0, titres(e), nonTitres(e), rows, dossier && dossier.total]);
   }
 
-  return { numerosDuFormulaire, raisonsPiece, points, avantExcel, empreinte };
+  return { MOTIFS_EXCLUSION, numerosDuFormulaire, raisonsPiece, points, avantExcel, empreinte };
 });

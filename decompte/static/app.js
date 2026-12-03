@@ -28,6 +28,9 @@
   // sortes jamais comptées et leur motif : envoyés par le serveur (rules.NON_REMBOURSABLES)
   const motifs = () => (dossier && dossier.motifs_exclusion) || {};
   const MODES = [["direct", "Prix par personne"], ["prorata", "Partagé (règle de trois)"]];
+  // Motifs pour ne pas compter un justificatif, en un clic (règles confirmées par la personne qui
+  // établit les décomptes) : décocher seul écrivait « Décoché à la main », sans dire pourquoi.
+  const MOTIFS_EXCLUSION = window.DgeoVerif.MOTIFS_EXCLUSION;
   const MODE_COURT = { direct: "Prix par personne", prorata: "Montant partagé" };
   // Dates : champs de date comme dans la caisse ; le dossier garde « jj.mm.aaaa » (format de l'Excel).
   const versIso = (s) => { const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(String(s || "").trim()); return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : ""; };
@@ -462,7 +465,19 @@
     else nouveau = el("div", { class: "etat-piece compte" }, [el("b", {}, "✓ Compté"), res && res.texte ? [" — pour l'État : ", el("span", { class: "calcul" }, res.texte)] : " — calcul en cours…"]);
     c.etat.replaceWith(nouveau);
     c.etat = nouveau;
+    majExclure(p);
     majAideNumero(p);
+  }
+  function majExclure(p) {
+    const c = cartes.get(p.id);
+    if (!c) return;
+    c.exclure.innerHTML = "";
+    if (!p.include) return;
+    c.exclure.append(el("span", { class: "legend" }, "Ne pas compter :"), ...MOTIFS_EXCLUSION.map((m) => el("button", { type: "button", class: "small", title: `Ne pas compter ce justificatif — motif : « ${m} »`, onclick: () => {
+      p.include = false; p.exclusion_reason = m;
+      c.cb.checked = false;
+      majEtatPiece(p); majComptePieces(); renderAVerifier(); onChange(true);
+    } }, m)));
   }
   // Le numéro doit être celui écrit sur le papier : il part dans le libellé Excel « (Pce 4) ».
   function majAideNumero(p) {
@@ -505,6 +520,7 @@
       el("button", { type: "button", class: "small danger", title: "Retirer ce justificatif de la liste", "aria-label": "Retirer ce justificatif de la liste", onclick: () => { if (confirm("Retirer ce justificatif de la liste ?\n\nPour le garder visible sans le compter, décochez plutôt « Compter dans le décompte ».")) { dossier.pieces = dossier.pieces.filter(x => x !== p); onChange(true); renderPieces(); } } }, "✕"),
     ]);
     const aideNum = el("div", { class: "aide-num" });
+    const exclure = el("div", { class: "exclure" });
     const f = (label, key, opts = {}) => {
       let input;
       if (opts.select) input = el("select", { onchange: (e) => { p[key] = e.target.value; if (opts.after) opts.after(); onChange(true); if (opts.rerender) renderPieces(); } }, opts.select.map(([v, t]) => el("option", { value: v, selected: p[key] === v ? "" : null }, t)));
@@ -545,8 +561,8 @@
     );
     const notes = el("div", { class: "notes" });
     for (const n of p.notes || []) notes.append(el("div", {}, `• ${n}`));
-    card.append(etat, left, el("div", { class: "body" }, [head, aideNum, fields, fares, notes]));
-    cartes.set(p.id, { carte: card, etat, aideNum, num: numInput, form });
+    card.append(etat, left, el("div", { class: "body" }, [head, aideNum, exclure, fields, fares, notes]));
+    cartes.set(p.id, { carte: card, etat, aideNum, num: numInput, form, exclure, cb: includeCb });
     majEtatPiece(p);
     return card;
   }

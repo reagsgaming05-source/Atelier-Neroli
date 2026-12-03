@@ -156,3 +156,8 @@ footer.note { color: var(--muted); font-size: 12px; text-align: center; margin-t
 .thumb { width: 210px; height: 190px; }
 @media (max-width: 560px) { .piece { grid-template-columns: 1fr; } }
 @media (max-width: 800px) { .viewer .content { grid-template-columns: 1fr; } }
+
+/* ne pas compter, avec son motif, en un clic */
+.exclure { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin: 0 0 6px; }
+.exclure:empty { display: none; }
+.exclure button.small { padding: 2px 7px; font-size: 11.5px; color: var(--muted); }

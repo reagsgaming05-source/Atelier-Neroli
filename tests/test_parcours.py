@@ -183,6 +183,33 @@ def test_texte_dattente_pendant_la_lecture():
     assert t[3] == "Lecture de la page 84 sur 85 · encore moins d'une minute"
 
 
+@avec_node
+def test_ne_pas_compter_avec_un_motif_ne_laisse_rien_a_verifier():
+    """Règle confirmée : on retire ce qui ne concerne que les élèves, une avance, une recette.
+    Décocher seul écrivait « Décoché à la main », sans dire pourquoi."""
+    motifs = node("return V.MOTIFS_EXCLUSION;")
+    assert "Ne concerne que les élèves" in motifs and any("Avance" in m for m in motifs) and any("Recette" in m for m in motifs)
+    d = dossier(pieces=[piece(1, "1", 650.0), piece(2, "2", 1409.05, include=False, exclusion_reason=motifs[0]),
+                        piece(3, "3", 38.6, include=False, exclusion_reason="Aucun tarif adulte lu sur la pièce (seulement des élèves) : à vérifier")])
+    pts = node(f"return V.points({json.dumps(d)}, {{ effectifs: true }});")
+    ids = [p["id"] for p in pts["pieces"]]
+    assert 2 not in ids, "retiré avec un motif : rien à redire"
+    assert 3 in ids, "écarté d'office par le logiciel : à confirmer d'un regard"
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "MOTIFS_EXCLUSION.map" in js, "un bouton par motif, sur la fiche du justificatif"
+
+
+@avec_node
+def test_une_seule_voiture_de_camp_la_plus_chere():
+    """Règle confirmée : une seule « Voiture de camp » par décompte, la plus chère."""
+    d = dossier(type_activite="camp", pieces=[piece(1, "1", 56.0, rubrique="Voiture de camp", mode="direct"),
+                                              piece(2, "2", 72.4, rubrique="Voiture de camp", mode="direct"), piece(3, "3", 650.0)])
+    pts = node(f"return V.points({json.dumps(d)}, {{ effectifs: true }});")
+    signal = {p["id"]: " ".join(p["raisons"]) for p in pts["pieces"]}
+    assert 1 in signal and "la plus chère (n° 2, 72.40)" in signal[1]
+    assert 2 not in signal, "la plus chère est celle à garder"
+
+
 def test_la_visionneuse_au_clavier():
     """Ouverte au clavier, la visionneuse laissait le focus derrière son voile."""
     js = (STATIC / "app.js").read_text(encoding="utf-8")
