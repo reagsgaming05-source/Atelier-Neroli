@@ -574,6 +574,7 @@ h3.regbloc .legend { font-weight: 400; }
 .dgeo-pending .item + .item { border-top: 1px solid var(--accent-soft-2); }
 .dgeo-pending .item .what { flex: 1 1 280px; }
 .dgeo-pending .item .what b { color: var(--accent); }
+.dgeo-pending .item .deja { display: block; color: var(--warn, #9a5b00); font-weight: 600; }
 
 /* ---------------------------------------------------------------- écran des pièces scannées */
 /* Quel papier va où : en tête de Pièces scannées et de la Boîte de réception, les trois chemins
