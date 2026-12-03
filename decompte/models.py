@@ -78,12 +78,22 @@ FareCategory = Literal["plein", "demi", "enfant", "invite", "autre"]
 Currency = Literal["CHF", "EUR"]
 PieceKind = Literal["billet", "facture", "recepisse", "recu_carte", "taux_change", "autre"]
 Mode = Literal["direct", "prorata"]
+# Calcul d'une pièce : tarifs par personne (direct), montant partagé (prorata), ou montant entier
+# (entier : une dépense des seul·e·s enseignant·e·s, « repas prof midi », voiture de camp). Une pièce
+# « entier » donne une ligne en saisie directe dans l'Excel.
+PieceMode = Literal["direct", "prorata", "entier"]
 
 # La course d'école a droit à « Nourriture » comme le camp : un repas au restaurant ou de
 # grosses courses pour la classe y vont, pas dans « Autre ». Le modèle n'impose rien —
 # excel.py écrit le nom de la rubrique dans la colonne B, ligne par ligne.
 RUBRIQUES_COURSE = ["Transport", "Activité", "Nourriture", "Autre"]
-RUBRIQUES_CAMP = ["Nourriture", "Hébergement", "Transport", "Activité", "Autre", "Cuisinière"]
+# Camp (règles confirmées) : « Cuisinier » a sa propre ligne, en règle de trois — son salaire et ses
+# honoraires ; les achats de nourriture, même faits par lui, restent dans « Nourriture ». « Voiture de
+# camp » : les frais de l'enseignant·e qui a pris sa propre voiture, comptés en entier, une seule par
+# décompte. Ordre des lignes : celui des décomptes faits à la main.
+RUBRIQUES_CAMP = ["Nourriture", "Hébergement", "Transport", "Voiture de camp", "Activité", "Autre", "Cuisinier"]
+RUBRIQUE_CUISINIER = "Cuisinier"
+RUBRIQUE_VOITURE = "Voiture de camp"
 
 
 class FareLine(BaseModel):
@@ -95,6 +105,10 @@ class FareLine(BaseModel):
     unit_price: float = 0.0
     currency: Currency = "CHF"
     source_line: str = ""
+    # Trajet de la pièce auquel appartient ce tarif. Une facture de voyage en groupe peut détailler
+    # plusieurs trajets (« Tarif de groupe adultes 2 × 27.60 » à l'aller, puis au retour…) : chacun
+    # est un billet, et l'on y retient jusqu'à N titré·e·s. 0 : la pièce n'est qu'un seul billet.
+    trajet: int = 0
 
     @property
     def amount(self) -> float:
@@ -115,7 +129,11 @@ class Piece(BaseModel):
     rate: Optional[float] = None  # taux EUR→CHF trouvé sur la pièce
     fares: list[FareLine] = Field(default_factory=list)
     rubrique: str = "Autre"
-    mode: Mode = "prorata"
+    mode: PieceMode = "prorata"
+    # Partie du total retenue, dans la devise de la pièce (None : tout le total). Une facture mixte ne
+    # compte que pour ce qui concerne aussi les enseignant·e·s : la visite guidée (200 EUR) d'une
+    # facture qui compte aussi les entrées des élèves (545 EUR).
+    montant_retenu: Optional[float] = None
     include: bool = True
     exclusion_reason: Optional[str] = None
     notes: list[str] = Field(default_factory=list)
@@ -131,11 +149,13 @@ class Piece(BaseModel):
 
 
 class Effectifs(BaseModel):
-    eleves: int = 0
-    enseignants_dgeo: int = 0
-    enseignants_js: int = 0
-    moniteurs_js: int = 0
-    autres: int = 0
+    # Jamais négatifs : 2 titré·e·s et « -1 » élève faisaient un total d'une personne, et la règle de
+    # trois réclamait alors à l'État le double du montant (100.00 ÷ 1 × 2 = 200.00).
+    eleves: int = Field(default=0, ge=0)
+    enseignants_dgeo: int = Field(default=0, ge=0)
+    enseignants_js: int = Field(default=0, ge=0)
+    moniteurs_js: int = Field(default=0, ge=0)
+    autres: int = Field(default=0, ge=0)
 
     @property
     def titres(self) -> int:
@@ -172,6 +192,7 @@ class DecompteRow(BaseModel):
     cout_total: Optional[float] = None  # colonne H : montant global (règle de 3) ou coût total des billets (information)
     cout_direct: Optional[float] = None  # colonne I (saisie directe)
     formule: str = ""  # saisie directe : détail des tarifs retenus, écrit comme formule Excel (« 6*2.80 + 2*2.10 »)
+    montants: list[float] = Field(default_factory=list)  # règle de trois : montants des pièces, écrits en H comme « =300+150 »
     pieces: list[int] = Field(default_factory=list)
 
 
