@@ -73,14 +73,45 @@ Ce texte se rouvre à tout moment dans Compta Blonay : menu Aide → « Mode d'e
 
 3. PLUSIEURS PC, UNE SEULE CAISSE SUR LE SERVEUR
 ------------------------------------------------
-  Le programme tourne sur chaque PC. Le serveur garde les données (une seule caisse pour
-  tout le monde) et distribue le programme (une seule copie à mettre à jour).
+  Le serveur garde les données (une seule caisse pour tout le monde) et le programme (une
+  seule copie à mettre à jour). Deux façons de faire : A suffit pour deux ou trois personnes ;
+  B installe le programme sur chaque PC.
 
   Il vous faut d'abord l'adresse du partage, celle qui commence par \\ . Dans l'Explorateur,
   sous « Ce PC », un lecteur réseau affiché « commun (\\ecole-srv) (S:) » a l'adresse
   \\ecole-srv\commun. Sinon, demandez-la au responsable informatique. Ci-dessous,
   \\SERVEUR\Partage est un exemple : remplacez-le par votre adresse. N'utilisez pas la lettre
   du lecteur (S:) : elle change d'un PC à l'autre, et le copieur ne la connaît pas.
+
+  A. LE PLUS SIMPLE : OUVRIR COMPTA BLONAY DEPUIS LE SERVEUR
+
+  [ ] 1. Fermez Compta Blonay. Copiez le dossier ComptaBlonay sur le serveur, par exemple
+         \\SERVEUR\Partage\ComptaBlonay\. Si une caisse est déjà tenue sur un PC, copiez le
+         dossier ComptaBlonay de ce PC avec son sous-dossier « data » (les journaux y sont),
+         puis le contenu du nouveau zip par-dessus.
+  [ ] 2. Sur chaque PC, dans \\SERVEUR\Partage\ComptaBlonay\ : clic droit sur ComptaBlonay
+         (ComptaBlonay.exe) → « Envoyer vers » → « Bureau (créer un raccourci) ». C'est ce
+         raccourci qu'on ouvre. Pour la barre des tâches, épinglez ce raccourci (clic droit →
+         « Épingler à la barre des tâches »), pas la fenêtre ouverte.
+
+  À la première ouverture de chaque version, une fenêtre noire « Préparation de Compta Blonay
+  sur ce PC… » recopie le programme sur le PC (une minute environ), puis Compta Blonay s'ouvre.
+  Les fois suivantes, il s'ouvre tout de suite. Seul le programme est recopié : la caisse reste
+  sur le serveur, dans \\SERVEUR\Partage\ComptaBlonay\data, la même pour tout le monde. Ne
+  supprimez jamais ce sous-dossier « data ».
+
+  Pourquoi cette copie : lancé directement depuis le serveur, le programme ne s'ouvrait pas du
+  tout. La protection du moteur de la fenêtre (Chromium) ne peut pas lire un programme posé sur
+  le réseau. Il se recopie donc dans %LOCALAPPDATA%\ComptaBlonay-programme et s'ouvre de là.
+  Si l'informatique n'autorise les programmes que dans certains dossiers, ce dossier-là doit en
+  faire partie.
+
+  Mettre à jour : fermez Compta Blonay sur les PC, puis copiez le contenu du dossier
+  ComptaBlonay du nouveau zip PAR-DESSUS \\SERVEUR\Partage\ComptaBlonay\ (le sous-dossier
+  « data » n'est pas dans le zip : il reste). Chaque PC prend la nouvelle version à sa
+  prochaine ouverture.
+
+  B. INSTALLER LE PROGRAMME SUR CHAQUE PC
 
   Une seule fois, dans cet ordre :
 

@@ -6,11 +6,9 @@
  *
  *     \\SERVEUR\Partage\ComptaBlonay-donnees
  *
- * C'est la façon sûre de partager une caisse entre plusieurs postes. Lancer l'exécutable
- * lui-même depuis le serveur est fragile : 350 Mo relus par le réseau à chaque démarrage, un
- * programme non signé qui lance d'autres programmes depuis un partage — exactement ce que les
- * protections des serveurs d'école bloquent. Ici le programme reste sur chaque PC, et seules les
- * données voyagent.
+ * C'est la façon de partager une caisse entre plusieurs postes. Le programme, lui, tourne toujours
+ * depuis le poste : ouvert depuis le serveur, il s'y recopie d'abord (voir copie-locale.js), et
+ * lit alors ce fichier — ou, sans lui, la caisse du dossier « data » — sur le serveur.
  *
  * Ne partent que les données de la caisse. Le profil interne de Chromium (caches, stockage local,
  * verrou d'instance unique) reste sur le poste : il verrouille ses fichiers, et deux PC sur le

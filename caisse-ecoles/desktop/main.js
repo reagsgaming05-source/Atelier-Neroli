@@ -27,6 +27,18 @@ const D = require('./dialogues.js');
 
 const APP_TITLE = 'Compta Blonay';
 const PORTABLE_DIR = path.dirname(process.execPath);
+// Lancé depuis le serveur, ce programme est une copie posée sur le poste par demarrage.js (voir
+// copie-locale.js) : PARTAGE_DIR est alors le dossier du programme sur le serveur, celui où se
+// lisent donnees.txt et, par défaut, la caisse (son dossier « data »).
+const PARTAGE_DIR = (() => {
+  if (!app.isPackaged) return null;
+  if (process.env.COMPTA_DOSSIER_PARTAGE) return process.env.COMPTA_DOSSIER_PARTAGE;
+  // Ouverte directement (une fenêtre épinglée à la barre des tâches pointe sur la copie), la copie
+  // retrouve le serveur dans serveur.txt, écrit par demarrage.js à chaque passage.
+  try { return fs.readFileSync(path.join(PORTABLE_DIR, 'serveur.txt'), 'utf8').trim() || null; } catch (e) { return null; }
+})();
+/** Source de l'emplacement des données quand ni donnees.txt ni COMPTA_DONNEES ne le fixent, programme lancé depuis le serveur. */
+const SOURCE_PROGRAMME_SERVEUR = 'programme-serveur';
 
 // Français, quelle que soit la langue de Windows. Les champs « date » ne sont pas dessinés par la
 // page : Chromium les habille dans SA langue, et sur un poste en anglais le gabarit passe à
@@ -40,6 +52,13 @@ app.commandLine.appendSwitch('lang', 'fr-CH');
 let raisonDonneesAilleurs = '';
 function setupUserData() {
   if (!app.isPackaged) return;
+  if (PARTAGE_DIR) {
+    // Le profil de Chromium reste sur le poste, et d'une version à l'autre (la copie du programme
+    // change de dossier à chaque version) : deux PC sur un même profil se bloqueraient.
+    const profil = path.join(process.env.LOCALAPPDATA || app.getPath('appData'), 'ComptaBlonay-profil');
+    try { fs.mkdirSync(profil, { recursive: true }); app.setPath('userData', profil); } catch (e) { raisonDonneesAilleurs = `${profil} n'est pas inscriptible (${(e && e.code) || e})`; }
+    return;
+  }
   const dir = path.join(PORTABLE_DIR, 'data');
   try {
     fs.mkdirSync(dir, { recursive: true });
@@ -62,8 +81,12 @@ setupUserData();
 // fichiers, et le verrou d'instance unique y est rangé.
 // En développement, le « programme » est celui d'Electron, dans node_modules : on lit alors
 // donnees.txt dans le profil.
-const DOSSIER_REGLAGE = () => (app.isPackaged ? PORTABLE_DIR : app.getPath('userData'));
-let donneesPartagees = emplacement.lireEmplacement(DOSSIER_REGLAGE(), process.env);
+const DOSSIER_REGLAGE = () => (app.isPackaged ? (PARTAGE_DIR || PORTABLE_DIR) : app.getPath('userData'));
+// Lancé depuis le serveur sans donnees.txt : la caisse est dans le dossier « data » du programme
+// sur le serveur — celle de tous les postes qui l'ouvrent, comme la version d'un PC a la sienne
+// à côté de son programme.
+let donneesPartagees = emplacement.lireEmplacement(DOSSIER_REGLAGE(), process.env)
+  || (PARTAGE_DIR ? { chemin: path.join(PARTAGE_DIR, 'data'), source: SOURCE_PROGRAMME_SERVEUR } : null);
 /** Vrai si, le serveur ne répondant pas au démarrage, on travaille pour cette fois sur la caisse de ce PC. */
 let caisseSeparee = false;
 /** Racine des données de la caisse. */
@@ -105,6 +128,7 @@ if (!app.requestSingleInstanceLock()) {
 /** Fichier des noms de personnes (données personnelles, jamais dans le dépôt) posé à côté de l'exe. */
 function namesFile() {
   const candidates = [path.join(PORTABLE_DIR, 'vocabulaire-noms.js'), path.join(DONNEES(), 'vocabulaire-noms.js'), path.join(app.getPath('userData'), 'vocabulaire-noms.js')];
+  if (PARTAGE_DIR) candidates.unshift(path.join(PARTAGE_DIR, 'vocabulaire-noms.js'));
   if (!app.isPackaged) candidates.push(path.join(__dirname, '..', 'src', 'vocabulaire-noms.js'));
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
@@ -1102,6 +1126,10 @@ async function emplacementBloque() {
     return "Pour cette fois, Compta Blonay travaille sur la caisse de ce PC : le dossier des données du serveur ne répondait pas au démarrage. "
       + "Ce qui est saisi ici n'apparaîtra pas chez les collègues. Au prochain lancement, Compta Blonay cherchera de nouveau le serveur.";
   }
+  if (donneesPartagees && donneesPartagees.source === SOURCE_PROGRAMME_SERVEUR) {
+    return "Compta Blonay est ouvert depuis le serveur : la caisse est dans le dossier « data » du programme, sur le serveur, "
+      + "la même pour tous les postes qui l'ouvrent de là. Pour la mettre ailleurs, posez un fichier donnees.txt à côté du programme sur le serveur.";
+  }
   if (await emplacementFixeParLeServeur()) {
     return "Sur ce PC, l'emplacement des données est repris à chaque lancement du dossier du programme sur le serveur (fichier donnees.txt) : "
       + "c'est ce fichier du serveur qu'il faut changer, et tous les postes suivront.";
@@ -1123,7 +1151,7 @@ ipcMain.handle('donnees:etat', async () => {
   };
 });
 ipcMain.handle('donnees:choisir', async () => {
-  if (donneesPartagees && donneesPartagees.source !== emplacement.FICHIER) return { change: false, erreur: 'L\'emplacement est fixé par l\'informatique (COMPTA_DONNEES).' };
+  if (donneesPartagees && donneesPartagees.source === 'COMPTA_DONNEES') return { change: false, erreur: 'L\'emplacement est fixé par l\'informatique (COMPTA_DONNEES).' };
   const bloque = await emplacementBloque();
   if (bloque) return { change: false, erreur: bloque };
   const r = await dialog.showOpenDialog(mainWindow, {
@@ -1368,6 +1396,7 @@ async function assurerDonnees() {
 app.whenReady().then(async () => {
   logLine(`${APP_TITLE} ${app.getVersion()} – Electron ${process.versions.electron} – ${process.platform} – construction : ${versionConstruite() || '?'} – exécutable : ${PORTABLE_DIR} – profil : ${app.getPath('userData')} – données : ${DONNEES()}${donneesPartagees ? ` (${donneesPartagees.source})` : ''}`);
   if (raisonDonneesAilleurs) logLine(`données hors du dossier de l'application : ${raisonDonneesAilleurs}`);
+  if (PARTAGE_DIR) logLine(`lancé depuis le serveur : ${PARTAGE_DIR} (programme recopié sur ce poste : ${PORTABLE_DIR})`);
   if (!(await assurerDonnees())) return;
   setupDownloads();
   setupDgeoBridge();

@@ -108,11 +108,30 @@ et position de la fenêtre) vont dans le sous-dossier `data/` à côté de l'ex�
 
 ### Plusieurs postes, une seule caisse
 
-**Le programme reste sur chaque PC ; seules les données vont sur le serveur.** Lancer
-`ComptaBlonay.exe` depuis un partage réseau échoue souvent, et c'est normal : 350 Mo relus par le
-réseau à chaque démarrage, et surtout un programme non signé qui en lance d'autres
-(`DecompteDGEO.exe`, `tesseract.exe`) et ouvre des ports locaux, depuis un partage — le portrait
-exact de ce que la sécurité d'un réseau d'école bloque d'office.
+**Le programme tourne toujours depuis le PC ; les données sont sur le serveur.** Deux façons d'y
+arriver.
+
+**Ouvrir `ComptaBlonay.exe` depuis le serveur** (le plus simple, pour deux ou trois personnes : un
+raccourci vers `\\SERVEUR\Partage\ComptaBlonay\ComptaBlonay.exe` sur chaque bureau). Lancé tel
+quel depuis un partage, le programme ne s'ouvrait pas du tout, sans un message : le bac à sable de
+Chromium (le processus aux droits réduits qui protège le poste) n'a pas accès au réseau de la
+session Windows, son propre exécutable lui est illisible, le processus GPU ne démarre pas et
+Chromium abandonne. C'est la cause trouvée pour Blonay PDF, et reproduite ici sur un partage SMB de
+la CI (`COMPTA_PAS_DE_COPIE=1`). Le point d'entrée `desktop/demarrage.js` le voit (chemin
+`\\SERVEUR\…`, ou lettre de lecteur que `net use X:` dit réseau) et, avant que Chromium ne démarre
+quoi que ce soit, recopie le programme — pas `data`, ni `donnees.txt`, ni *Installation sur
+plusieurs PC*, ni les zips — dans `%LOCALAPPDATA%\ComptaBlonay-programme\<version>` (une copie par
+`version.txt`, faite dans un dossier provisoire renommé une fois complète ; les anciennes versions
+partent quand plus rien ne les tient), puis la lance avec `COMPTA_DOSSIER_PARTAGE` = le dossier du
+serveur. La copie y lit `donnees.txt` et, sans lui, prend la caisse dans le `data` du programme sur
+le serveur ; le profil de Chromium va dans `%LOCALAPPDATA%\ComptaBlonay-profil`, sur le poste. La
+première ouverture d'une version affiche une console « Préparation de Compta Blonay sur ce PC… »
+le temps de la copie. Logique dans `desktop/copie-locale.js` (`test/copie-locale.test.js`) ; la CI
+ouvre l'exécutable par `\\localhost\compta` puis par `Z:`, et vérifie que la fenêtre vient de la
+copie, que la caisse est celle du serveur et que la console s'est refermée.
+
+**Installer le programme sur chaque PC** (ci-dessous) : un lanceur recopie le programme du serveur
+à chaque démarrage et ouvre la version du poste.
 
 *L'année → Où sont les données → Mettre les données sur le serveur…* : dans la fenêtre, tapez
 l'adresse `\\SERVEUR\Partage` dans la barre du haut (pas une lettre de lecteur — elle change d'un
@@ -803,9 +822,8 @@ copieur la vise telle quelle. La *Boîte de réception* l'affiche en toutes lett
 s'ajouter à côté (*Ajouter un dossier…*), si le copieur dépose déjà ailleurs ; *Regarder le
 dossier maintenant* n'attend pas le passage suivant.
 
-Ne **lancez** pas le programme depuis le serveur pour y arriver : c'est ce que ce document
-conseillait d'abord, et cela échoue — voir la section citée (le serveur peut en garder la copie de
-référence, que chaque PC recopie chez lui).
+Lancé depuis le serveur, le programme se recopie d'abord sur le poste et s'ouvre de là (voir la
+section citée) : le copieur, lui, vise toujours le dossier des données.
 
 Sur le copieur (bizhub ou autre), c'est une destination « SMB » du carnet d'adresses : hôte,
 chemin du partage, un compte et un mot de passe qui ont le droit d'y écrire. Tant que ce n'est

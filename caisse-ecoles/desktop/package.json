@@ -2,7 +2,7 @@
   "name": "caisse-ecoles-desktop",
   "version": "1.0.0",
   "description": "Compta Blonay – application fenêtrée réunissant Caisse écoles et Décompte DGEO (version portable, sans installation)",
-  "main": "main.js",
+  "main": "demarrage.js",
   "private": true,
   "author": "Atelier Neroli",
   "license": "MIT",
@@ -32,6 +32,8 @@
       "buildResources": "build"
     },
     "files": [
+      "demarrage.js",
+      "copie-locale.js",
       "main.js",
       "preload.js",
       "shell.html",

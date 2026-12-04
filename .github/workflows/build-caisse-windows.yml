@@ -342,6 +342,91 @@ jobs:
             Remove-Item dist\ComptaBlonay\data -Recurse -Force -ErrorAction SilentlyContinue
           }
 
+      - name: Lancé depuis le serveur (\\serveur\partage et lettre de lecteur), Compta Blonay s'ouvre
+        working-directory: caisse-ecoles/desktop
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          # Un double-clic sur ComptaBlonay.exe posé sur le serveur n'ouvrait rien : le bac à sable de
+          # Chromium ne peut pas lire un programme posé sur un partage. Le programme se recopie donc
+          # sur le poste et s'ouvre de là (desktop/copie-locale.js) ; la caisse reste sur le serveur.
+          # On l'éprouve sur un vrai partage SMB de ce Windows.
+          $ErrorActionPreference = 'Stop'
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $dit = { param($quoi, $vrai) if (-not $vrai) { throw "RATÉ : $quoi" }; Write-Host "  ok - $quoi" }
+          $profil = Join-Path $env:RUNNER_TEMP 'profil-partage'
+          Remove-Item $profil -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory $profil | Out-Null
+          $env:LOCALAPPDATA = $profil
+          $programme = Join-Path $profil 'ComptaBlonay-programme'
+          $journal = Join-Path $profil 'ComptaBlonay-profil\caisse.log'
+          Remove-Item dist\ComptaBlonay\data -Recurse -Force -ErrorAction SilentlyContinue
+          New-SmbShare -Name compta -Path (Resolve-Path dist).Path -FullAccess Everyone | Out-Null
+          $partage = '\\localhost\compta\ComptaBlonay'
+          $fenetre = {
+            param($secondes, $depuis)
+            for ($i = 0; $i -lt $secondes; $i++) {
+              $p = Get-Process ComptaBlonay -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($depuis, [StringComparison]::OrdinalIgnoreCase) -and $_.MainWindowHandle -ne 0 }
+              if ($p) { return $i }
+              Start-Sleep -Seconds 1
+            }
+            return -1
+          }
+          $fermer = {
+            taskkill /F /IM ComptaBlonay.exe /T 2>$null | Out-Null
+            taskkill /F /IM DecompteDGEO.exe /T 2>$null | Out-Null
+            Start-Sleep -Seconds 3
+          }
+          try {
+            # La cause, pour mémoire : sans la copie, la fenêtre ne s'ouvre pas depuis le partage.
+            $env:COMPTA_PAS_DE_COPIE = '1'
+            Start-Process -FilePath (Join-Path $partage 'ComptaBlonay.exe')
+            $t = & $fenetre 60 '\\localhost\compta'
+            Remove-Item Env:\COMPTA_PAS_DE_COPIE
+            Write-Host ("  (sans la copie, depuis le partage : " + $(if ($t -ge 0) { "fenêtre en $t s" } else { 'aucune fenêtre en 60 s' }) + ')')
+            & $fermer
+            Remove-Item dist\ComptaBlonay\data -Recurse -Force -ErrorAction SilentlyContinue
+
+            Start-Process -FilePath (Join-Path $partage 'ComptaBlonay.exe')
+            $t = & $fenetre 300 $programme
+            & $dit "depuis \\localhost\compta, la fenêtre s'ouvre (en $t s, copie comprise)" ($t -ge 0)
+            $versions = @(Get-ChildItem $programme -Directory)
+            & $dit 'une seule copie du programme, complète' ($versions.Count -eq 1 -and (Test-Path (Join-Path $versions[0].FullName '.copie-complete')))
+            & $dit 'Décompte DGEO et Tesseract sont recopiés avec le programme' ((Test-Path (Join-Path $versions[0].FullName 'decompte\DecompteDGEO.exe')) -and (Test-Path (Join-Path $versions[0].FullName 'tesseract')))
+            & $dit 'la copie sait de quel serveur elle vient' ((Get-Content (Join-Path $versions[0].FullName 'serveur.txt') -Raw).Trim() -eq $partage)
+            & $dit "ni la caisse ni l'installation par poste ne sont recopiées" (-not (Test-Path (Join-Path $versions[0].FullName 'data')) -and -not (Test-Path (Join-Path $versions[0].FullName 'Installation sur plusieurs PC')))
+            Start-Sleep -Seconds 3
+            & $dit "la console « Préparation… » s'est refermée et effacée" (-not (Get-ChildItem $env:TEMP -Filter 'ComptaBlonay-preparation-*' -ErrorAction SilentlyContinue))
+            $suivi = Get-Content $journal -Raw -Encoding utf8
+            & $dit 'la caisse est celle du serveur' ($suivi -match [regex]::Escape("données : $partage\data"))
+            & $dit 'le suivi dit que le programme vient du serveur' ($suivi -match [regex]::Escape("lancé depuis le serveur : $partage"))
+            & $fermer
+
+            Start-Process -FilePath (Join-Path $partage 'ComptaBlonay.exe')
+            $t = & $fenetre 90 $programme
+            & $dit "seconde ouverture : la copie sert telle quelle (fenêtre en $t s)" ($t -ge 0)
+            & $dit 'toujours une seule copie' (@(Get-ChildItem $programme -Directory).Count -eq 1)
+            & $fermer
+
+            net use Z: \\localhost\compta | Out-Null
+            Start-Process -FilePath 'Z:\ComptaBlonay\ComptaBlonay.exe'
+            $t = & $fenetre 90 $programme
+            & $dit "depuis une lettre de lecteur (Z:), la fenêtre s'ouvre (en $t s)" ($t -ge 0)
+          } catch {
+            Write-Host '--- diagnostic ---'
+            Get-ChildItem $programme -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 40 FullName, Length | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
+            Get-Process ComptaBlonay -ErrorAction SilentlyContinue | Select-Object Id, Path, MainWindowHandle | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
+            Get-Content $journal -Tail 40 -ErrorAction SilentlyContinue
+            throw
+          } finally {
+            & $fermer
+            net use Z: /delete /y 2>$null | Out-Null
+            Remove-SmbShare -Name compta -Force
+            Remove-Item dist\ComptaBlonay\data -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item $profil -Recurse -Force -ErrorAction SilentlyContinue
+            $global:LASTEXITCODE = 0
+          }
+
       - name: Un poste installé avant le sous-dossier « Installation sur plusieurs PC » reçoit le nouveau lanceur
         working-directory: caisse-ecoles/desktop
         shell: pwsh

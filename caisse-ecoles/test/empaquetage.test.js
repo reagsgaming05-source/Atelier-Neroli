@@ -36,7 +36,7 @@ function couvert(fichier, motifs) {
 test('tout ce que le processus principal exige part dans l\'exécutable', () => {
   const motifs = pkg.build.files;
   const manquants = [];
-  for (const entree of ['main.js', 'preload.js', 'shell-preload.js']) {
+  for (const entree of ['demarrage.js', 'main.js', 'preload.js', 'shell-preload.js']) {
     for (const f of exigences(entree)) {
       if (!fs.existsSync(path.join(desktop, f))) continue; // module de node, pas un fichier à nous
       if (!couvert(f, motifs)) manquants.push(`${entree} exige ${f}`);
