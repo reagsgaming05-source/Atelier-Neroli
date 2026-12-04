@@ -50,3 +50,24 @@ def test_recus_numerotes_a_la_main_restent_des_pieces_distinctes():
     assert repeated, "les premières lignes répétées doivent être reconnues"
     for f in firsts:
         assert _is_header_line(f, repeated), f"« {f} » n'est pas vu comme un en-tête de pièce"
+
+
+def test_colonne_de_prix_un_peu_plus_haute_reste_avec_son_billet():
+    """Dans une police comme Arial, les chiffres montent plus haut que les mots : « 524.00 » est
+    18 px au-dessus de « Total ». Le billet était coupé en deux, la colonne des montants d'un côté,
+    les tarifs de l'autre, et la part de l'État était fausse (construction Windows). Les boîtes
+    ci-dessous sont celles d'un billet de remontées mécaniques dessiné avec les largeurs d'Arial."""
+    boites = [(680, 443, 953, 496, "Télé-Mayen"), (967, 443, 1036, 481, "SA"), (707, 514, 747, 536, "Ski"),
+              (773, 513, 838, 541, "Luge"), (863, 508, 1013, 533, "Randonnée"), (418, 586, 495, 612, "Billet"),
+              (1129, 570, 1304, 597, "12.05.2026"), (419, 635, 519, 662, "Forfait"), (527, 631, 673, 666, "journalier"),
+              (682, 636, 791, 663, "groupe"), (800, 626, 922, 654, "scolaire"), (421, 698, 460, 723, "22"),
+              (469, 695, 571, 722, "Enfant"), (580, 694, 651, 720, "6-15"), (660, 699, 716, 718, "ans"),
+              (854, 689, 926, 714, "CHF"), (935, 687, 1024, 712, "18.00"), (1199, 681, 1307, 707, "396.00"),
+              (422, 748, 441, 773, "4"), (451, 745, 550, 772, "Adulte"), (855, 738, 927, 764, "CHF"),
+              (936, 736, 1025, 762, "32.00"), (1200, 730, 1308, 757, "128.00"), (423, 809, 520, 841, "Total"),
+              (532, 808, 618, 839, "CHF"), (1180, 794, 1309, 826, "524.00"), (424, 867, 479, 888, "TVA"),
+              (485, 865, 551, 886, "8.1%"), (559, 863, 611, 885, "incl."), (1401, 359, 1460, 461, "6")]
+    words = [Word(x0=a, y0=b, x1=c, y1=d, text=t) for a, b, c, d, t in boites]
+    blocks = segment_page(PageData(number=8, width=2480, height=3508, words=words))
+    assert len(blocks) == 1, [b.text for b in blocks]
+    assert "396.00" in blocks[0].text and "524.00" in blocks[0].text and "4 Adulte" in blocks[0].text

@@ -155,7 +155,17 @@ def _colonne_de_prix(gauche: list[Word], droite: list[Word], h: float) -> bool:
     lignes_g = build_lines(gauche)
     if not lignes_d or not lignes_g:
         return False
-    alignees = sum(1 for l in lignes_d if any(abs((l.y0 + l.y1) / 2 - (g.y0 + g.y1) / 2) < 0.5 * h for g in lignes_g))
+
+    def meme_hauteur(d: Line, g: Line) -> bool:
+        # Centres proches, ou lignes qui se recouvrent : les chiffres d'une police comme Arial
+        # montent plus haut que « Total » ou « Enfant », et un scan penché décale aussi un montant
+        # de son intitulé. Comparer les seuls centres coupait alors un billet de sa colonne de prix.
+        if abs((d.y0 + d.y1) / 2 - (g.y0 + g.y1) / 2) < 0.5 * h:
+            return True
+        commun = min(d.y1, g.y1) - max(d.y0, g.y0)
+        return commun >= 0.4 * min(d.y1 - d.y0, g.y1 - g.y0)
+
+    alignees = sum(1 for l in lignes_d if any(meme_hauteur(l, g) for g in lignes_g))
     if len(lignes_d) < 3:
         # « Montant reçu … CHF 96.00 » : le montant seul, à la hauteur de son intitulé
         return alignees == len(lignes_d) and sum(len(l.words) for l in lignes_d) <= 6 and any(AMOUNT_RE.search(l.text) for l in lignes_d)
