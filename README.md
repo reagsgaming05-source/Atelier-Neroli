@@ -266,8 +266,36 @@ l'action de release a créé pointe, lui, sur `main`, et le jeton du workflow n'
 le déplacer. Pour le remettre d'équerre depuis un poste qui a les droits :
 `git push --force origin 0ed7dac09ea1b2ac101842bb5de278607ef82a0e:refs/tags/blonaypdf-v1`.
 
-Au premier lancement, Windows SmartScreen peut afficher « Windows a protégé votre ordinateur »
-(exécutable non signé) : cliquez sur *Informations complémentaires* puis *Exécuter quand même*.
+Au premier lancement sur un PC personnel, Windows SmartScreen peut afficher « Windows a
+protégé votre ordinateur » (exécutable non signé) : cliquez sur *Informations complémentaires*
+puis *Exécuter quand même*.
+
+### Sur les PC d'une administration (postes verrouillés, sans droits d'administrateur)
+
+Là où un service informatique gère les postes, rien ne se contourne : c'est lui qui autorise
+l'application. Le zip contient pour lui `POUR-LE-SERVICE-INFORMATIQUE.txt`
+(`outils/desktop/build/`) : ce que le logiciel fait sur un poste (aucune connexion à
+Internet, aucun installateur, les seuls programmes qu'il lance), et deux façons de le mettre
+à disposition.
+
+- **Recommandée : un partage en lecture seule.** Un seul dossier sur un partage interne,
+  en lecture et exécution pour tout le monde et en modification pour la personne qui gère
+  l'application, une règle AppLocker / App Control de chemin sur ce dossier, et un raccourci
+  par GPO. Personne d'autre ne pouvant y déposer de fichier, la règle n'ouvre la porte à
+  rien d'autre. Chacune a ses données dans son profil Windows.
+- **Ou une copie locale poussée par les outils du service** (Intune en application Win32,
+  Configuration Manager) dans `C:\Program Files\BlonayPDF` : une simple copie de dossier,
+  chaque version comme une nouvelle révision du paquet.
+
+Pour les mises à jour sur le partage, la personne qui gère vérifie l'empreinte SHA-256 du
+zip (publiée dans la release, `BlonayPDF-windows.zip.sha256.txt`, et relue par la CI après
+envoi), pose le zip à côté de `BlonayPDF.exe` et accepte la mise à jour ; tout le monde a la
+nouvelle version en rouvrant. L'application essaie vraiment d'écrire dans son dossier avant
+de proposer quoi que ce soit (sous Windows, `fs.access` ne voit pas les droits d'un partage) :
+qui n'en a pas le droit ne se voit rien proposer au lancement, et *Aide › Rechercher une mise
+à jour* lui dit que ce n'est pas à elle de l'installer (`quoiFaire` et `peutEcrireDans` dans
+`outils/desktop/version-posee.js`, éprouvés par `outils/test/maj.test.js`). Le même essai
+réel décide si `data` est inscriptible, et donc si les données vont dans le profil Windows.
 
 L'exécutable est construit automatiquement par GitHub Actions
 (`.github/workflows/build-blonaypdf-windows.yml`) à chaque poussée : suite de bout en bout sur
@@ -296,7 +324,7 @@ La lecture du zip ne le décompresse pas : un zip se lit par la fin, où un inde
 trouver chaque fichier, et seule `version.json` est extraite — quelques centaines d'octets
 sur cent vingt mégaoctets. `outils/desktop/version-posee.js` porte cette lecture et la
 décision, éprouvées sans Windows ni fenêtre (`outils/test/maj.test.js`) ; `maj-test.js` rejoue
-les quatre situations sur l'exécutable empaqueté, et la CI vérifie que la fiche se lit dans
+les cinq situations sur l'exécutable empaqueté (dont un dossier fermé en écriture), et la CI vérifie que la fiche se lit dans
 l'archive que `Compress-Archive` vient d'écrire.
 
 ### Utilisation

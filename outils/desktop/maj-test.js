@@ -4,7 +4,7 @@
  *   node maj-test.js                       # depuis les sources
  *   node maj-test.js chemin\BlonayPDF.exe  # sur le dossier empaqueté
  *
- * Quatre situations, parce que se tromper ici ne se rattrape pas : une mise à
+ * Cinq situations, parce que se tromper ici ne se rattrape pas : une mise à
  * jour proposée à tort réinstalle une version plus ancienne, une mise à jour
  * lancée pendant qu'une collègue travaille laisse une installation à moitié
  * remplacée, et une mise à jour jamais proposée ne sert à rien.
@@ -155,6 +155,66 @@ async function attendreUneBoite(app, combien) {
   await app.close().catch(() => {});
   menage();
   dit('zip de la version installée : rien n\'est proposé');
+
+  // 5. Les PC d'une administration : le dossier est sur un partage en lecture
+  //    seule pour tout le monde, sauf la personne qui gère l'application. Les
+  //    autres ne doivent rien se voir proposer au lancement — la copie
+  //    échouerait au premier fichier —, et « Rechercher une mise à jour » leur
+  //    dit que ce n'est pas à elles de la faire. On ferme vraiment le dossier :
+  //    sous Windows, un refus d'écrire posé avec icacls, comme le ferait le
+  //    service informatique ; ailleurs, chmod (sans effet sur root : sauté).
+  const root = process.platform !== 'win32' && process.getuid && process.getuid() === 0;
+  if (root) {
+    dit('dossier en lecture seule : sauté (root écrit partout ; joué par la CI Windows)');
+  } else {
+    poste = installation('lecture-seule', neuve);
+    const fermer = () => {
+      if (process.platform === 'win32') {
+        require('child_process').execFileSync('icacls', [poste.dossier, '/deny', os.userInfo().username + ':(WD,AD)'], { stdio: 'ignore' });
+      } else fs.chmodSync(poste.dossier, 0o555);
+    };
+    const rouvrir = () => {
+      try {
+        if (process.platform === 'win32') {
+          require('child_process').execFileSync('icacls', [poste.dossier, '/remove:d', os.userInfo().username], { stdio: 'ignore' });
+        } else fs.chmodSync(poste.dossier, 0o755);
+      } catch (e) { /* ménage */ }
+    };
+    fermer();
+    try {
+      let refuse = false;
+      try { fs.writeFileSync(path.join(poste.dossier, 'essai.txt'), 'x'); } catch (e) { refuse = true; }
+      assert.ok(refuse, 'le dossier d\'essai est bien fermé en écriture');
+      // « Plus tard » si jamais la question était posée à tort : le test le
+      // dit alors en clair, au lieu de voir l'application se fermer.
+      app = await ouvrir(poste.dossier, 1);
+      await souffler(DELAI + 6000);
+      assert.deepEqual(await boites(app), [], 'au lancement, rien n\'est proposé à qui ne peut pas écrire');
+      await app.evaluate(({ Menu }) => {
+        const chercher = (items) => {
+          for (const it of items) {
+            if (it.label === 'Rechercher une mise à jour') return it;
+            const sous = it.submenu && chercher(it.submenu.items);
+            if (sous) return sous;
+          }
+          return null;
+        };
+        const item = chercher(Menu.getApplicationMenu().items);
+        if (!item) throw new Error('menu « Rechercher une mise à jour » introuvable');
+        item.click();
+      });
+      vues = await attendreUneBoite(app, 1);
+      assert.equal(vues.length, 1, 'sur demande, une réponse');
+      assert.match(vues[0].message, /pas à vous/i, 'elle dit que ce n\'est pas à elle de l\'installer');
+      assert.match(vues[0].detail, /f00df00/, 'la version prête est nommée');
+      assert.deepEqual(vues[0].boutons, [], 'aucun bouton « Mettre à jour maintenant »');
+      await souffler(1500);
+      assert.equal(fs.existsSync(poste.temoin), false, 'aucun script n\'est lancé');
+      await app.close().catch(() => {});
+      menage();
+      dit('dossier en lecture seule : rien au lancement ; sur demande « ' + vues[0].message + ' »');
+    } finally { rouvrir(); }
+  }
 
   try { fs.rmSync(base, { recursive: true, force: true }); } catch (e) { /* ménage sans importance */ }
   console.log('MAJ OK');

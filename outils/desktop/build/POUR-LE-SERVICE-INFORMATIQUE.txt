@@ -1,0 +1,138 @@
+BLONAY PDF — FICHE POUR LE SERVICE INFORMATIQUE
+================================================
+
+Cette fiche est faite pour être transmise telle quelle au service informatique qui gère
+les postes. Elle dit ce qu'est le logiciel, ce qu'il fait sur un poste, et comment le
+mettre à disposition de plusieurs personnes, puis le mettre à jour, sans installation et
+sans rien contourner. Rien de ce qui suit ne demande de droits d'administrateur à
+l'utilisatrice ; tout ce qui touche à la politique des postes reste entre vos mains.
+
+
+1. CE QUE C'EST
+---------------
+Un éditeur PDF de bureau (lire, organiser, annoter, signer, caviarder, OCR, imprimer),
+construit avec Electron 33. Il est livré en dossier portable : un zip, qu'on décompresse,
+et BlonayPDF.exe qui se lance depuis ce dossier.
+ - Aucun installateur, aucune écriture dans le registre, aucun service, aucune tâche
+   planifiée, aucun pilote. Le désinstaller, c'est supprimer le dossier.
+ - Code source public : https://github.com/reagsgaming05-source/Atelier-Neroli
+   (branche claude/pdf-software-acrobat-haf6g8). Chaque zip est construit par
+   l'intégration continue de GitHub depuis un commit précis, inscrit dans « version.json »
+   et dans « Aide › À propos ».
+ - L'exécutable n'est pas signé (pas de certificat d'éditeur). Voir le point 4.
+
+
+2. CE QU'IL FAIT SUR LE POSTE
+-----------------------------
+Réseau
+ - Aucune connexion vers Internet. Toute requête de la fenêtre qui n'est pas locale
+   (file:, blob:, data:) est refusée par l'application elle-même ; pas de mise à jour
+   automatique, pas de télémétrie, pas de rapport de plantage, correcteur orthographique
+   désactivé (il téléchargerait des dictionnaires). Vous pouvez le vérifier en bloquant
+   BlonayPDF.exe au pare-feu sortant : rien ne change à l'usage.
+ - Les seuls accès « réseau » sont ceux du système de fichiers : ouvrir un PDF sur un
+   partage, et lire son propre dossier s'il est posé sur un partage (point 3).
+
+Programmes lancés
+ - net.exe (« net use X: », fenêtre masquée, 4 s au plus) : seulement quand
+   l'application tourne depuis une lettre de lecteur autre que le disque système, pour
+   savoir s'il s'agit d'un lecteur réseau.
+ - rundll32.exe printui.dll,PrintUIEntry : seulement sur « Propriétés… » d'une
+   imprimante, pour ouvrir les préférences de son pilote.
+ - cmd.exe Mettre-a-jour.cmd : seulement quand la personne qui a le droit d'écrire
+   dans le dossier accepte une mise à jour (point 5).
+ Aucun PowerShell, aucun script téléchargé.
+
+Données
+ - Réglages, récents, tampons, signatures mémorisées et copies de récupération après
+   plantage (qui contiennent les documents ouverts) : en clair, sans chiffrement.
+ - Dossier de l'application en lecture seule pour la personne (cas recommandé) : tout
+   va dans son profil Windows (sous %APPDATA% ; « Aide › À propos » donne le chemin
+   exact), protégé des autres comptes par le système. Rien n'est écrit sur le partage.
+ - Dossier inscriptible : dans un sous-dossier « data » à côté de l'exécutable (version
+   portable sur clé, ou comptes par personne ; voir LISEZMOI-portable.txt).
+
+
+3. LA MISE À DISPOSITION RECOMMANDÉE : UN PARTAGE EN LECTURE SEULE
+------------------------------------------------------------------
+Un seul exemplaire du dossier, sur un partage interne, que chacun ouvre par un raccourci.
+
+  \\serveur\applications\BlonayPDF\        (nom à votre convenance)
+      BlonayPDF.exe, ses bibliothèques, version.json, Mettre-a-jour.cmd, ...
+
+Droits NTFS / partage
+ - Utilisatrices et utilisateurs : Lecture et exécution. Rien d'autre.
+ - La personne qui gère l'application (ou un petit groupe) : Modification.
+ L'application le détecte : sans droit d'écriture, les données vont dans le profil
+ Windows (point 2) et aucune mise à jour n'est proposée.
+
+Autoriser l'exécution (AppLocker ou App Control for Business / WDAC)
+ - Une règle de chemin sur ce dossier suffit, parce que personne d'autre que la
+   gestionnaire ne peut y déposer de fichier : la règle n'ouvre pas la porte à
+   n'importe quel exécutable. Elle doit couvrir les .exe et les .dll du dossier.
+ - Une règle par empreinte (hash) fonctionne aussi, mais elle est à refaire à chaque
+   version.
+ - Une règle d'éditeur demande que vous signiez vous-mêmes l'exécutable avec votre
+   certificat interne ; c'est alors à vous de signer chaque nouvelle version avant de la
+   déposer.
+
+Le raccourci
+ - Par GPO (Préférences › Paramètres Windows › Raccourcis) vers
+   \\serveur\applications\BlonayPDF\BlonayPDF.exe, ou à la main.
+ - Facultatif : associer les .pdf à BlonayPDF.exe (fichier d'associations par défaut
+   déployé par GPO).
+
+Pourquoi c'est la façon la plus simple
+ - Une mise à jour = remplacer un dossier, une fois, pour tout le monde (point 5).
+ - Rien n'est copié sur les postes, rien n'est installé.
+
+
+4. LES AUTRES FAÇONS, SI VOTRE POLITIQUE LE PRÉFÈRE
+---------------------------------------------------
+Copie locale gérée par vos outils (Intune, Configuration Manager, script de démarrage)
+ - Déployez le contenu du zip dans un dossier protégé en écriture, par exemple
+   C:\Program Files\BlonayPDF, avec un raccourci. Aucun installateur n'est nécessaire :
+   une simple copie. Dans Intune, le zip s'emballe en application Win32
+   (.intunewin) dont la commande d'installation copie le dossier ; la détection peut
+   porter sur le contenu de version.json.
+ - Chaque version se pousse alors comme une nouvelle révision du paquet. Les données
+   restent dans le profil Windows (%APPDATA%) : rien n'est perdu d'une version à l'autre.
+ - Avantage : l'application démarre depuis le disque local, même hors du réseau.
+   Inconvénient : chaque mise à jour passe par vous.
+
+Ce qu'il ne faut pas faire
+ - Demander aux personnes de cliquer « Exécuter quand même » sur SmartScreen, ou de
+   lancer l'application depuis leurs Téléchargements ou leur Bureau pour éviter une
+   règle : c'est contourner votre politique. Ce logiciel ne doit tourner que là où
+   vous l'avez autorisé.
+
+
+5. LES MISES À JOUR (CAS DU PARTAGE)
+------------------------------------
+1. Chaque version est publiée sur la page des versions du dépôt (release
+   « blonaypdf-windows-latest »), avec son empreinte SHA-256 dans
+   « BlonayPDF-windows.zip.sha256.txt ».
+2. La gestionnaire télécharge le zip depuis un poste qui a accès au web, et vérifie
+   l'empreinte :
+       Get-FileHash .\BlonayPDF-windows.zip -Algorithm SHA256
+   ou, sans PowerShell :
+       certutil -hashfile BlonayPDF-windows.zip SHA256
+   Les deux chiffres doivent être identiques. Sinon, ne pas l'utiliser.
+3. Elle pose le zip à côté de BlonayPDF.exe sur le partage (ou dans un sous-dossier
+   « maj »). À son prochain lancement, l'application le lui propose ; elle accepte,
+   l'application se ferme, Mettre-a-jour.cmd remplace les fichiers et la rouvre.
+   Si quelqu'un l'a encore ouverte ailleurs, la mise à jour le dit et ne touche à rien.
+4. Les autres personnes, qui ne peuvent pas écrire dans le dossier, n'ont rien à faire :
+   elles ont la nouvelle version à leur prochaine ouverture.
+
+Avec une règle de chemin, rien n'est à refaire de votre côté. Avec une règle par
+empreinte ou d'éditeur, l'étape 3 passe par vous.
+
+
+6. EN RÉSUMÉ, CE QUE NOUS VOUS DEMANDONS
+----------------------------------------
+ [ ] Un dossier sur un partage interne, en lecture et exécution pour les utilisateurs,
+     en modification pour la personne qui gère l'application.
+ [ ] Une règle AppLocker / App Control autorisant les .exe et .dll de ce dossier.
+ [ ] Un raccourci sur les postes concernés (GPO ou à la main).
+ — ou, si vous préférez, la copie locale du point 4 par vos outils de déploiement.

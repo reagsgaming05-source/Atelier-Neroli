@@ -167,6 +167,20 @@ les préférences d'impression de son pilote (bac, qualité, finition), sans pas
 la fenêtre d'impression de Windows ni par l'application Photos. Ce qui est choisi dans
 Blonay PDF (recto verso, copies, couleur, papier) reste prioritaire sur ces préférences.
 
-Premier lancement : Windows SmartScreen peut afficher « Windows a protégé votre ordinateur »
-(l'exécutable n'est pas signé). Cliquez sur « Informations complémentaires » puis
-« Exécuter quand même ». Si l'antivirus bloque le fichier, ajoutez le dossier en exception.
+Premier lancement sur un PC personnel : Windows SmartScreen peut afficher « Windows a
+protégé votre ordinateur » (l'exécutable n'est pas signé). Cliquez sur « Informations
+complémentaires » puis « Exécuter quand même ».
+
+SUR LES PC D'UNE ADMINISTRATION (POSTES VERROUILLÉS)
+Là où le service informatique gère les postes, ne contournez rien : ni SmartScreen, ni
+l'antivirus, ni une copie dans vos Téléchargements pour échapper à une règle. Transmettez-lui
+le fichier « POUR-LE-SERVICE-INFORMATIQUE.txt » de ce dossier : il dit ce que fait le
+logiciel (aucune connexion à Internet, rien à installer), et comment l'autoriser.
+La façon la plus simple : le dossier sur un partage, en lecture seule pour tout le monde
+sauf la personne qui gère l'application, une règle qui autorise ce dossier, et un raccourci
+sur chaque poste. Chacune a alors ses données dans son profil Windows.
+Les mises à jour : la personne qui gère pose le nouveau zip à côté de BlonayPDF.exe (après
+avoir vérifié son empreinte SHA-256, publiée avec lui), accepte la mise à jour, et tout le
+monde a la nouvelle version en rouvrant. Les autres ne se voient rien proposer : elles ne
+peuvent pas écrire dans le dossier, et la copie échouerait. « Aide › Rechercher une mise à
+jour » leur dit qu'une version est prête et que ce n'est pas à elles de l'installer.

@@ -232,8 +232,45 @@ function autresPostes(dossierData, monJeton, maintenant) {
   return Array.from(vus.values()).sort((a, b) => a.localeCompare(b, 'fr'));
 }
 
+
+// =============================================================================
+//  Qui a le droit de remplacer l'application
+// =============================================================================
+// Dans une administration, le dossier de l'application est posé sur un partage
+// en lecture seule : le service informatique ne laisse écrire que la personne
+// qui en a la charge, et c'est ce qu'il doit faire. Proposer la mise à jour à
+// toutes les autres, c'est leur promettre une copie qui échouera dès le premier
+// fichier.
+//
+// On essaie donc pour de vrai : sous Windows, demander « puis-je écrire ? »
+// (fs.access) ne regarde que l'attribut « lecture seule » du dossier, pas les
+// droits du partage — la réponse serait oui même quand le serveur dira non.
+// Un fichier minuscule est créé, puis retiré aussitôt.
+function peutEcrireDans(dossier) {
+  const essai = path.join(dossier, '.blonay-essai-' + process.pid + '-' + crypto.randomBytes(4).toString('hex'));
+  try {
+    fs.writeFileSync(essai, '', { flag: 'wx' });
+  } catch (e) { return false; }
+  try { fs.unlinkSync(essai); } catch (e) { /* écrit mais pas retiré : on a quand même le droit */ }
+  return true;
+}
+
+/**
+ * Que faire d'une mise à jour posée, selon qui ouvre l'application.
+ * - trouvee : ce que miseAJourPosee a rendu (ou null) ;
+ * - modifiable : cette personne peut-elle écrire dans le dossier de l'application ;
+ * - demandee : est-ce « Aide › Rechercher une mise à jour » (sinon : au lancement).
+ * Rend 'proposer', 'a-jour', 'pas-pour-vous' ou 'rien'.
+ */
+function quoiFaire(trouvee, modifiable, demandee) {
+  if (!trouvee) return demandee ? 'a-jour' : 'rien';
+  if (!modifiable) return demandee ? 'pas-pour-vous' : 'rien';
+  return 'proposer';
+}
+
 module.exports = {
   FICHE, FRAICHEUR,
   ficheDuZip, plusRecente, zipsPoses, miseAJourPosee,
+  peutEcrireDans, quoiFaire,
   nomDuJeton, poserLeJeton, retirerLeJeton, autresPostes, nettoyerLesJetons,
 };

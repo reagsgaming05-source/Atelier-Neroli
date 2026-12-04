@@ -29,7 +29,7 @@ const CONSTRUCTION = String(VERSION.construction || '');
 const PORTABLE_DIR = process.env.BLONAY_DOSSIER_APP || path.dirname(process.execPath);
 const { MARQUEUR, COMPTES, cheminReseau, lecteurADemander, ouRanger, nomDeDossier, listerComptes, POURQUOI } = require('./ou-ranger');
 const { FICHE, sceller, verifier, protege, motDePasseAcceptable } = require('./comptes');
-const { miseAJourPosee, poserLeJeton, retirerLeJeton, autresPostes, nettoyerLesJetons } = require('./version-posee');
+const { miseAJourPosee, peutEcrireDans, quoiFaire, poserLeJeton, retirerLeJeton, autresPostes, nettoyerLesJetons } = require('./version-posee');
 const { registre, refusEcriture } = require('./ecriture-permise');
 const { optionsImpression, commandeProprietes } = require('./impression');
 // Les fichiers que l'application a elle-même ouverts ou enregistrés : les seuls
@@ -167,9 +167,12 @@ function setupUserData() {
     comptesOuverts: () => { try { return fs.existsSync(path.join(PORTABLE_DIR, COMPTES)); } catch (e) { return false; } },
     surLeReseau,
     marqueurPose: () => { try { return fs.existsSync(path.join(PORTABLE_DIR, MARQUEUR)); } catch (e) { return false; } },
+    // Un vrai essai d'écriture : sous Windows, fs.access ne voit pas les
+    // droits d'un partage, et un « data » en lecture seule passerait pour
+    // inscriptible (voir peutEcrireDans).
     dossierInscriptible: () => {
-      try { fs.mkdirSync(dir, { recursive: true }); fs.accessSync(dir, fs.constants.W_OK); return true; }
-      catch (e) { return false; }
+      try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { return false; }
+      return peutEcrireDans(dir);
     },
   });
   // Un dossier par personne, dans data/. Le compte est lu avant que quoi que
@@ -682,16 +685,31 @@ async function chercherUneMiseAJour(demandee) {
   // quelques dizaines de kilo-octets lus dans l'index du zip, et la fenêtre est
   // déjà ouverte depuis plusieurs secondes quand cela se produit.
   const trouvee = miseAJourPosee(PORTABLE_DIR, VERSION);
-  if (!trouvee) {
-    if (demandee) {
-      direA({
-        type: 'info', title: APP_TITLE, noLink: true,
-        message: 'Vous avez la version la plus récente.',
-        detail: (CONSTRUCTION || 'Version de travail') + '\n\n'
-          + 'Pour mettre à jour : posez « BlonayPDF-windows.zip » à côté de l\'application '
-          + '(ou dans un sous-dossier « maj »), et relancez-la.',
-      });
-    }
+  const quoi = quoiFaire(trouvee, !!trouvee && peutEcrireDans(PORTABLE_DIR), demandee);
+  if (quoi === 'rien') return;
+  // Le partage est en lecture seule pour cette personne : c'est celle qui gère
+  // l'application qui la met à jour, pour tout le monde. On ne propose pas une
+  // copie qui échouerait ; on le dit seulement si on nous le demande.
+  if (quoi === 'pas-pour-vous') {
+    direA({
+      type: 'info', title: APP_TITLE, noLink: true,
+      message: 'Une version plus récente est prête, mais ce n\'est pas à vous de l\'installer.',
+      detail: 'Installée : ' + (CONSTRUCTION || 'version de travail') + '\n'
+        + 'Posée : ' + (trouvee.version.construction || path.basename(trouvee.zip)) + '\n\n'
+        + 'Le dossier de l\'application est en lecture seule pour votre compte. La personne qui '
+        + 'gère Blonay PDF (ou le service informatique) fera la mise à jour pour tout le monde ; '
+        + 'vous aurez la nouvelle version en rouvrant l\'application.',
+    });
+    return;
+  }
+  if (quoi === 'a-jour') {
+    direA({
+      type: 'info', title: APP_TITLE, noLink: true,
+      message: 'Vous avez la version la plus récente.',
+      detail: (CONSTRUCTION || 'Version de travail') + '\n\n'
+        + 'Pour mettre à jour : posez « BlonayPDF-windows.zip » à côté de l\'application '
+        + '(ou dans un sous-dossier « maj »), et relancez-la.',
+    });
     return;
   }
   if (!demandee && MAJ_VUE) return;

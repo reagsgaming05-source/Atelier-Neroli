@@ -16,6 +16,7 @@ const { zipDe } = require('./zip-dessai.js');
 const {
   ficheDuZip, plusRecente, zipsPoses, miseAJourPosee,
   poserLeJeton, retirerLeJeton, autresPostes, nettoyerLesJetons, FRAICHEUR,
+  peutEcrireDans, quoiFaire,
 } = require('../desktop/version-posee.js');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'blonay-maj-'));
@@ -182,4 +183,37 @@ test('les jetons des postes éteints depuis longtemps sont balayés', () => {
   assert.equal(fs.existsSync(abime), false);
   assert.equal(fs.existsSync(recent), true, 'celui qui travaille reste');
   assert.equal(nettoyerLesJetons(path.join(d, 'absent'), t), 0, 'un dossier absent ne fait pas tomber');
+});
+
+// ------------------------------------------- un partage en lecture seule (PC de l'État)
+test('sur un partage en lecture seule, la mise à jour n\'est proposée qu\'à qui peut la faire', () => {
+  // Le service informatique ne laisse écrire dans le dossier que la personne qui
+  // gère l'application. Les autres ne doivent pas se voir proposer une copie qui
+  // échouerait au premier fichier : au lancement, rien ; sur demande, on leur
+  // dit que ce n'est pas à elles de la faire.
+  const posee = { zip: 'BlonayPDF-windows.zip', version: VERSION };
+  assert.equal(quoiFaire(posee, true, false), 'proposer', 'la gestionnaire, au lancement');
+  assert.equal(quoiFaire(posee, true, true), 'proposer', 'la gestionnaire, sur demande');
+  assert.equal(quoiFaire(posee, false, false), 'rien', 'une collègue, au lancement : aucune fenêtre');
+  assert.equal(quoiFaire(posee, false, true), 'pas-pour-vous', 'une collègue, sur demande : on le lui dit');
+  assert.equal(quoiFaire(null, false, true), 'a-jour', 'rien de posé, sur demande');
+  assert.equal(quoiFaire(null, true, false), 'rien', 'rien de posé, au lancement');
+});
+
+test('le droit d\'écrire s\'éprouve pour de vrai, et l\'essai ne laisse rien derrière lui', () => {
+  const d = tmp();
+  assert.equal(peutEcrireDans(d), true);
+  assert.deepEqual(fs.readdirSync(d), [], 'le fichier d\'essai est retiré');
+  const fichier = path.join(d, 'un-fichier');
+  fs.writeFileSync(fichier, 'x');
+  assert.equal(peutEcrireDans(path.join(fichier, 'dessous')), false, 'un chemin qui ne mène nulle part');
+  assert.equal(peutEcrireDans(path.join(d, 'absent')), false, 'un dossier absent');
+});
+
+test('un dossier protégé en écriture est reconnu comme tel', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) ? 'droits POSIX seulement, et sans compte administrateur' : false }, () => {
+  // Sous Windows, ce sont les droits du partage qui comptent ; l'essai réel
+  // d'écriture est justement là pour eux. Ici, la même chose avec chmod.
+  const d = tmp();
+  fs.chmodSync(d, 0o555);
+  try { assert.equal(peutEcrireDans(d), false); } finally { fs.chmodSync(d, 0o755); }
 });

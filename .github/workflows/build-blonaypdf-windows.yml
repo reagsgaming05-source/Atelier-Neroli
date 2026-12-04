@@ -105,6 +105,9 @@ jobs:
           Copy-Item ..\..\README.md dist\BlonayPDF\LISEZMOI.md
           Copy-Item build\LISEZMOI-portable.txt dist\BlonayPDF\LISEZMOI-portable.txt
           Copy-Item build\Mettre-a-jour.cmd dist\BlonayPDF\Mettre-a-jour.cmd
+          # A transmettre au service informatique : ce que fait le logiciel sur un
+          # poste, et comment l'autoriser et le mettre a jour sans rien contourner.
+          Copy-Item build\POUR-LE-SERVICE-INFORMATIQUE.txt dist\BlonayPDF\POUR-LE-SERVICE-INFORMATIQUE.txt
           # La fiche de version voyage a la racine du dossier : c'est elle que
           # l'application lit dans un zip pose a cote d'elle pour savoir s'il
           # est plus recent que ce qui tourne. Sans elle, la mise a jour ne se
@@ -215,6 +218,7 @@ jobs:
           & $dit 'un fichier personnel du dossier est conservé' ((Get-Content (Join-Path $poste 'notes-du-service.txt')) -eq 'A MOI')
           & $dit 'l''exécutable a bien été remplacé' ((Get-Item (Join-Path $poste 'BlonayPDF.exe')).Length -gt 1000000)
           & $dit 'le LISEZMOI portable est arrivé' (Test-Path (Join-Path $poste 'LISEZMOI-portable.txt'))
+          & $dit 'la fiche pour le service informatique est arrivée' (Test-Path (Join-Path $poste 'POUR-LE-SERVICE-INFORMATIQUE.txt'))
           & $dit 'le script s''est mis à jour lui-même' (Test-Path (Join-Path $poste 'Mettre-a-jour.cmd'))
 
           # Lancée par l'application elle-même, la mise à jour ne s'arrête pas sur
@@ -309,7 +313,15 @@ jobs:
           La version 1 reste disponible telle quelle dans la release « Blonay PDF — version 1 » (`blonaypdf-v1`).
           Aucune donnée ne quitte le PC. Voir `LISEZMOI-portable.txt` dans le dossier.
           Construit automatiquement depuis le commit ${{ github.sha }}.
+          Sur des postes gérés (administration) : transmettez `POUR-LE-SERVICE-INFORMATIQUE.txt` à votre service informatique.
           '@
+          # L'empreinte du zip, pour que le service informatique (ou la personne
+          # qui gère l'application) vérifie le fichier avant de le déposer :
+          # Get-FileHash, ou certutil -hashfile ... SHA256.
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $empreinte = Join-Path $env:RUNNER_TEMP 'BlonayPDF-windows.zip.sha256.txt'
+          [IO.File]::WriteAllText($empreinte, "$hash  BlonayPDF-windows.zip`n")
+          $notes = $notes + "`nEmpreinte SHA-256 du zip : ``$hash`` (aussi dans ``BlonayPDF-windows.zip.sha256.txt``)."
 
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
@@ -321,7 +333,7 @@ jobs:
 
           $attente = 2
           for ($essai = 1; $essai -le 5; $essai++) {
-            gh release upload $tag $zip --clobber
+            gh release upload $tag $zip $empreinte --clobber
             if ($LASTEXITCODE -eq 0) { break }
             if ($essai -eq 5) { throw "Le zip n'a pas pu être posé sur $tag après cinq tentatives." }
             Write-Host "Téléversement manqué (tentative $essai). Nouvelle tentative dans $attente s."
@@ -334,3 +346,12 @@ jobs:
           if (-not $pose) { throw "La release $tag n'a pas de zip : le lien de téléchargement serait mort." }
           if ([int64]$pose -ne $attendu) { throw "Le zip posé fait $pose octets au lieu de $attendu." }
           Write-Host "Zip publié : $pose octets."
+
+          # L'empreinte en ligne doit être celle du zip en ligne : relue, pas supposée.
+          $relue = Join-Path $env:RUNNER_TEMP 'relue.sha256.txt'
+          Remove-Item $relue -ErrorAction SilentlyContinue
+          gh release download $tag -p 'BlonayPDF-windows.zip.sha256.txt' -O $relue
+          if (-not (Test-Path $relue)) { throw "La release $tag n'a pas d'empreinte SHA-256." }
+          $ligne = (Get-Content $relue -Raw).Trim()
+          if ($ligne -ne "$hash  BlonayPDF-windows.zip") { throw "L'empreinte publiée ($ligne) n'est pas celle du zip ($hash)." }
+          Write-Host "Empreinte SHA-256 publiée : $hash"
