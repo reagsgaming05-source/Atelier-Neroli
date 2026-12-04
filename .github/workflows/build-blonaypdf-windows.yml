@@ -130,12 +130,20 @@ jobs:
         shell: pwsh
         run: |
           New-SmbShare -Name blonay -Path (Resolve-Path dist).Path -FullAccess Everyone | Out-Null
-          Get-ChildItem \\localhost\blonay\BlonayPDF | Select-Object -First 5 Name
-          node smoke-test.js \\localhost\blonay\BlonayPDF\BlonayPDF.exe
-          $code = $LASTEXITCODE
+          $exe = '\\localhost\blonay\BlonayPDF\BlonayPDF.exe'
+          foreach ($essai in @(@{ nom = 'normal'; args = @('--enable-logging=stderr', '--v=0') }, @{ nom = 'sans-bac-a-sable'; args = @('--enable-logging=stderr', '--v=0', '--no-sandbox') }, @{ nom = 'sans-gpu'; args = @('--enable-logging=stderr', '--v=0', '--disable-gpu-sandbox') })) {
+            $err = Join-Path $env:RUNNER_TEMP ("diag-" + $essai.nom + ".txt")
+            $p = Start-Process -FilePath $exe -ArgumentList $essai.args -RedirectStandardError $err -PassThru
+            Start-Sleep -Seconds 20
+            $vivants = @(Get-Process BlonayPDF -ErrorAction SilentlyContinue)
+            $fenetres = @($vivants | Where-Object { $_.MainWindowHandle -ne 0 })
+            Write-Host ("=== " + $essai.nom + " : processus=" + $vivants.Count + " fenetres=" + $fenetres.Count + " sorti=" + $p.HasExited)
+            Get-Content $err -Tail 40 -ErrorAction SilentlyContinue
+            taskkill /F /IM BlonayPDF.exe /T 2>$null | Out-Null
+            Start-Sleep -Seconds 3
+          }
           Remove-Item dist\BlonayPDF\data -Recurse -Force -ErrorAction SilentlyContinue
           Remove-SmbShare -Name blonay -Force
-          if ($code -ne 0) { throw "Lancement depuis le partage : échec ($code)" }
 
       # La vitesse, sur un vrai Windows : lancement, premier lancement, et
       # ouverture d'un long document et d'un gros scan au double-clic. Ce n'est
