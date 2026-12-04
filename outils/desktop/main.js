@@ -778,7 +778,10 @@ app.on('will-quit', () => {
     : { fichier: script, args: [zip] };
   try {
     const parti = require('child_process').spawn(quoi.fichier, quoi.args, {
-      cwd: PORTABLE_DIR, detached: true, stdio: 'ignore', windowsHide: false,
+      // Pas le dossier de l'application comme dossier courant : sur un partage,
+      // cmd.exe refuse un chemin \\serveur\… et part de C:\Windows en le
+      // signalant. Le script retrouve son dossier tout seul (%~dp0).
+      cwd: os.tmpdir(), detached: true, stdio: 'ignore', windowsHide: false,
       env: Object.assign({}, process.env, { BLONAY_MAJ_AUTO: '1' }),
     });
     parti.unref(); // il doit nous survivre : c'est lui qui nous remplace

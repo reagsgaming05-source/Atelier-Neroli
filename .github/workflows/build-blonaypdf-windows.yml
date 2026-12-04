@@ -308,6 +308,71 @@ jobs:
           Start-Sleep -Seconds 2
           Remove-Item -Recurse -Force $poste -ErrorAction SilentlyContinue
 
+      # La mise à jour sur le serveur d'un secrétariat, de bout en bout : une
+      # version plus ancienne posée sur un partage, ouverte une fois depuis le
+      # partage (donc copiée sur le poste), puis mise à jour par le script lancé
+      # depuis le partage comme le fait l'application. Elle doit rouvrir la
+      # nouvelle version depuis une nouvelle copie, retirer l'ancienne, et
+      # laisser les données du partage intactes.
+      - name: Mise à jour depuis un partage réseau, de bout en bout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $dit = { param($quoi, $vrai) if (-not $vrai) { throw "RATÉ : $quoi" }; Write-Host "  ok - $quoi" }
+          $racine = Join-Path $env:RUNNER_TEMP 'serveur'
+          $poste = Join-Path $racine 'BlonayPDF'
+          $profil = Join-Path $env:RUNNER_TEMP 'profil-maj'
+          Remove-Item $racine, $profil -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $racine, $profil | Out-Null
+          $env:LOCALAPPDATA = $profil
+          $programme = Join-Path $profil 'BlonayPDF\programme'
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'BlonayPDF-windows.zip'
+          Expand-Archive $zip -DestinationPath $racine -Force
+          # Une « ancienne » version : la même, mais une autre fiche de version.
+          Set-Content (Join-Path $poste 'version.json') '{"construction":"ancienne","commit":"0ld0ld0","date":"2026-01-01T00:00:00.000Z"}'
+          New-Item -ItemType Directory -Force (Join-Path $poste 'data\Marie Dupont') | Out-Null
+          Set-Content (Join-Path $poste 'data\Marie Dupont\tampons.json') 'SES TAMPONS'
+          New-SmbShare -Name majtest -Path $racine -FullAccess Everyone | Out-Null
+          $partage = '\\localhost\majtest\BlonayPDF'
+          $fenetre = {
+            param($secondes)
+            for ($i = 0; $i -lt $secondes; $i++) {
+              $p = Get-Process BlonayPDF -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($programme) -and $_.MainWindowHandle -ne 0 }
+              if ($p) { return $p[0].Path }
+              Start-Sleep -Seconds 1
+            }
+            return $null
+          }
+          $fermer = { taskkill /F /IM BlonayPDF.exe /T 2>$null | Out-Null; Start-Sleep -Seconds 3 }
+          try {
+            Start-Process -FilePath (Join-Path $partage 'BlonayPDF.exe')
+            $avant = & $fenetre 120
+            & $dit "l'ancienne version s'ouvre depuis le partage ($avant)" ($avant -and $avant -match '0ld0ld0')
+            & $fermer
+
+            $journal = Join-Path $env:RUNNER_TEMP 'maj-partage.txt'
+            $env:BLONAY_MAJ_AUTO = '1'
+            Push-Location $env:TEMP
+            cmd.exe /c "`"$partage\Mettre-a-jour.cmd`" `"$zip`" > `"$journal`" 2>&1 < NUL"
+            Pop-Location
+            Remove-Item Env:\BLONAY_MAJ_AUTO
+            $sortie = Get-Content $journal -Raw -Encoding utf8
+            Write-Host $sortie
+            & $dit 'le script lancé depuis le partage va au bout' ($sortie -match 'BLONAY-MAJ: OK')
+            & $dit 'la fiche de version du partage est la nouvelle' (-not ((Get-Content (Join-Path $poste 'version.json') -Raw) -match '0ld0ld0'))
+            & $dit 'les données du partage sont intactes' ((Get-Content (Join-Path $poste 'data\Marie Dupont\tampons.json')) -eq 'SES TAMPONS')
+            $apres = & $fenetre 120
+            & $dit "la nouvelle version se rouvre toute seule, depuis une nouvelle copie ($apres)" ($apres -and -not ($apres -match '0ld0ld0'))
+            $copies = @(Get-ChildItem $programme -Directory | Select-Object -ExpandProperty Name)
+            Write-Host ('copies : ' + ($copies -join ', '))
+            & $dit "l'ancienne copie a été retirée du poste" (-not ($copies -match '0ld0ld0'))
+          } finally {
+            & $fermer
+            Remove-SmbShare -Name majtest -Force
+            Remove-Item $racine, $profil -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
       # upload-artifact@v4 et action-gh-release@v2 ciblent encore Node 20 : le
       # runner les force sur Node 24 et prévient à chaque exécution. Rien n'est
       # cassé aujourd'hui ; à passer au majeur suivant dès qu'il sort.

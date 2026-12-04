@@ -304,7 +304,10 @@ par `original-fs` : le `fs` d'Electron voit dans `app.asar` un dossier et le rec
 de renommer leur dossier, c'est-à-dire quand plus rien ne les tient. La décision et la copie
 sont dans `outils/desktop/copie-locale.js` (`outils/test/copie-locale.test.js`) ; la CI crée
 un vrai partage SMB et vérifie que la fenêtre s'ouvre par `\\localhost\blonay` puis par
-une lettre de lecteur. Conséquence pour le service informatique : la règle d'exécution doit
+une lettre de lecteur, puis joue une mise à jour de bout en bout sur un partage : ancienne
+version ouverte depuis le partage, `Mettre-a-jour.cmd` lancé depuis le partage, nouvelle
+version rouverte depuis une nouvelle copie, ancienne copie retirée, données du partage
+intactes. Conséquence pour le service informatique : la règle d'exécution doit
 couvrir aussi `%LOCALAPPDATA%\BlonayPDF\programme` (voir la fiche).
 
 Pour les mises à jour sur le partage, la personne qui gère vérifie l'empreinte SHA-256 du
