@@ -706,18 +706,41 @@ kbd { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(
 /* ---------------------------------------------------------------- comptage de la caisse */
 .layout-count { display: grid; grid-template-columns: minmax(460px, 1.1fr) minmax(320px, 0.9fr); gap: 18px; align-items: start; }
 @media (max-width: 1180px) { .layout-count { grid-template-columns: 1fr; } }
-table.denoms { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 14px; }
-table.denoms tr.grp th { text-align: left; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding: 14px 8px 6px; border-bottom: 1px solid var(--line); }
-table.denoms td { padding: 5px 8px; border-bottom: 1px solid var(--line-3); vertical-align: middle; }
-table.denoms td.lbl { color: var(--ink-2); }
-table.denoms td.lbl b { color: var(--ink); font-weight: 600; }
-table.denoms td.qty { width: 140px; text-align: right; }
-table.denoms td.qty input { width: 110px; text-align: right; height: 34px; }
-table.denoms td.num { text-align: right; width: 150px; font-variant-numeric: tabular-nums; color: var(--muted-2); }
-table.denoms td.num.filled { color: var(--ink); font-weight: 500; }
-table.denoms tfoot td { border-bottom: 0; padding-top: 8px; font-weight: 600; color: var(--ink-2); }
-table.denoms tfoot tr:first-child td { border-top: 2px solid var(--line); padding-top: 12px; }
-table.denoms tfoot tr.grand td { font-size: 17px; color: var(--accent); padding-top: 6px; }
+/* Compter la caisse : une tuile par coupure, comptée au clic (voir comptage.js) */
+.compter-aide { margin: 12px 0 0; }
+.denoms .grp { font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin: 14px 0 8px; }
+.denoms .tuiles { display: grid; gap: 10px; }
+.denoms .tuiles.billet { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.denoms .tuiles.piece { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tuile { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); transition: border-color 0.12s, background 0.12s; }
+.tuile.compte { border-color: var(--accent); background: var(--accent-soft); }
+.tuile-ajout { width: 100%; height: 72px; padding: 0; border: 0; background: transparent; box-shadow: none; user-select: none; -webkit-user-select: none; }
+.tuile-ajout:hover { background: rgba(255, 255, 255, 0.55); border-color: transparent; }
+.tuile-ajout:active { transform: scale(0.97); }
+.billet-img { width: min(118px, 100%); height: 58px; border-radius: 6px; background: var(--c); color: #fff; display: flex; align-items: baseline; justify-content: center; gap: 3px; padding-top: 13px;
+  border: 2px solid rgba(255, 255, 255, 0.35); box-shadow: inset 0 -20px 28px -18px rgba(0, 0, 0, 0.45), 0 2px 4px rgba(42, 38, 32, 0.25); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3); }
+.billet-img b { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
+.billet-img small { font-size: 10.5px; font-weight: 600; opacity: 0.9; }
+.monnaie-img { width: var(--t); height: var(--t); border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; color: #3b3f44;
+  background: radial-gradient(circle at 35% 30%, #fbfbfc 0%, #cfd3d8 58%, #a7adb4 100%); border: 2px solid #9aa1a8; box-shadow: 0 2px 3px rgba(42, 38, 32, 0.25); }
+.monnaie-img.jaune { background: radial-gradient(circle at 35% 30%, #fbf1c4 0%, #dcc066 58%, #b89536 100%); border-color: #a8842c; color: #4a3a10; }
+.monnaie-img b { font-size: 15px; font-weight: 700; }
+.monnaie-img small { font-size: 9px; font-weight: 600; }
+.tuile-nb { position: absolute; top: 5px; right: 6px; padding: 1px 8px; border-radius: 999px; background: var(--ochre); color: #fff; font-size: 12px; font-weight: 700; }
+.tuile-nb:empty { display: none; }
+.tuile.vient .tuile-nb { animation: tuile-vient 0.22s ease-out; }
+@keyframes tuile-vient { from { transform: scale(1.4); } to { transform: none; } }
+.tuile-pied { display: flex; align-items: center; gap: 4px; }
+.tuile-pied button { width: 28px; height: 28px; padding: 0; flex: none; font-size: 15px; }
+.tuile-pied button[data-pas="10"] { width: auto; padding: 0 6px; font-size: 12px; }
+.tuile-pied input[type="number"] { flex: 1; min-width: 0; width: 100%; height: 28px; padding: 0 4px; text-align: center; font-weight: 600; -moz-appearance: textfield; }
+.tuile-pied input::-webkit-inner-spin-button, .tuile-pied input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.tuile .line { font-size: 12px; text-align: right; color: var(--muted-2); font-variant-numeric: tabular-nums; }
+.tuile .line.filled { color: var(--ink); font-weight: 600; }
+.denoms-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px; margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); color: var(--ink-2); }
+.denoms-total b { margin-left: 4px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.denoms-total .grand { margin-left: auto; font-weight: 600; }
+.denoms-total .grand b { font-size: 20px; }
 .totals.kpi-col { grid-template-columns: 1fr 1fr; }
 /* l'explication d'un écart se lit, elle ne se devine pas : taille normale, couleur foncée */
 .totals .t .d { font-size: 13px; color: var(--ink-2); margin-top: 3px; line-height: 1.4; }
@@ -1333,14 +1356,13 @@ table.denoms tfoot tr.grand td { font-size: 17px; color: var(--accent); padding-
         <div class="field"><label for="cDate">Date du comptage</label><input type="date" id="cDate"></div>
         <div class="field" style="flex:1"><label for="cNote">Remarque (facultatif)</label><input type="text" id="cNote" placeholder="ex. comptage de fin de trimestre, après la course d'école…"></div>
       </div>
-      <table class="denoms">
-        <tbody id="cRows"></tbody>
-        <tfoot>
-          <tr><td>Billets</td><td></td><td class="num" id="cTotBillets">0.00</td></tr>
-          <tr><td>Monnaie</td><td></td><td class="num" id="cTotPieces">0.00</td></tr>
-          <tr class="grand"><td>Total compté (CHF)</td><td></td><td class="num" id="cTotal">0.00</td></tr>
-        </tfoot>
-      </table>
+      <p class="hint compter-aide">Posez l'argent par sortes et cliquez sur le billet ou la pièce de monnaie à chaque fois que vous en prenez un : le compte et le total se font tout seuls. <b>−</b> en retire un, <b>+10</b> ajoute une pile de dix ; le nombre se tape aussi au clavier.</p>
+      <div class="denoms" id="cRows"></div>
+      <div class="denoms-total">
+        <span>Billets <b class="num" id="cTotBillets">0.00</b></span>
+        <span>Monnaie <b class="num" id="cTotPieces">0.00</b></span>
+        <span class="grand">Total compté <b class="num" id="cTotal">0.00</b> CHF</span>
+      </div>
       <div id="countErrors"></div>
       <div class="toolbar">
         <button type="button" class="primary" id="btnCountSave"><svg class="ico"><use href="#i-save"/></svg> <span id="btnCountSaveTexte">Enregistrer le comptage</span></button>
@@ -27324,12 +27346,39 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
 
   /* ---------------- grille des coupures ---------------- */
+  // Une tuile par coupure, qu'on compte au clic plutôt qu'au clavier : un clic sur le billet ou la
+  // pièce de monnaie en ajoute un, « − » en retire un, « +10 » ajoute une pile de dix. Le nombre
+  // reste un champ qu'on peut aussi taper ; c'est lui que lisent les totaux et l'enregistrement.
+  const COULEUR_BILLET = { 1000: '#7b5aa6', 200: '#9a5a35', 100: '#3a6fb0', 50: '#4f9a5a', 20: '#c8483c', 10: '#d39f1f' };
+  // diamètre de la pièce de monnaie à l'écran, à peu près dans les proportions des vraies
+  const TAILLE_MONNAIE = { 5: 62, 2: 56, 1: 50, 0.5: 42, 0.2: 47, 0.1: 44, 0.05: 40 };
   function buildRows() {
-    const row = (d, kind) => `<tr data-denom="${d}" class="${kind}"><td class="lbl">${kind === 'billet' ? 'Billet' : 'Monnaie'} <b>${denomLabel(d)}</b></td>` +
-      `<td class="qty"><input type="number" min="0" step="1" inputmode="numeric" data-denom="${d}" placeholder="0" aria-label="Nombre de ${kind === 'billet' ? 'billets' : 'pièces de monnaie'} de ${denomLabel(d)}"></td>` +
-      `<td class="num line" data-line="${d}">0.00</td></tr>`;
-    els.cRows.innerHTML = '<tr class="grp"><th colspan="3">Billets</th></tr>' + R.BILLETS.map((d) => row(d, 'billet')).join('') +
-      '<tr class="grp"><th colspan="3">Monnaie</th></tr>' + R.PIECES.map((d) => row(d, 'piece')).join('');
+    const tuile = (d, kind) => {
+      const nom = `${kind === 'billet' ? 'un billet' : 'une pièce de monnaie'} de ${denomLabel(d)}`;
+      const visuel = kind === 'billet'
+        ? `<span class="billet-img" style="--c:${COULEUR_BILLET[d]}"><b>${d}</b><small>CHF</small></span>`
+        : `<span class="monnaie-img${d === 0.05 ? ' jaune' : ''}" style="--t:${TAILLE_MONNAIE[d]}px"><b>${d >= 1 ? d : Math.round(d * 100)}</b><small>${d >= 1 ? 'Fr.' : 'ct.'}</small></span>`;
+      return `<div class="tuile ${kind}" data-denom="${d}">` +
+        `<button type="button" class="tuile-ajout" data-pas="1" title="Ajouter ${nom}" aria-label="Ajouter ${nom}">${visuel}<span class="tuile-nb" data-nb="${d}"></span></button>` +
+        '<div class="tuile-pied">' +
+        `<button type="button" class="small" data-pas="-1" title="Retirer ${nom}" aria-label="Retirer ${nom}">−</button>` +
+        `<input type="number" min="0" step="1" inputmode="numeric" data-denom="${d}" placeholder="0" aria-label="Nombre de ${kind === 'billet' ? 'billets' : 'pièces de monnaie'} de ${denomLabel(d)}">` +
+        `<button type="button" class="small ghost" data-pas="10" title="Ajouter une pile de dix" aria-label="Ajouter dix de ${denomLabel(d)}">+10</button>` +
+        `</div><span class="num line" data-line="${d}">0.00</span></div>`;
+    };
+    const groupes = [['Billets', R.BILLETS, 'billet'], ['Monnaie', R.PIECES, 'piece']];
+    els.cRows.innerHTML = groupes.map(([titre, coupures, kind]) => `<div class="grp">${titre}</div><div class="tuiles ${kind}">${coupures.map((d) => tuile(d, kind)).join('')}</div>`).join('');
+  }
+  /** Un clic sur une tuile : ajoute (ou retire) au nombre de la coupure, comme si on l'avait tapé. */
+  function compterAuClic(ev) {
+    const b = ev.target.closest('button[data-pas]');
+    const t = b && b.closest('.tuile');
+    if (!t) return;
+    const inp = t.querySelector('input[data-denom]');
+    const n = Math.max(0, Math.floor(Number(inp.value) || 0) + Number(b.dataset.pas));
+    inp.value = n ? String(n) : '';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    t.classList.remove('vient'); void t.offsetWidth; t.classList.add('vient');
   }
   function readCounts() {
     const counts = {};
@@ -27344,10 +27393,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
   function refreshTotals() {
     const counts = readCounts();
-    for (const cell of els.cRows.querySelectorAll('td[data-line]')) {
+    for (const cell of els.cRows.querySelectorAll('[data-line]')) {
       const d = Number(cell.dataset.line); const n = counts[cell.dataset.line] || 0;
       cell.textContent = fmtCHF(P.round2(d * n));
       cell.classList.toggle('filled', n > 0);
+      const t = cell.closest('.tuile');
+      if (t) { t.classList.toggle('compte', n > 0); t.querySelector('[data-nb]').textContent = n ? `× ${n}` : ''; }
     }
     const t = R.countTotal(counts);
     els.cTotBillets.textContent = fmtCHF(t.billets);
@@ -27631,6 +27682,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
 
   els.cRows.addEventListener('input', refreshTotals);
+  els.cRows.addEventListener('click', compterAuClic);
   els.cDate.addEventListener('change', refreshTotals);
   els.btnCountSave.addEventListener('click', saveCount);
   els.btnCountNew.addEventListener('click', newCount);

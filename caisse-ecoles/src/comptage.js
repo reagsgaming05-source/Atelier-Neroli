@@ -43,12 +43,39 @@
   }
 
   /* ---------------- grille des coupures ---------------- */
+  // Une tuile par coupure, qu'on compte au clic plutôt qu'au clavier : un clic sur le billet ou la
+  // pièce de monnaie en ajoute un, « − » en retire un, « +10 » ajoute une pile de dix. Le nombre
+  // reste un champ qu'on peut aussi taper ; c'est lui que lisent les totaux et l'enregistrement.
+  const COULEUR_BILLET = { 1000: '#7b5aa6', 200: '#9a5a35', 100: '#3a6fb0', 50: '#4f9a5a', 20: '#c8483c', 10: '#d39f1f' };
+  // diamètre de la pièce de monnaie à l'écran, à peu près dans les proportions des vraies
+  const TAILLE_MONNAIE = { 5: 62, 2: 56, 1: 50, 0.5: 42, 0.2: 47, 0.1: 44, 0.05: 40 };
   function buildRows() {
-    const row = (d, kind) => `<tr data-denom="${d}" class="${kind}"><td class="lbl">${kind === 'billet' ? 'Billet' : 'Monnaie'} <b>${denomLabel(d)}</b></td>` +
-      `<td class="qty"><input type="number" min="0" step="1" inputmode="numeric" data-denom="${d}" placeholder="0" aria-label="Nombre de ${kind === 'billet' ? 'billets' : 'pièces de monnaie'} de ${denomLabel(d)}"></td>` +
-      `<td class="num line" data-line="${d}">0.00</td></tr>`;
-    els.cRows.innerHTML = '<tr class="grp"><th colspan="3">Billets</th></tr>' + R.BILLETS.map((d) => row(d, 'billet')).join('') +
-      '<tr class="grp"><th colspan="3">Monnaie</th></tr>' + R.PIECES.map((d) => row(d, 'piece')).join('');
+    const tuile = (d, kind) => {
+      const nom = `${kind === 'billet' ? 'un billet' : 'une pièce de monnaie'} de ${denomLabel(d)}`;
+      const visuel = kind === 'billet'
+        ? `<span class="billet-img" style="--c:${COULEUR_BILLET[d]}"><b>${d}</b><small>CHF</small></span>`
+        : `<span class="monnaie-img${d === 0.05 ? ' jaune' : ''}" style="--t:${TAILLE_MONNAIE[d]}px"><b>${d >= 1 ? d : Math.round(d * 100)}</b><small>${d >= 1 ? 'Fr.' : 'ct.'}</small></span>`;
+      return `<div class="tuile ${kind}" data-denom="${d}">` +
+        `<button type="button" class="tuile-ajout" data-pas="1" title="Ajouter ${nom}" aria-label="Ajouter ${nom}">${visuel}<span class="tuile-nb" data-nb="${d}"></span></button>` +
+        '<div class="tuile-pied">' +
+        `<button type="button" class="small" data-pas="-1" title="Retirer ${nom}" aria-label="Retirer ${nom}">−</button>` +
+        `<input type="number" min="0" step="1" inputmode="numeric" data-denom="${d}" placeholder="0" aria-label="Nombre de ${kind === 'billet' ? 'billets' : 'pièces de monnaie'} de ${denomLabel(d)}">` +
+        `<button type="button" class="small ghost" data-pas="10" title="Ajouter une pile de dix" aria-label="Ajouter dix de ${denomLabel(d)}">+10</button>` +
+        `</div><span class="num line" data-line="${d}">0.00</span></div>`;
+    };
+    const groupes = [['Billets', R.BILLETS, 'billet'], ['Monnaie', R.PIECES, 'piece']];
+    els.cRows.innerHTML = groupes.map(([titre, coupures, kind]) => `<div class="grp">${titre}</div><div class="tuiles ${kind}">${coupures.map((d) => tuile(d, kind)).join('')}</div>`).join('');
+  }
+  /** Un clic sur une tuile : ajoute (ou retire) au nombre de la coupure, comme si on l'avait tapé. */
+  function compterAuClic(ev) {
+    const b = ev.target.closest('button[data-pas]');
+    const t = b && b.closest('.tuile');
+    if (!t) return;
+    const inp = t.querySelector('input[data-denom]');
+    const n = Math.max(0, Math.floor(Number(inp.value) || 0) + Number(b.dataset.pas));
+    inp.value = n ? String(n) : '';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    t.classList.remove('vient'); void t.offsetWidth; t.classList.add('vient');
   }
   function readCounts() {
     const counts = {};
@@ -63,10 +90,12 @@
   }
   function refreshTotals() {
     const counts = readCounts();
-    for (const cell of els.cRows.querySelectorAll('td[data-line]')) {
+    for (const cell of els.cRows.querySelectorAll('[data-line]')) {
       const d = Number(cell.dataset.line); const n = counts[cell.dataset.line] || 0;
       cell.textContent = fmtCHF(P.round2(d * n));
       cell.classList.toggle('filled', n > 0);
+      const t = cell.closest('.tuile');
+      if (t) { t.classList.toggle('compte', n > 0); t.querySelector('[data-nb]').textContent = n ? `× ${n}` : ''; }
     }
     const t = R.countTotal(counts);
     els.cTotBillets.textContent = fmtCHF(t.billets);
@@ -350,6 +379,7 @@
   }
 
   els.cRows.addEventListener('input', refreshTotals);
+  els.cRows.addEventListener('click', compterAuClic);
   els.cDate.addEventListener('change', refreshTotals);
   els.btnCountSave.addEventListener('click', saveCount);
   els.btnCountNew.addEventListener('click', newCount);

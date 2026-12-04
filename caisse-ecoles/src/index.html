@@ -409,14 +409,13 @@
         <div class="field"><label for="cDate">Date du comptage</label><input type="date" id="cDate"></div>
         <div class="field" style="flex:1"><label for="cNote">Remarque (facultatif)</label><input type="text" id="cNote" placeholder="ex. comptage de fin de trimestre, après la course d'école…"></div>
       </div>
-      <table class="denoms">
-        <tbody id="cRows"></tbody>
-        <tfoot>
-          <tr><td>Billets</td><td></td><td class="num" id="cTotBillets">0.00</td></tr>
-          <tr><td>Monnaie</td><td></td><td class="num" id="cTotPieces">0.00</td></tr>
-          <tr class="grand"><td>Total compté (CHF)</td><td></td><td class="num" id="cTotal">0.00</td></tr>
-        </tfoot>
-      </table>
+      <p class="hint compter-aide">Posez l'argent par sortes et cliquez sur le billet ou la pièce de monnaie à chaque fois que vous en prenez un : le compte et le total se font tout seuls. <b>−</b> en retire un, <b>+10</b> ajoute une pile de dix ; le nombre se tape aussi au clavier.</p>
+      <div class="denoms" id="cRows"></div>
+      <div class="denoms-total">
+        <span>Billets <b class="num" id="cTotBillets">0.00</b></span>
+        <span>Monnaie <b class="num" id="cTotPieces">0.00</b></span>
+        <span class="grand">Total compté <b class="num" id="cTotal">0.00</b> CHF</span>
+      </div>
       <div id="countErrors"></div>
       <div class="toolbar">
         <button type="button" class="primary" id="btnCountSave"><svg class="ico"><use href="#i-save"/></svg> <span id="btnCountSaveTexte">Enregistrer le comptage</span></button>
