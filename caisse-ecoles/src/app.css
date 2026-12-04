@@ -703,24 +703,23 @@ kbd { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(
 .denoms .tuiles { display: grid; gap: 10px; }
 .denoms .tuiles.billet { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .denoms .tuiles.piece { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.tuile { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); transition: border-color 0.12s, background 0.12s; }
+.tuile { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); transition: border-color 0.12s, background 0.12s; }
 .tuile.compte { border-color: var(--accent); background: var(--accent-soft); }
-.tuile-ajout { width: 100%; height: 72px; padding: 0; border: 0; background: transparent; box-shadow: none; user-select: none; -webkit-user-select: none; }
-.tuile-ajout:hover { background: rgba(255, 255, 255, 0.55); border-color: transparent; }
-.tuile-ajout:active { transform: scale(0.97); }
-.billet-img { width: min(118px, 100%); height: 58px; border-radius: 6px; background: var(--c); color: #fff; display: flex; align-items: baseline; justify-content: center; gap: 3px; padding-top: 13px;
-  border: 2px solid rgba(255, 255, 255, 0.35); box-shadow: inset 0 -20px 28px -18px rgba(0, 0, 0, 0.45), 0 2px 4px rgba(42, 38, 32, 0.25); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3); }
-.billet-img b { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
-.billet-img small { font-size: 10.5px; font-weight: 600; opacity: 0.9; }
-.monnaie-img { width: var(--t); height: var(--t); border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; color: #3b3f44;
-  background: radial-gradient(circle at 35% 30%, #fbfbfc 0%, #cfd3d8 58%, #a7adb4 100%); border: 2px solid #9aa1a8; box-shadow: 0 2px 3px rgba(42, 38, 32, 0.25); }
-.monnaie-img.jaune { background: radial-gradient(circle at 35% 30%, #fbf1c4 0%, #dcc066 58%, #b89536 100%); border-color: #a8842c; color: #4a3a10; }
-.monnaie-img b { font-size: 15px; font-weight: 700; }
-.monnaie-img small { font-size: 9px; font-weight: 600; }
-.tuile-nb { position: absolute; top: 5px; right: 6px; padding: 1px 8px; border-radius: 999px; background: var(--ochre); color: #fff; font-size: 12px; font-weight: 700; }
-.tuile-nb:empty { display: none; }
-.tuile.vient .tuile-nb { animation: tuile-vient 0.22s ease-out; }
-@keyframes tuile-vient { from { transform: scale(1.4); } to { transform: none; } }
+/* le bouton qui compte : sobre, le montant en grand ; un liseré de couleur pour les billets,
+   un petit rond pour la monnaie */
+.tuile-ajout { position: relative; width: 100%; height: 54px; padding: 0 10px; gap: 4px; align-items: baseline; padding-top: 14px;
+  background: var(--card); border: 1px solid var(--line-2); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); user-select: none; -webkit-user-select: none; }
+.tuile.billet .tuile-ajout { border-left: 4px solid var(--c); }
+.tuile-ajout:hover { background: var(--field); border-color: var(--line-hover); }
+.tuile.billet .tuile-ajout:hover { border-left-color: var(--c); }
+.tuile-ajout:active { transform: translateY(1px); box-shadow: none; }
+.tuile-ajout b { font-size: 20px; font-weight: 600; color: var(--ink); letter-spacing: -0.01em; line-height: 1; font-variant-numeric: tabular-nums; }
+.tuile-ajout small { font-size: 11px; font-weight: 500; color: var(--muted); }
+.tuile-ajout .rond { position: relative; top: -3px; width: 12px; height: 12px; margin-right: 4px; border-radius: 50%; border: 1.5px solid #9aa1a8; background: #e4e6e9; }
+.tuile-ajout .rond.jaune { border-color: #b89536; background: #ecdca6; }
+/* le nombre qui vient de changer s'éclaire un instant */
+.tuile.vient .tuile-pied input { animation: tuile-vient 0.35s ease-out; }
+@keyframes tuile-vient { from { background: var(--ochre-soft); border-color: var(--ochre); } to { background: var(--field); } }
 .tuile-pied { display: flex; align-items: center; gap: 4px; }
 .tuile-pied button { width: 28px; height: 28px; padding: 0; flex: none; font-size: 15px; }
 .tuile-pied button[data-pas="10"] { width: auto; padding: 0 6px; font-size: 12px; }

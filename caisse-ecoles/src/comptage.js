@@ -46,17 +46,17 @@
   // Une tuile par coupure, qu'on compte au clic plutôt qu'au clavier : un clic sur le billet ou la
   // pièce de monnaie en ajoute un, « − » en retire un, « +10 » ajoute une pile de dix. Le nombre
   // reste un champ qu'on peut aussi taper ; c'est lui que lisent les totaux et l'enregistrement.
-  const COULEUR_BILLET = { 1000: '#7b5aa6', 200: '#9a5a35', 100: '#3a6fb0', 50: '#4f9a5a', 20: '#c8483c', 10: '#d39f1f' };
-  // diamètre de la pièce de monnaie à l'écran, à peu près dans les proportions des vraies
-  const TAILLE_MONNAIE = { 5: 62, 2: 56, 1: 50, 0.5: 42, 0.2: 47, 0.1: 44, 0.05: 40 };
+  // un liseré de la couleur du billet, pour le reconnaître d'un coup d'œil (teintes sourdes)
+  const COULEUR_BILLET = { 1000: '#6f5a8e', 200: '#8a5a3c', 100: '#3f6a9a', 50: '#4f8a5c', 20: '#b5524a', 10: '#c19a2e' };
   function buildRows() {
     const tuile = (d, kind) => {
       const nom = `${kind === 'billet' ? 'un billet' : 'une pièce de monnaie'} de ${denomLabel(d)}`;
       const visuel = kind === 'billet'
-        ? `<span class="billet-img" style="--c:${COULEUR_BILLET[d]}"><b>${d}</b><small>CHF</small></span>`
-        : `<span class="monnaie-img${d === 0.05 ? ' jaune' : ''}" style="--t:${TAILLE_MONNAIE[d]}px"><b>${d >= 1 ? d : Math.round(d * 100)}</b><small>${d >= 1 ? 'Fr.' : 'ct.'}</small></span>`;
+        ? `<b>${d}</b><small>CHF</small>`
+        : `<i class="rond${d === 0.05 ? ' jaune' : ''}"></i><b>${d >= 1 ? d : Math.round(d * 100)}</b><small>${d >= 1 ? 'Fr.' : 'ct.'}</small>`;
+      const style = kind === 'billet' ? ` style="--c:${COULEUR_BILLET[d]}"` : '';
       return `<div class="tuile ${kind}" data-denom="${d}">` +
-        `<button type="button" class="tuile-ajout" data-pas="1" title="Ajouter ${nom}" aria-label="Ajouter ${nom}">${visuel}<span class="tuile-nb" data-nb="${d}"></span></button>` +
+        `<button type="button" class="tuile-ajout"${style} data-pas="1" title="Ajouter ${nom}" aria-label="Ajouter ${nom}">${visuel}</button>` +
         '<div class="tuile-pied">' +
         `<button type="button" class="small" data-pas="-1" title="Retirer ${nom}" aria-label="Retirer ${nom}">−</button>` +
         `<input type="number" min="0" step="1" inputmode="numeric" data-denom="${d}" placeholder="0" aria-label="Nombre de ${kind === 'billet' ? 'billets' : 'pièces de monnaie'} de ${denomLabel(d)}">` +
@@ -95,7 +95,7 @@
       cell.textContent = fmtCHF(P.round2(d * n));
       cell.classList.toggle('filled', n > 0);
       const t = cell.closest('.tuile');
-      if (t) { t.classList.toggle('compte', n > 0); t.querySelector('[data-nb]').textContent = n ? `× ${n}` : ''; }
+      if (t) t.classList.toggle('compte', n > 0);
     }
     const t = R.countTotal(counts);
     els.cTotBillets.textContent = fmtCHF(t.billets);
