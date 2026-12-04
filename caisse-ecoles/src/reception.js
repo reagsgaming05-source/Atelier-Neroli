@@ -36,7 +36,15 @@
   /** Résolution de lecture des pages : celle d'un copieur ordinaire, et c'est assez (marque.js). */
   const PPP = 150;
 
-  const etat = { documents: [], reglages: null, occupe: false, apercus: new Map() };
+  const etat = { documents: [], reglages: null, occupe: false, apercus: new Map(), choix: new Map() };
+
+  /**
+   * Décompte à faire, pour un document qui attend : 'Camp', "Course d'école" ou ''. Ce que la
+   * personne a choisi dans la liste, sinon le pré-choix (un DECOMPTE, selon son objet ; voir
+   * pile.js, choixParDefaut). Appliqué quand le document est joint à sa pièce.
+   */
+  const choixDe = (d, piece) => (etat.choix.has(d.id) ? etat.choix.get(d.id) : L.choixParDefaut(piece || d.piece));
+  const GENRES = ['Camp', "Course d'école"];
 
   /* ---------------- Lire une pile ---------------- */
 
@@ -165,6 +173,11 @@
     }
     piece.justificatifs = (piece.justificatifs || []).filter((j) => j.name !== saved.name);
     piece.justificatifs.push({ name: saved.name, size: saved.size, kind: 'pdf', signee: true });
+    // le choix fait dans la Boîte de réception : décompte à faire (camp, course d'école) ou non
+    if (doc.genre !== undefined) {
+      piece.decompteAFaire = GENRES.includes(doc.genre);
+      if (piece.decompteAFaire) piece.decompteGenre = doc.genre; else delete piece.decompteGenre;
+    }
     try {
       await storage.save(reg);
     } catch (e) {
@@ -175,9 +188,10 @@
     // en cause le justificatif, qui est déjà en place : on le dit, et on n'annule rien.
     let range = null;
     const ou = L.rangement(piece);
-    if (ou && S && S.poser) {
-      try { range = { dossier: ou.dossier, nom: ou.nom, chemin: await S.poser(ou.dossier, ou.nom, doc.octets) }; }
-      catch (e) { range = { dossier: ou.dossier, echec: (e && e.message) || String(e) }; }
+    if (ou && S && S.ranger) {
+      const dossier = `Décomptes à faire — ${ou.genre}`;
+      try { range = { dossier, nom: ou.nom, chemin: await S.ranger(ou.cle, ou.nom, doc.octets, annee) }; }
+      catch (e) { range = { dossier, echec: (e && e.message) || String(e) }; }
     }
 
     // la saisie affiche le même registre : elle doit voir le justificatif arriver
@@ -201,14 +215,22 @@
    */
   async function lireEtDeposer(nom, octets, auto) {
     majBandeau(`Lecture de « ${nom} »…`);
+    const entier = octets.slice(); // la lecture peut garder le tampon pour elle : la pile entière part d'une copie
     const { documents, resume } = await depouiller(nom, octets);
     if (!documents.length) return { ok: false, raison: 'aucune page lisible dans ce PDF' };
+    // Toute la pile, telle que scannée, dans « Caisse commune » : « PCE 1-100.pdf » (premier et
+    // dernier n° de pièce reconnus). Toujours, avant tout choix : c'est la caisse complète.
+    let pce = null;
+    if (S && S.rangerPce) {
+      try { pce = await S.rangerPce(entier, documents.filter((d) => d.piece && d.piece.no != null).map((d) => d.piece.no)); }
+      catch (e) { pce = { echec: (e && e.message) || String(e) }; }
+    }
     let ranges = 0;
     for (const doc of documents) {
       // « Joindre tout seul » ne vaut que pour ce qui ne laisse aucun doute : une marque
       // lisible, une pièce trouvée, et pas un second exemplaire.
       if (auto && doc.etat === 'trouvee') {
-        const r = await joindre(doc);
+        const r = await joindre(Object.assign({}, doc, { genre: L.choixParDefaut(doc.piece) }));
         if (r.ok) { ranges += 1; continue; }
         doc.echec = r.raison;
       }
@@ -220,7 +242,10 @@
     const ordre = resume.ordreDouteux
       ? ' La pile commence par des pages sans code : si elle a été posée à l\'envers (tickets avant leur fiche), chaque ticket est parti avec la fiche d\'avant — regardez les pages de chaque document, et rescannez au besoin, chaque fiche posée au-dessus de ses tickets.'
       : '';
-    majBandeau(`« ${nom} » : ${quoi}${bilan ? ` — ${bilan}` : ''}${ranges ? `, ${ranges} joint(s) tout seul(s)` : ''}.${ordre}`, resume.ordreDouteux ? 'warn' : 'ok');
+    const commune = !pce ? ''
+      : pce.echec ? ` La pile complète n'a pas pu être rangée dans « Caisse commune » : ${pce.echec}.`
+        : ` Pile complète rangée dans « Caisse commune » : ${pce.nom}${pce.choisi ? '' : ` (dans ${pce.dossier} : choisissez votre dossier « Caisse commune » dans « Où ranger les scans »)`}.`;
+    majBandeau(`« ${nom} » : ${quoi}${bilan ? ` — ${bilan}` : ''}${ranges ? `, ${ranges} joint(s) tout seul(s)` : ''}.${commune}${ordre}`, resume.ordreDouteux || (pce && pce.echec) ? 'warn' : 'ok');
     return { ok: true, documents: documents.length };
   }
 
@@ -270,7 +295,10 @@
       registreAbsent: !!doc.registreAbsent,
       echec: doc.echec || '',
       recuLe: new Date().toISOString(),
-      piece: doc.piece ? { no: doc.piece.no, date: doc.piece.date, libelle: doc.piece.libelle, montant: doc.piece.montant, compte: doc.piece.compte } : null,
+      piece: doc.piece ? {
+        no: doc.piece.no, date: doc.piece.date, libelle: doc.piece.libelle, montant: doc.piece.montant, compte: doc.piece.compte,
+        type: doc.piece.type, objet: doc.piece.objet, decompteAFaire: !!doc.piece.decompteAFaire, decompteGenre: doc.piece.decompteGenre || '',
+      } : null,
     };
     try { await S.deposer(id, fiche, doc.octets); } catch (e) { majBandeau(`Document non mis en attente : ${(e && e.message) || e}`, 'err'); }
   }
@@ -330,6 +358,14 @@
           ? `<button type="button" class="small ghost" data-lire="${id}" title="L'envoyer dans « Pièces scannées », qui lit les fiches remplies à la main et les ajoute au journal">Lire comme fiche remplie à la main</button>` : '') +
         '</div>'
       : '';
+    // Décompte à faire : le dossier où ce document ira en plus du journal, choisi ici (pré-choisi
+    // pour un DECOMPTE). Une liste à trois choix, pas une case : un camp n'est pas une course.
+    const choix = d.piece && (d.etat === 'trouvee' || d.etat === 'doublon') ? choixDe(d) : null;
+    const decompte = choix === null ? ''
+      : `<label class="rec-decompte legend">Décompte à faire <select data-choix="${id}" aria-label="Décompte à faire pour la pièce n° ${escapeHtml(d.piece.no)}">` +
+        `<option value=""${choix === '' ? ' selected' : ''}>—</option>` +
+        GENRES.map((g) => `<option value="${escapeHtml(g)}"${choix === g ? ' selected' : ''}>${escapeHtml(g)}</option>`).join('') +
+        '</select></label>';
     // Pour un doublon, l'action sûre est d'écarter : « Remplacer » en bouton principal faisait
     // perdre d'un clic le scan complet (fiche et tickets) au profit d'une feuille seule.
     const actions = d.etat === 'trouvee'
@@ -344,6 +380,7 @@
     <div class="legend">${escapeHtml(d.source || '')} · document ${escapeHtml(d.rang)}/${escapeHtml(d.surTotal)} · ${escapeHtml(L.pagesDe(n, !!d.marque || d.etat === 'code-illisible'))}</div>
     ${autresPages.length ? `<div class="rec-pages">${autresPages.join('')}${n > PAGES_VUES + 1 ? `<span class="legend">+ ${n - PAGES_VUES - 1}</span>` : ''}</div>` : ''}
     ${detail ? `<div class="legend">${detail}</div>` : ''}
+    ${decompte}
     ${rattacher}
     ${d.echec ? `<div class="legend" style="color:var(--err)">Pas joint tout seul : ${escapeHtml(d.echec)}</div>` : ''}
   </div>
@@ -445,13 +482,14 @@
     let octets = null;
     try { octets = await S.lire(d.id); } catch (e) { octets = null; }
     if (!octets) { if (!silencieux) { majBandeau('Le document en attente est introuvable.', 'err'); await rafraichir(); } return { ok: false, raison: 'document introuvable' }; }
-    const r = await joindre({ marque, piece, octets });
+    const r = await joindre({ marque, piece, octets, genre: choixDe(d, piece) });
     if (!r.ok) { if (!silencieux) majBandeau(`Non joint : ${r.raison}`, 'err'); return r; }
     try { await S.retirer(d.id); } catch (e) { /* le justificatif est en place, c'est l'essentiel */ }
     etat.apercus.delete(d.id);
+    etat.choix.delete(d.id);
     if (!silencieux) {
       const ou = r.range && !r.range.echec
-        ? ` Posé aussi dans ${r.range.dossier.replace(/\//g, '\\')}.`
+        ? ` Posé aussi dans « ${r.range.dossier} ».`
         : (r.range && r.range.echec ? ` Non posé dans ${r.range.dossier} : ${r.range.echec}` : '');
       majBandeau(`Pièce n° ${piece && piece.no != null ? piece.no : ''} : le scan signé est joint à la ligne du journal.${ou}`, r.range && r.range.echec ? 'warn' : 'ok');
       await rafraichir();
@@ -553,12 +591,12 @@
     const reg = registreOuvert();
     if (!reg) return [];
     return (reg.pieces || [])
-      .filter((p) => String(p.type || '').toUpperCase() === 'DECOMPTE' && p.decompteAFaire)
+      .filter((p) => p.decompteAFaire)
       .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (a.no || 0) - (b.no || 0));
   }
 
   function ligneDecompte(p) {
-    const genre = L.genreDeDecompte(p.objet);
+    const genre = L.genreChoisi(p);
     const scan = aSonScan(p);
     const description = String(p.libelle || '').replace(/^[A-ZÀ-Ý' ]+ - /, '').trim() || '(sans libellé)';
     return `<div class="dligne" data-piece="${escapeHtml(p.id)}">
@@ -567,6 +605,7 @@
   <span class="chip ${scan ? 'ok' : 'warn'}" title="${scan ? 'La fiche signée est revenue du copieur' : 'La fiche signée n\'a pas encore été scannée'}">${scan ? 'signée' : 'pas encore scannée'}</span>
   <span class="dn">${escapeHtml(fmtCHF(p.montant))}</span>
   ${scan ? `<button type="button" class="small" data-voir-piece="${escapeHtml(p.id)}"><svg class="ico sm"><use href="#i-eye"/></svg> Voir</button>` : ''}
+  ${scan && window.CaisseDgeo && window.CaisseDgeo.analyserSigne ? `<button type="button" class="small" data-analyser="${escapeHtml(p.id)}" title="Ouvrir Décompte DGEO et y lire ce décompte signé (${escapeHtml(genre)})"><svg class="ico sm"><use href="#i-layers"/></svg> Analyser dans Décompte DGEO</button>` : ''}
   <button type="button" class="small primary" data-fait="${escapeHtml(p.id)}" title="Le décompte est établi : retirer de « à faire »"><svg class="ico sm"><use href="#i-check"/></svg> Fait</button>
 </div>`;
   }
@@ -579,11 +618,11 @@
     const reg = registreOuvert();
     if (compteur) compteur.textContent = tous.length ? `${plur(tous.length, 'décompte')} · ${reg ? reg.annee : ''}` : (reg ? `rien à faire · ${reg.annee}` : '');
     if (!tous.length) {
-      boite.innerHTML = '<div class="dvide">Aucun décompte à faire. Cochez « Décompte à faire » sur la fiche d\'un DECOMPTE pour qu\'il apparaisse ici.</div>';
+      boite.innerHTML = '<div class="dvide">Aucun décompte à faire. Au retour du copieur, choisissez « Camp » ou « Course d\'école » sur la pièce avant de la joindre (ou cochez « Décompte à faire » sur sa fiche) : elle apparaîtra ici.</div>';
       return;
     }
-    const groupes = [['Camp', tous.filter((p) => L.genreDeDecompte(p.objet) === 'Camp')],
-      ["Course d'école", tous.filter((p) => L.genreDeDecompte(p.objet) !== 'Camp')]];
+    const groupes = [['Camp', tous.filter((p) => L.genreChoisi(p) === 'Camp')],
+      ["Course d'école", tous.filter((p) => L.genreChoisi(p) !== 'Camp')]];
     boite.innerHTML = groupes.filter(([, l]) => l.length).map(([titre, l]) => (
       `<div class="dgroupe"><div class="dgroupe-t">${escapeHtml(titre)} <span class="legend">${plur(l.length, 'décompte')}</span></div>` +
       `<div class="dliste" style="max-height:none;margin-top:8px">${l.map(ligneDecompte).join('')}</div></div>`
@@ -598,7 +637,6 @@
     if (!piece) return;
     const avant = L.rangement(piece); // là où son scan se trouve aujourd'hui
     piece.decompteAFaire = false;
-    const apres = L.rangement(piece);
     try {
       await window.CaisseSaisie.saveReg();
     } catch (e) {
@@ -607,15 +645,44 @@
       return;
     }
     let dit = '';
-    if (avant && apres && avant.dossier !== apres.dossier && S && S.deplacer) {
+    if (avant && S && S.deplacerRangement) {
       try {
-        const r = await S.deplacer(avant.dossier, apres.dossier, avant.nom);
-        dit = r && r.deplace ? ` Son scan est passé dans <b>Décomptes</b>.` : '';
+        const r = await S.deplacerRangement(avant.cle, 'faits', avant.nom, reg.annee);
+        dit = r && r.deplace ? ` Son scan est passé dans les décomptes faits ${reg.annee} (<code>${escapeHtml(r.dossier)}</code>).` : '';
       } catch (e) { dit = ` <span style="color:var(--err)">Scan non déplacé : ${escapeHtml((e && e.message) || e)}</span>`; }
     }
     if (window.CaisseSaisie.renderJournal) { try { window.CaisseSaisie.renderJournal(); } catch (e) { /* ignore */ } }
     majBandeau(`Décompte n° ${piece.no} marqué fait.${dit}`);
     rendreDecomptes();
+  }
+
+  /** « Analyser dans Décompte DGEO » : la fenêtre passe à Décompte DGEO, qui lit ce décompte signé. */
+  async function analyserDansDgeo(id) {
+    const reg = registreOuvert();
+    const piece = reg && (reg.pieces || []).find((p) => p.id === id);
+    const ou = piece && L.rangement(piece);
+    if (!ou) return;
+    let r;
+    try { r = await window.CaisseDgeo.analyserSigne(ou.genre, ou.nom); } catch (e) { r = { ok: false, raison: (e && e.message) || String(e) }; }
+    if (!r || !r.ok) majBandeau(`Décompte n° ${piece.no} : ${(r && r.raison) || 'Décompte DGEO ne l\'a pas ouvert'}`, 'err');
+  }
+
+  /** La carte « Où ranger les scans » : les quatre dossiers, choisis ou encore par défaut. */
+  async function majRangement() {
+    const boite = $('rangementListe');
+    if (!boite || !S || !S.rangement) return;
+    const reg = registreOuvert();
+    const annee = reg ? reg.annee : null;
+    let liste = [];
+    try { liste = await S.rangement(annee); } catch (e) { return; }
+    if ($('rangementAnnee')) $('rangementAnnee').textContent = annee ? `· décomptes faits : ${annee}` : '';
+    boite.innerHTML = liste.map((d) => `<div class="rg-ligne">
+  <span class="rg-nom"><b>${escapeHtml(d.libelle)}${d.cle === 'faits' && annee ? ` ${escapeHtml(annee)}` : ''}</b>
+    ${d.choisi ? '' : '<span class="chip warn" title="Rien n\'est choisi : les scans vont pour l\'instant dans ce dossier des données de la caisse">par défaut</span>'}</span>
+  <code class="rg-chemin">${escapeHtml(d.chemin)}</code>
+  <button type="button" class="small" data-rg-choisir="${escapeHtml(d.cle)}">${d.choisi ? 'Changer…' : 'Choisir…'}</button>
+  <button type="button" class="small ghost" data-rg-ouvrir="${escapeHtml(d.cle)}" title="Ouvrir ce dossier dans l'explorateur"><svg class="ico sm"><use href="#i-external"/></svg> Ouvrir</button>
+</div>`).join('');
   }
 
   /** Le scan signé d'une pièce, tel qu'il est joint à sa ligne du journal. */
@@ -714,6 +781,10 @@
     const e = ev.target.closest('[data-ecarter]');
     if (e) { ecarter(e.dataset.ecarter); }
   });
+  hote.addEventListener('change', (ev) => {
+    const c = ev.target.closest && ev.target.closest('select[data-choix]');
+    if (c) etat.choix.set(c.dataset.choix, GENRES.includes(c.value) ? c.value : '');
+  });
   // Entrée dans le champ du n° vaut « Joindre à cette pièce »
   hote.addEventListener('keydown', (ev) => {
     const champ = ev.target.closest && ev.target.closest('input[data-ratt-no]');
@@ -761,13 +832,35 @@
       await rafraichir();
     });
   }
-  if ($('btnOuvrirDecomptes2')) $('btnOuvrirDecomptes2').addEventListener('click', () => S.ouvrirClassement());
+  if ($('btnOuvrirDecomptes2')) {
+    $('btnOuvrirDecomptes2').addEventListener('click', async () => {
+      const reg = registreOuvert();
+      for (const cle of ['aFaireCamp', 'aFaireCourse']) { try { await S.ouvrirRangement(cle, reg ? reg.annee : null); } catch (e) { /* le suivant */ } }
+    });
+  }
   if ($('decomptesListe')) {
     $('decomptesListe').addEventListener('click', (ev) => {
       const f = ev.target.closest('[data-fait]');
       if (f) { marquerFait(f.dataset.fait); return; }
       const v = ev.target.closest('[data-voir-piece]');
-      if (v) voirPiece(v.dataset.voirPiece);
+      if (v) { voirPiece(v.dataset.voirPiece); return; }
+      const a = ev.target.closest('[data-analyser]');
+      if (a) analyserDansDgeo(a.dataset.analyser);
+    });
+  }
+  if ($('rangementListe')) {
+    $('rangementListe').addEventListener('click', async (ev) => {
+      const c = ev.target.closest('[data-rg-choisir]');
+      const o = ev.target.closest('[data-rg-ouvrir]');
+      const reg = registreOuvert();
+      const annee = reg ? reg.annee : null;
+      if (c && S && S.choisirRangement) {
+        try { if (await S.choisirRangement(c.dataset.rgChoisir, annee)) majBandeau('Dossier retenu : les prochains scans y seront rangés.'); }
+        catch (e) { majBandeau(`Dossier non retenu : ${(e && e.message) || e}`, 'err'); }
+        majRangement();
+      } else if (o && S && S.ouvrirRangement) {
+        try { await S.ouvrirRangement(o.dataset.rgOuvrir, annee); } catch (e) { majBandeau(`Dossier introuvable : ${(e && e.message) || e}`, 'err'); }
+      }
     });
   }
   if ($('btnDepotOuvrir')) $('btnDepotOuvrir').addEventListener('click', () => S.ouvrirDepot());
@@ -795,13 +888,16 @@
     // « déposez les PDF dans Pièces scannées », où des fiches signées ne sont jointes à rien.
     hote.innerHTML = '<div class="dvide">La surveillance du dossier du copieur demande l\'application Windows <b>Compta Blonay</b>. ' +
       'Dans ce fichier HTML seul, déposez le PDF de vos fiches signées dans « Pièces scannées » : il les reconnaît à leur code et propose de les joindre à leurs pièces.</div>';
-    for (const id of ['receptionReglages', 'btnScanRegarder', 'btnOuvrirDecomptes2']) { const x = $(id); if (x) x.classList.add('hidden'); }
+    for (const id of ['receptionReglages', 'btnScanRegarder', 'btnOuvrirDecomptes2', 'carteRangement']) { const x = $(id); if (x) x.classList.add('hidden'); }
     // les décomptes à faire se lisent dans le registre : ils ont leur place ici aussi
     document.addEventListener('caisse:registre', () => rendreDecomptes());
   } else {
     S.onEntrant((d) => { recevoir(d).catch((e) => console.warn('scan entrant', e)); });
     majReglages();
     rafraichir();
+    majRangement();
+    // l'année ouverte change : le dossier des décomptes faits est celui de cette année-là
+    document.addEventListener('caisse:registre', () => majRangement());
     // Tant qu'on regarde cet écran, il dit l'état réel : la veille tourne dans le processus
     // principal et range des scans sans nous prévenir. Ailleurs dans l'application, on ne
     // demande rien — inutile d'interroger le disque pour un écran que personne ne regarde.
@@ -813,5 +909,5 @@
     }, 5000);
   }
 
-  window.CaisseReception = { depouiller, joindre, accueillir, rafraichir, majReglages, rendreDecomptes, decomptesAFaire, marquerFait };
+  window.CaisseReception = { depouiller, joindre, accueillir, rafraichir, majReglages, rendreDecomptes, decomptesAFaire, marquerFait, majRangement };
 })();

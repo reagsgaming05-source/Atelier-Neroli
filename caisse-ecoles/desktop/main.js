@@ -22,6 +22,8 @@ const nativeOcr = require('./native-ocr.js');
 const dgeoProxy = require('./dgeo-proxy.js');
 const { creerVeille } = require('./veille.js');
 const emplacement = require('./emplacement.js');
+const RG = require('./rangement.js');
+const signes = require('./decomptes-signes.js');
 const { mettreAJourLanceur } = require('./lanceur.js');
 const D = require('./dialogues.js');
 
@@ -275,6 +277,13 @@ function createWindow() {
     dgeoView.webContents.executeJavaScript(`(function(){var s=document.getElementById('compta-theme')||document.createElement('style');s.id='compta-theme';s.textContent=${JSON.stringify(css)};document.documentElement.appendChild(s);})()`, true)
       .catch((e) => logLine(`thème DGEO : ${e.message}`));
   });
+  // les décomptes signés revenus du copieur, au-dessus du dépôt du PDF (dgeo-signes.js)
+  dgeoView.webContents.on('did-finish-load', () => {
+    if (!dgeoView || !dgeo.url || !dgeoView.webContents.getURL().startsWith(dgeo.url)) return;
+    let script = '';
+    try { script = fs.readFileSync(path.join(__dirname, 'dgeo-signes.js'), 'utf8'); } catch (e) { logLine(`décomptes signés : ${e.message}`); return; }
+    dgeoView.webContents.executeJavaScript(script, true).catch((e) => logLine(`décomptes signés : ${e.message}`));
+  });
   dgeoView.webContents.loadURL(dgeoPlaceholder('Décompte DGEO', 'Démarrage de Décompte DGEO…', true));
   launchDgeo().catch((e) => logLine(`Décompte DGEO : ${(e && e.message) || e}`));
 
@@ -455,7 +464,7 @@ async function startDgeo() {
         // passerelle devant Décompte DGEO : le dossier PDF est nettoyé (pièce comptable retirée) avant l'analyse
         dgeo.target = url;
         try {
-          dgeo.proxy = await dgeoProxy.startProxy({ target: url, clean: cleanDossierViaPage, onCleaned: (info) => notifyCaisse('dgeo:cleaned', info), onAnalysed: recordDossier, onSaved: (info) => recordDossier(info, true), log: logLine });
+          dgeo.proxy = await dgeoProxy.startProxy({ target: url, signes: signesPourLaPasserelle, clean: cleanDossierViaPage, onCleaned: (info) => notifyCaisse('dgeo:cleaned', info), onAnalysed: recordDossier, onSaved: (info) => recordDossier(info, true), log: logLine });
           dgeo.url = dgeo.proxy.url;
         } catch (e) { logLine(`passerelle Décompte DGEO indisponible (${e.message}) : accès direct`); dgeo.url = url; }
         dgeo.status = 'ready';
@@ -796,6 +805,96 @@ ipcMain.handle('classement:ouvrir', (ev, sousDossier) => {
   return shell.openPath(dir);
 });
 ipcMain.handle('classement:racine', () => DECOMPTES());
+
+/* ---------------- Les quatre dossiers où ranger (rangement.js) ---------------- */
+// Réglés une fois, dans reglages.json de la caisse (sur le serveur quand elle y est) : les mêmes
+// pour tous les postes. Ce sont des dossiers que la personne a choisis dans la fenêtre de Windows,
+// jamais un chemin venu de la page : la page ne désigne qu'une clé.
+const reglageRangement = () => loadSettings().rangement || {};
+const dossierRangement = (cle, annee) => RG.dossier(reglageRangement(), DONNEES(), cle, annee);
+const anneeValide = (annee) => (Number.isInteger(Number(annee)) && Number(annee) > 1900 ? Number(annee) : null);
+function dossierExige(cle, annee) {
+  const d = dossierRangement(cle, anneeValide(annee));
+  if (!d) throw new Error(`dossier inconnu : « ${cle} »`);
+  return d;
+}
+const signesPourLaPasserelle = {
+  dossiers: () => ({ Camp: dossierRangement('aFaireCamp').chemin, "Course d'école": dossierRangement('aFaireCourse').chemin }),
+  lister() { return signes.lister(this.dossiers()); },
+  chemin(genre, nom) { return signes.chemin(this.dossiers(), genre, nom); },
+};
+ipcMain.handle('rangement:etat', (ev, annee) => RG.CLES.map((cle) => Object.assign({ cle, libelle: RG.LIBELLES[cle] }, dossierRangement(cle, anneeValide(annee)))));
+ipcMain.handle('rangement:choisir', async (ev, cle, annee) => {
+  const d = dossierExige(cle, annee);
+  const titre = RG.LIBELLES[cle] + (cle === 'faits' && anneeValide(annee) ? ` ${anneeValide(annee)}` : '');
+  const r = await dialog.showOpenDialog(mainWindow, {
+    title: `Dossier « ${titre} » — tapez l'adresse \\\\SERVEUR\\partage en haut si besoin`,
+    defaultPath: d.choisi ? d.chemin : undefined,
+    properties: ['openDirectory', 'createDirectory'],
+    buttonLabel: 'Ranger ici',
+  });
+  if (r.canceled || !r.filePaths.length) return null;
+  saveSettings({ rangement: RG.avecChoix(reglageRangement(), cle, anneeValide(annee), r.filePaths[0]) });
+  logLine(`rangement : « ${titre} » → ${r.filePaths[0]}`);
+  return r.filePaths[0];
+});
+ipcMain.handle('rangement:ouvrir', (ev, cle, annee) => {
+  const d = dossierExige(cle, annee);
+  try { fs.mkdirSync(d.chemin, { recursive: true }); } catch (e) { /* l'explorateur le dira */ }
+  return shell.openPath(d.chemin);
+});
+// Le scan d'une pièce dans son dossier « à faire » : un second scan de la même pièce remplace le premier.
+ipcMain.handle('rangement:poser', (ev, cle, nom, octets, annee) => {
+  const d = dossierExige(cle, annee);
+  fs.mkdirSync(d.chemin, { recursive: true });
+  const f = path.join(d.chemin, safeName(nom));
+  fs.writeFileSync(f, Buffer.from(octets));
+  return f;
+});
+// La pile entière dans « Caisse commune », sous « PCE premier-dernier.pdf » : jamais par-dessus un autre fichier.
+ipcMain.handle('rangement:pce', (ev, octets, nos) => {
+  const d = dossierExige('caisseCommune');
+  fs.mkdirSync(d.chemin, { recursive: true });
+  const quand = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', 'h');
+  const base = safeName(RG.nomPce(nos) || `PCE sans n° ${quand}.pdf`);
+  const nom = RG.nomLibre(d.chemin, base, fs.existsSync);
+  const f = path.join(d.chemin, nom);
+  fs.writeFileSync(f, Buffer.from(octets), { flag: 'wx' });
+  logLine(`pile rangée dans Caisse commune : ${f}`);
+  return { chemin: f, nom, dossier: d.chemin, choisi: d.choisi };
+});
+// « Fait » : le décompte passe de son dossier « à faire » à celui des décomptes faits de l'année.
+ipcMain.handle('rangement:deplacer', (ev, deCle, versCle, nom, annee) => {
+  const de = dossierExige(deCle, annee);
+  const vers = dossierExige(versCle, annee);
+  const propre = safeName(nom);
+  const source = path.join(de.chemin, propre);
+  if (!fs.existsSync(source)) return { deplace: false, raison: 'absent' };
+  fs.mkdirSync(vers.chemin, { recursive: true });
+  const cible = path.join(vers.chemin, RG.nomLibre(vers.chemin, propre, fs.existsSync));
+  try { fs.renameSync(source, cible); } catch (e) {
+    if (e.code !== 'EXDEV') throw e; // deux partages différents : copier, puis retirer
+    fs.copyFileSync(source, cible);
+    fs.unlinkSync(source);
+  }
+  return { deplace: true, chemin: cible, dossier: vers.chemin };
+});
+// Depuis la caisse (« Décomptes à faire ») : Décompte DGEO s'ouvre et lit ce décompte signé.
+ipcMain.handle('dgeo:analyser-signe', async (ev, genre, nom) => {
+  if (!signesPourLaPasserelle.chemin(genre, nom)) return { ok: false, raison: `« ${nom} » n'est pas dans le dossier des décomptes à faire (${genre}).` };
+  showTab('dgeo');
+  const url = await launchDgeo();
+  if (!url || !vivante(dgeoView)) return { ok: false, raison: 'Décompte DGEO n\'a pas démarré.' };
+  for (let i = 0; i < 60; i++) {
+    const pret = await dgeoView.webContents.executeJavaScript('!!window.__comptaSignes', true).catch(() => false);
+    if (pret) {
+      const ok = await dgeoView.webContents.executeJavaScript(`window.__comptaSignes.analyser(${JSON.stringify(genre)}, ${JSON.stringify(nom)})`, true).catch(() => false);
+      return ok ? { ok: true } : { ok: false, raison: 'Décompte DGEO n\'a pas pu ouvrir ce scan.' };
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return { ok: false, raison: 'La page de Décompte DGEO ne répond pas.' };
+});
 /**
  * Déplace un scan d'un bac à l'autre : « à faire » -> « fait », quand la personne coche dans
  * l'application. Sans cela l'écran et le dossier se contrediraient, et c'est le dossier qu'on
@@ -965,6 +1064,8 @@ function setupDownloads() {
     // collègue (dans les Documents d'un PC, il n'est visible que de ce PC).
     const duDecompte = !!(vivante(dgeoView) && wc && wc.id === dgeoView.webContents.id);
     let dossier = app.getPath('documents');
+    const commune = !duDecompte ? dossierRangement('caisseCommune') : null;
+    if (commune && commune.choisi) dossier = commune.chemin;
     if (duDecompte && donneesPartagees) { try { fs.mkdirSync(DECOMPTES(), { recursive: true }); dossier = DECOMPTES(); } catch (e) { /* les Documents, à défaut */ } }
     item.setSaveDialogOptions({
       title: 'Enregistrer le fichier',

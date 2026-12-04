@@ -117,6 +117,9 @@
       // Décompte dont le décompte DGEO reste à établir. Coché sur la fiche, il ne change rien à
       // la comptabilité : il dit seulement dans quel bac le scan signé ira se poser (voir pile.js).
       decompteAFaire: !!p.decompteAFaire,
+      // Camp ou course d'école, quand il a été choisi au retour du copieur (Boîte de réception) ;
+      // sinon c'est l'objet de la pièce qui le dit (pile.js, genreChoisi).
+      decompteGenre: p.decompteGenre === 'Camp' || p.decompteGenre === "Course d'école" ? p.decompteGenre : '',
       source: p.source === 'scan' || p.source === 'dgeo' || p.source === 'excel' ? p.source : 'saisie',
       ref: p.ref ? String(p.ref) : '',
       // Pièce lue sur un scan : elle entre au journal tout de suite, mais reste marquée tant

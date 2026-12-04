@@ -172,26 +172,36 @@
     return `${(propre || no).slice(0, 90)}.pdf`;
   }
 
-  /**
-   * Le dossier où poser le scan signé d'une pièce, en plus de l'attacher à sa ligne du journal.
-   *
-   * Ce classement-là n'est pas comptable : c'est un bac à courrier. Il sert à ouvrir l'explorateur
-   * et voir d'un coup d'œil ce qu'il reste à faire, sans passer par l'application. Seuls les
-   * décomptes y ont leur place ; le reste est déjà rangé par le journal.
-   *
-   *   Décomptes/À faire/Camp/            décompte marqué « à faire » sur un camp
-   *   Décomptes/À faire/Course d'école/  idem, course d'école
-   *   Décomptes/                         décompte non marqué : gardé, rien à en faire
-   *
-   * Rend { dossier, nom } ou null si la pièce n'est pas un décompte.
-   */
-  function rangement(piece) {
-    if (!piece || String(piece.type || '').toUpperCase() !== 'DECOMPTE') return null;
-    const dossier = piece.decompteAFaire
-      ? `${RACINE_DECOMPTES}/${A_FAIRE}/${genreDeDecompte(piece.objet)}`
-      : RACINE_DECOMPTES;
-    return { dossier, nom: nomLisible(piece) };
+  /** Camp ou course d'école : celui choisi dans la Boîte de réception, sinon celui de l'objet. */
+  function genreChoisi(piece) {
+    const g = piece && piece.decompteGenre;
+    return g === 'Camp' || g === "Course d'école" ? g : genreDeDecompte(piece && piece.objet);
   }
 
-  return { decouper, classer, resume, phrase, pagesDe, cle, NOM_SIGNEE, rangement, genreDeDecompte, nomLisible, RACINE_DECOMPTES, A_FAIRE };
+  /**
+   * Le choix proposé pour une pièce qui revient du copieur : un DECOMPTE (ou une pièce déjà
+   * marquée « décompte à faire ») est pré-choisi selon son objet ; le reste ne va dans aucun
+   * dossier de décomptes. La personne corrige avant de joindre. Rend 'Camp', "Course d'école" ou ''.
+   */
+  function choixParDefaut(piece) {
+    if (!piece) return '';
+    if (piece.decompteAFaire || String(piece.type || '').toUpperCase() === 'DECOMPTE') return genreChoisi(piece);
+    return '';
+  }
+
+  /**
+   * Le dossier où poser le scan signé d'une pièce, en plus de l'attacher à sa ligne du journal :
+   * seulement les décomptes à faire, chacun dans le dossier de son genre (choisi dans la Boîte de
+   * réception ; les dossiers eux-mêmes se règlent dans « Où ranger les scans », voir
+   * desktop/rangement.js). « Fait » le fera passer dans les décomptes faits de l'année.
+   *
+   * Rend { cle: 'aFaireCamp' | 'aFaireCourse', genre, nom } ou null.
+   */
+  function rangement(piece) {
+    if (!piece || !piece.decompteAFaire) return null;
+    const genre = genreChoisi(piece);
+    return { cle: genre === 'Camp' ? 'aFaireCamp' : 'aFaireCourse', genre, nom: nomLisible(piece) };
+  }
+
+  return { decouper, classer, resume, phrase, pagesDe, cle, NOM_SIGNEE, rangement, genreDeDecompte, genreChoisi, choixParDefaut, nomLisible, RACINE_DECOMPTES, A_FAIRE };
 });

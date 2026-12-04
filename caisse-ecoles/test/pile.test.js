@@ -208,24 +208,35 @@ const decompte = (over) => Object.assign({
 }, over || {});
 
 test('un décompte marqué « à faire » va dans le dossier de son genre', () => {
-  assert.equal(L.rangement(decompte({ decompteAFaire: true })).dossier, 'Décomptes/À faire/Camp');
-  assert.equal(
-    L.rangement(decompte({ decompteAFaire: true, objet: "Course d'école" })).dossier,
-    "Décomptes/À faire/Course d'école",
+  assert.deepEqual(
+    (({ cle, genre }) => ({ cle, genre }))(L.rangement(decompte({ decompteAFaire: true }))),
+    { cle: 'aFaireCamp', genre: 'Camp' },
   );
+  assert.equal(L.rangement(decompte({ decompteAFaire: true, objet: "Course d'école" })).cle, 'aFaireCourse');
 });
 
-test('un décompte non marqué reste à la racine : il est gardé, il n\'y a rien à en faire', () => {
-  assert.equal(L.rangement(decompte({ decompteAFaire: false })).dossier, 'Décomptes');
-  assert.equal(L.rangement(decompte({})).dossier, 'Décomptes');
+test('le genre choisi dans la Boîte de réception passe avant celui de l\'objet', () => {
+  assert.equal(L.rangement(decompte({ decompteAFaire: true, objet: 'Camp', decompteGenre: "Course d'école" })).cle, 'aFaireCourse');
+  assert.equal(L.rangement(decompte({ decompteAFaire: true, objet: "Course d'école", decompteGenre: 'Camp' })).cle, 'aFaireCamp');
+  // un genre inconnu ne compte pas : on revient à l'objet
+  assert.equal(L.rangement(decompte({ decompteAFaire: true, objet: 'Camp', decompteGenre: 'Ailleurs' })).cle, 'aFaireCamp');
 });
 
-test('ce qui n\'est pas un décompte n\'entre pas dans ce classement', () => {
-  for (const type of ['FRAIS', 'REMBOURSEMENT', 'RECETTE', '', null]) {
-    assert.equal(L.rangement(decompte({ type, decompteAFaire: true })), null, `${type} a été rangé comme un décompte`);
-  }
+test('seul un décompte à faire est rangé : le scan complet de la pile, lui, est dans « Caisse commune »', () => {
+  assert.equal(L.rangement(decompte({ decompteAFaire: false })), null);
+  assert.equal(L.rangement(decompte({})), null);
+  // une autre pièce choisie comme décompte à faire est rangée elle aussi
+  assert.equal(L.rangement(decompte({ type: 'AVANCE', decompteAFaire: true })).cle, 'aFaireCamp');
   assert.equal(L.rangement(null), null);
   assert.equal(L.rangement({}), null);
+});
+
+test('au retour du copieur, un DECOMPTE est pré-choisi selon son objet, le reste non', () => {
+  assert.equal(L.choixParDefaut(decompte({})), 'Camp');
+  assert.equal(L.choixParDefaut(decompte({ objet: "Course d'école" })), "Course d'école");
+  assert.equal(L.choixParDefaut(decompte({ type: 'REMBOURSEMENT' })), '');
+  assert.equal(L.choixParDefaut(decompte({ type: 'AVANCE', decompteAFaire: true, decompteGenre: "Course d'école" })), "Course d'école");
+  assert.equal(L.choixParDefaut(null), '');
 });
 
 test('« Mini-camp » est un camp', () => {

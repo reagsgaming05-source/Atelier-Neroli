@@ -844,29 +844,39 @@ Le trajet, une fois le copieur réglé en « numériser vers un dossier » (SMB)
    reconnues* pour toute une pile (après une confirmation qui dit lesquelles ; celles qui ont
    déjà leur scan signé sont laissées de côté).
 
-**Le bac à courrier des décomptes.** Sur la fiche d'un DECOMPTE, une case *Décompte à faire* dit
-que le décompte DGEO reste à établir. Elle ne change rien à la comptabilité : elle décide où le
-scan signé va se poser, en plus d'être joint à sa ligne du journal.
+**Les quatre dossiers où ranger** (carte *Où ranger les scans* de la Boîte de réception,
+`desktop/rangement.js`) : la personne choisit une fois ses dossiers du serveur, retenus dans
+`reglages.json` de la caisse — les mêmes pour tous les postes. Tant que rien n'est choisi, chacun a
+sa place dans les données de la caisse (colonne de droite), et la carte dit *par défaut*.
 
-    Décomptes\
-        À faire\
-            Camp\                  décompte de camp marqué « à faire »
-            Course d'école\        idem, course d'école
-        …                          les décomptes non marqués : gardés, rien à en faire
+| Dossier | Ce qui y va | Par défaut |
+|---|---|---|
+| *Caisse commune* | chaque pile entière, telle que scannée, dès sa lecture : `PCE 1-100.pdf` (premier et dernier n° de pièce reconnus ; `PCE 1-100 (2).pdf` plutôt que d'écraser). L'Excel de l'année y est aussi proposé | `Caisse commune\` |
+| *Décomptes à faire — camps* | le scan signé d'une pièce choisie *Camp* | `Décomptes\À faire\Camp\` |
+| *Décomptes à faire — courses d'école* | idem, *Course d'école* | `Décomptes\À faire\Course d'école\` |
+| *Décomptes faits* (un par année) | un décompte marqué *Fait* : il quitte son dossier « à faire » | `Décomptes\<année>\` |
 
-Le genre vient de ce qui est déjà coché sur la fiche (*Camp* / *Course d'école*), pas du code QR :
-celui-ci désigne la pièce, et la pièce porte le reste. Un décompte reclassé après coup n'oblige
-donc pas à réimprimer quoi que ce soit.
+Le choix se fait au retour du copieur : chaque document reconnu porte *Décompte à faire* (« — »,
+*Camp*, *Course d'école*), pré-choisi pour un DECOMPTE selon son objet (ou selon la case *Décompte
+à faire* de sa fiche), et appliqué quand il est joint (`decompteAFaire`, `decompteGenre` dans le
+registre). Le code QR ne désigne que la pièce ; la pièce porte le reste.
+
+**Dans Décompte DGEO.** Au-dessus de *Glissez le PDF ici*, la page de Décompte DGEO montre les
+scans des deux dossiers « à faire » avec un bouton *Analyser* (`desktop/dgeo-signes.js`, posé dans
+la page comme son thème ; la passerelle sert la liste et le fichier, `/compta/decomptes-signes`,
+seulement depuis ces dossiers) : le scan est donné à lire comme s'il avait été déposé, le type
+d'activité déjà choisi. Le même bouton, *Analyser dans Décompte DGEO*, est sur chaque décompte
+signé de la carte *Décomptes à faire*. Un dossier déjà lu sur ce poste le dit (*Relire*).
 
 **Et la même chose dans l'application.** Plus bas dans la Boîte de réception, la carte *Décomptes
 à faire* montre le même bac, groupé *Camp* / *Course d'école* : n°, libellé, montant, et la
 mention **signée** pour ceux dont le scan est revenu (« pas encore scannée » sinon). La liste est
 faite depuis le journal, pas depuis le dossier — un décompte coché apparaît donc dès
 l'enregistrement de la fiche, avant même d'être imprimé. *Voir* ouvre son scan dans le cadre
-d'aperçu ; *Fait* décoche la case et descend le fichier de `Décomptes\À faire\…` vers
-`Décomptes\`. Le dossier et la liste disent donc toujours la même chose, quel que soit le côté par
-lequel on range. *Ouvrir le dossier*, en tête de la carte, ouvre `Décomptes\` dans l'explorateur,
-qui dit ce qu'il reste à faire sans passer par l'application.
+d'aperçu ; *Fait* décoche la case et fait passer le fichier du dossier « à faire » à celui des
+décomptes faits de l'année. Le dossier et la liste disent donc toujours la même chose, quel que
+soit le côté par lequel on range. *Ouvrir les dossiers*, en tête de la carte, ouvre les deux
+dossiers « à faire » dans l'explorateur.
 
 **Relire une pièce sans produire un fichier.** Le trombone d'une ligne du journal (il porte le
 nombre de justificatifs) montre le **document complet** — la fiche, puis ses justificatifs, dont

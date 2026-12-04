@@ -6,6 +6,7 @@
  * lui-même n'est pas modifié. Aucune dépendance : multipart lu et réécrit ici.
  */
 const http = require('http');
+const fs = require('fs');
 
 /** Découpe un corps multipart/form-data : { boundary, parts: [{ name, filename, contentType, data }] }. */
 function parseMultipart(body, contentType) {
@@ -88,11 +89,36 @@ const DOSSIER_RE = /^\/api\/dossiers\/[0-9a-f]{12}(\?|$)/;
 function startProxy(opts) {
   const target = new URL(opts.target);
   const log = opts.log || (() => {});
+  const json = (res, code, obj) => {
+    res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(obj));
+  };
+  function servirSigne(req, res) {
+    const u = new URL(req.url, 'http://passerelle');
+    if (u.pathname === '/compta/decomptes-signes') {
+      let liste = [];
+      try { liste = opts.signes.lister(); } catch (e) { log(`décomptes signés illisibles : ${e.message}`); }
+      json(res, 200, liste);
+      return;
+    }
+    if (u.pathname !== '/compta/decompte-signe') { json(res, 404, { detail: 'Adresse inconnue' }); return; }
+    const f = opts.signes.chemin(u.searchParams.get('genre'), u.searchParams.get('nom'));
+    if (!f) { json(res, 404, { detail: 'ce scan n\'est plus dans « Décomptes\\À faire » de la caisse' }); return; }
+    res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store' });
+    fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
+  }
   const suivre = (d) => {
     if (!opts.onSaved || !d || typeof d !== 'object') return;
     try { opts.onSaved(summarizeAnalysis(d, d.filename || '')); } catch (e) { log(`décompte DGEO illisible : ${e.message}`); }
   };
   const server = http.createServer((req, res) => {
+    // Les décomptes signés du bac « Décomptes\À faire » de la caisse (opts.signes, voir
+    // decomptes-signes.js) : la liste, et le scan lui-même, pour la page de Décompte DGEO
+    // (dgeo-signes.js). Seulement en lecture, et seulement ce que le module accepte de désigner.
+    if (opts.signes && req.method === 'GET' && /^\/compta\/decomptes?-signes?(\?|$)/.test(req.url || '')) {
+      servirSigne(req, res);
+      return;
+    }
     const isAnalyse = req.method === 'POST' && /^\/api\/analyse(\?|$)/.test(req.url || '');
     // Le volet « Formulaire du dossier » gardait la part de l'État figée à l'analyse : il suit
     // maintenant chaque enregistrement du décompte, et la reprise d'un décompte commencé.

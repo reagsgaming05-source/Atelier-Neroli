@@ -824,8 +824,10 @@
       scanKey: base ? base.scanKey : '',
       aVerifier: false,
       doutes: [],
-      // ne vaut que pour un décompte : la case est cachée pour les autres types
-      decompteAFaire: els.pType.value === 'DECOMPTE' && !!(els.pAFaire && els.pAFaire.checked),
+      // La case ne se montre que pour un DECOMPTE ; une autre pièce choisie comme décompte à faire
+      // au retour du copieur (Boîte de réception) le reste quand on enregistre sa fiche.
+      decompteAFaire: els.pType.value === 'DECOMPTE' ? !!(els.pAFaire && els.pAFaire.checked) : !!(base && base.decompteAFaire),
+      decompteGenre: base ? base.decompteGenre || '' : '',
     }));
     p.libelle = els.pLibelleEdit.checked ? els.pLibelle.value.trim() : R.composeLibelle(p);
     return p;

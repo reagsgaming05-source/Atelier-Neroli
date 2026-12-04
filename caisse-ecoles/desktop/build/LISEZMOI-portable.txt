@@ -63,6 +63,20 @@ Ce texte se rouvre à tout moment dans Compta Blonay : menu Aide → « Mode d'e
   ses tickets et scannez toute la pile au copieur. Dans la Boîte de réception, « Joindre les
   N pièces reconnues » range chaque scan avec sa pièce.
 
+  Où vont les scans : une fois pour toutes, dans la Boîte de réception, carte « Où ranger les
+  scans », choisissez vos quatre dossiers du serveur (« Choisir… ») :
+    Caisse commune                 toute la pile scannée, nommée PCE 1-100 (premier et dernier
+                                   n° de pièce) ; un fichier qui existe n'est jamais écrasé
+    Décomptes à faire — camps      les pièces choisies « Camp » au retour du copieur
+    Décomptes à faire — courses    les pièces choisies « Course d'école »
+    Décomptes faits 2026           un décompte marqué « Fait » quitte le dossier « à faire »
+                                   et vient ici (un dossier par année)
+  Au retour du copieur, chaque pièce de la Boîte de réception porte « Décompte à faire » :
+  « — », « Camp » ou « Course d'école ». Les DECOMPTE sont déjà choisis selon leur objet :
+  corrigez si besoin, puis joignez. Dans Décompte DGEO, au-dessus de « Glissez le PDF ici »,
+  les décomptes à faire attendent avec un bouton « Analyser » : plus besoin de chercher le
+  fichier.
+
   Fin d'année, sous le journal : « Fichier Excel de l'année » et « PDF des pièces ».
 
   Noms de personnes : cette version n'en contient aucun (le dépôt est public). Pour que

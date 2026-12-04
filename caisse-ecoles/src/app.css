@@ -941,3 +941,13 @@ kbd { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(
 .clip { background: none; border: 0; padding: 2px 4px; margin: -2px -4px; color: var(--muted); font: inherit; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
 .clip:hover, .clip:focus-visible { background: var(--accent-soft); color: var(--accent); }
 .clip:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+
+/* ---------------------------------------------------------------- où ranger les scans (Boîte de réception) */
+.rg-ligne { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line-3); }
+.rg-ligne:first-child { border-top: 0; }
+.rg-nom { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rg-chemin { font-family: var(--mono); font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+@media (max-width: 1100px) { .rg-ligne { grid-template-columns: 1fr auto auto; } .rg-chemin { grid-column: 1 / -1; grid-row: 2; } }
+/* le choix « décompte à faire » d'un document qui revient du copieur */
+.rec-decompte { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; }
+.rec-decompte select { height: 28px; padding: 0 28px 0 8px; font-size: 12.5px; }

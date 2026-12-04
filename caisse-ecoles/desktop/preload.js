@@ -103,11 +103,21 @@ contextBridge.exposeInMainWorld('CaisseScan', {
   ouvrirClassement: (sousDossier) => invoke('classement:ouvrir', sousDossier),
   racineClassement: () => invoke('classement:racine'),
   deplacer: (deSous, versSous, nom) => invoke('classement:deplacer', deSous, versSous, nom),
+  // les quatre dossiers où ranger (voir rangement.js) : Caisse commune, décomptes à faire
+  // (camps, courses d'école), décomptes faits de l'année
+  rangement: (annee) => invoke('rangement:etat', annee),
+  choisirRangement: (cle, annee) => invoke('rangement:choisir', cle, annee),
+  ouvrirRangement: (cle, annee) => invoke('rangement:ouvrir', cle, annee),
+  ranger: (cle, nom, octets, annee) => invoke('rangement:poser', cle, nom, octets, annee),
+  rangerPce: (octets, nos) => invoke('rangement:pce', octets, nos),
+  deplacerRangement: (deCle, versCle, nom, annee) => invoke('rangement:deplacer', deCle, versCle, nom, annee),
 });
 
 // Pont Décompte DGEO → Caisse écoles : décomptes terminés (Excel généré dans Décompte DGEO),
 // proposés dans la fiche comme pièce DECOMPTE pré-remplie ; voir main.js.
 contextBridge.exposeInMainWorld('CaisseDgeo', {
+  // un décompte signé des dossiers « à faire » : ouvert dans Décompte DGEO et donné à lire
+  analyserSigne: (genre, nom) => invoke('dgeo:analyser-signe', genre, nom),
   list: () => invoke('dgeo:list'),
   mark: (id, info) => invoke('dgeo:mark', id, info),
   forget: (id) => invoke('dgeo:forget', id),

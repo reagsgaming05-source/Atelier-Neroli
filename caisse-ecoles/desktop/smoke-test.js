@@ -938,7 +938,11 @@ function verifierCopie() {
     const bacApres = (() => {
       const racine = jointe.racineDecomptes;
       const lire = (d) => { try { return fs.readdirSync(d).filter((f) => f.endsWith('.pdf') && /^900 /.test(f)); } catch (e) { return []; } };
-      return { aFaire: lire(path.join(racine, 'À faire', 'Camp')), fait: lire(racine) };
+      // « Fait » : dans les décomptes faits de l'année (par défaut Décomptes\<année>) ; et la pile
+      // complète est dans « Caisse commune », sous « PCE premier-dernier »
+      let pce = [];
+      try { pce = fs.readdirSync(path.join(path.dirname(racine), 'Caisse commune')).filter((f) => /^PCE \d+(-\d+)?( \(\d+\))?\.pdf$/.test(f)); } catch (e) { pce = []; }
+      return { aFaire: lire(path.join(racine, 'À faire', 'Camp')), fait: lire(path.join(racine, String(pile.annee))), pce };
     })();
 
     // le chemin est affiché en toutes lettres : c'est ce qu'on vient chercher sur cet écran
@@ -1027,7 +1031,7 @@ function verifierCopie() {
     && reception.aFaire.avant.combien === 1 && reception.aFaire.avant.signee
     && reception.aFaire.avant.groupes.join('|') === 'Camp'
     && reception.aFaire.apres === 0 && reception.aFaire.encoreAFaire === false
-    && reception.bacApres.aFaire.length === 0 && reception.bacApres.fait.length === 1
+    && reception.bacApres.aFaire.length === 0 && reception.bacApres.fait.length === 1 && reception.bacApres.pce.length >= 1
     && reception.rejoint.ok && reception.rejoint.noms.filter((n) => n === 'piece-signee.pdf').length === 1
     && reception.rejoint.noms.length === 1
     && reception.ranges.some((f) => f.startsWith('traité/'))
