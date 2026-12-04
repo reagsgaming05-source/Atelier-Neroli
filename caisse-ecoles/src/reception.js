@@ -36,7 +36,7 @@
   /** Résolution de lecture des pages : celle d'un copieur ordinaire, et c'est assez (marque.js). */
   const PPP = 150;
 
-  const etat = { documents: [], reglages: null, occupe: false, apercus: new Map(), choix: new Map() };
+  const etat = { documents: [], reglages: null, occupe: false, apercus: new Map(), choix: new Map(), vignettes: new Map(), signature: '', rafraichit: false, aRefaire: false };
 
   /**
    * Décompte à faire, pour un document qui attend : 'Camp', "Course d'école" ou ''. Ce que la
@@ -397,6 +397,14 @@
 
   async function rafraichir() {
     if (!S) return;
+    // un seul rafraîchissement à la fois ; demandé pendant qu'il tourne, il est refait juste après
+    if (etat.rafraichit) { etat.aRefaire = true; return; }
+    etat.rafraichit = true;
+    try {
+      do { etat.aRefaire = false; await rafraichirUneFois(); } while (etat.aRefaire);
+    } finally { etat.rafraichit = false; }
+  }
+  async function rafraichirUneFois() {
     let liste = [];
     try { liste = await S.liste(); } catch (e) { liste = []; }
     liste.sort((a, b) => String(a.recuLe || '').localeCompare(String(b.recuLe || '')) || String(a.rang).localeCompare(String(b.rang)));
@@ -419,23 +427,76 @@
         : `<button type="button" class="small primary" data-joindre-tout="1"><svg class="ico sm"><use href="#i-check"/></svg> Joindre les ${trouvees.length} pièces reconnues</button>` +
           `<span class="legend">n° ${escapeHtml(trouvees.map((d) => (d.piece ? d.piece.no : '?')).join(', '))} · les autres documents restent à regarder un par un</span>`;
     }
-    hote.innerHTML = liste.length
-      ? liste.map(ligne).join('')
-      : '<div class="dvide">Rien en attente. Les fiches signées que vous scannez au copieur arrivent ici toutes seules.</div>';
-    for (const d of liste) dessinerApercu(d.id);
+    // La liste n'est refaite que si elle a changé : refaite toutes les cinq secondes, elle remettait
+    // à zéro le défilement et les listes ouvertes, et redessinait tout pour rien.
+    const signature = JSON.stringify([registreOuvert() ? registreOuvert().annee : null, liste.map((d) => [d.id, d.etat, d.pages, d.piece && d.piece.no, d.echec])]);
+    if (signature !== etat.signature || !hote.firstChild) {
+      etat.signature = signature;
+      hote.innerHTML = liste.length
+        ? liste.map(ligne).join('')
+        : '<div class="dvide">Rien en attente. Les fiches signées que vous scannez au copieur arrivent ici toutes seules.</div>';
+      planifierApercus();
+    }
     rendreDecomptes();
   }
 
   /** Les pages du document en vignettes : la première pour reconnaître la pièce, les suivantes
    *  pour voir d'un coup d'œil qu'une fiche s'est glissée dans la pièce d'à côté. */
-  async function dessinerApercu(id) {
-    const toiles = Array.from(hote.querySelectorAll(`canvas[data-apercu="${id}"]`));
+  /*
+   * Les vignettes. Une pile de deux cents pièces met deux cents documents en attente : les ouvrir
+   * tous d'un coup, à chaque rafraîchissement, saturait la page (deux cents PDF ouverts en même
+   * temps, près de 2 Go) et la Boîte de réception ne répondait plus. Chaque vignette est donc
+   * dessinée une seule fois, gardée en petite image, et seulement quand elle arrive à l'écran ;
+   * les documents se dessinent l'un après l'autre.
+   */
+  const cleVignette = (c) => `${c.dataset.apercu}:${c.dataset.page || 1}`;
+  const fileVignettes = [];
+  let vignettesEnCours = false;
+  let observateur = null;
+  function poserVignette(c, url) {
+    const img = new Image();
+    img.onload = () => { try { c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); } catch (e) { /* toile retirée entre-temps */ } };
+    img.src = url;
+  }
+  function planifierApercus() {
+    if (observateur) observateur.disconnect();
+    observateur = typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver((entrees) => {
+        for (const e of entrees) if (e.isIntersecting) { observateur.unobserve(e.target); demanderVignette(e.target); }
+      }, { rootMargin: '600px 0px' })
+      : null;
+    for (const c of hote.querySelectorAll('canvas[data-apercu]')) {
+      const url = etat.vignettes.get(cleVignette(c));
+      if (url) poserVignette(c, url);
+      else if (observateur) observateur.observe(c);
+      else demanderVignette(c);
+    }
+  }
+  function demanderVignette(c) {
+    fileVignettes.push(c);
+    if (!vignettesEnCours) viderVignettes();
+  }
+  async function viderVignettes() {
+    vignettesEnCours = true;
+    try {
+      while (fileVignettes.length) {
+        const c = fileVignettes.shift();
+        if (!c.isConnected || etat.vignettes.has(cleVignette(c))) { if (c.isConnected) poserVignette(c, etat.vignettes.get(cleVignette(c))); continue; }
+        // les autres pages demandées du même document, d'un seul chargement
+        const id = c.dataset.apercu;
+        const toiles = [c];
+        for (let k = fileVignettes.length - 1; k >= 0; k--) if (fileVignettes[k].dataset.apercu === id) toiles.push(fileVignettes.splice(k, 1)[0]);
+        await dessinerApercu(id, toiles);
+      }
+    } finally { vignettesEnCours = false; }
+  }
+  async function dessinerApercu(id, toiles) {
+    toiles = (toiles || Array.from(hote.querySelectorAll(`canvas[data-apercu="${id}"]`))).filter((c) => c.isConnected);
     if (!toiles.length) return;
     try {
-      let octets = etat.apercus.get(id);
-      if (!octets) { octets = await S.lire(id); if (octets) etat.apercus.set(id, octets); }
+      const octets = await S.lire(id);
       if (!octets) return;
-      const doc = await pdfjsLib.getDocument({ data: octets.slice(), isEvalSupported: false, verbosity: 0 }).promise;
+      const doc = await pdfjsLib.getDocument({ data: octets, isEvalSupported: false, verbosity: 0 }).promise;
       try {
         for (const c of toiles) {
           const n = Number(c.dataset.page) || 1;
@@ -446,9 +507,13 @@
           const ctx = c.getContext('2d');
           ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
           await page.render({ canvasContext: ctx, viewport: vp }).promise;
+          try { etat.vignettes.set(cleVignette(c), c.toDataURL('image/jpeg', 0.75)); } catch (e) { /* gardée à l'écran seulement */ }
         }
       } finally { await doc.destroy(); }
     } catch (e) { /* une vignette manquante n'empêche pas de valider */ }
+  }
+  function oublierVignettes(id) {
+    for (const k of Array.from(etat.vignettes.keys())) if (k.startsWith(`${id}:`)) etat.vignettes.delete(k);
   }
 
   /**
@@ -486,6 +551,7 @@
     if (!r.ok) { if (!silencieux) majBandeau(`Non joint : ${r.raison}`, 'err'); return r; }
     try { await S.retirer(d.id); } catch (e) { /* le justificatif est en place, c'est l'essentiel */ }
     etat.apercus.delete(d.id);
+    oublierVignettes(d.id);
     etat.choix.delete(d.id);
     if (!silencieux) {
       const ou = r.range && !r.range.echec
