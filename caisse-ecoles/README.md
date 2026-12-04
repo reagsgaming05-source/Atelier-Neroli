@@ -929,7 +929,7 @@ listes ne sont pas dans la sauvegarde de l'année.
 
 ```bash
 cd caisse-ecoles
-npm install          # pdf.js, ExcelJS, tesseract.js, pdf-lib, qrcode-generator, jsQR, Inter
+npm install          # pdf.js, ExcelJS, tesseract.js, pdf-lib, qrcode-generator, jsQR, IBM Plex Sans et Mono
 npm run build        # -> dist/Caisse-ecoles-avec-noms.html si les noms sont là (jamais versionnée)
 npm run build:public # -> dist/Caisse-ecoles.html (version publique, sans les noms)
 cd desktop && npm install && npm start          # application fenêtrée depuis les sources (Electron)
@@ -967,8 +967,8 @@ Structure :
 - `tools/build-vocab.js` – génère cette base depuis un classeur
 - `src/excel.js` – lecture d'un classeur existant et génération du classeur au format du modèle
 - `src/ocr.js` – seconde lecture par OCR local : prétraitement, zones, confrontation des lectures, moteur embarqué
-- `build.js` – assemble tout (avec pdf.js, ExcelJS, tesseract.js et le modèle français, pdf-lib, qrcode-generator, jsQR, la police Inter) dans `dist/` : `Caisse-ecoles.html` sans les noms (versionné), `Caisse-ecoles-avec-noms.html` avec (exclu du dépôt)
-- `src/index.html`, `src/app.css` – interface : barre latérale (sélecteur d'outil, espaces de Caisse écoles, raccourcis de Décompte DGEO ; les noms des espaces toujours affichés, sans sous-titre sous 1500 px, un mot sous chaque icône sous 1200 px), cartes, indicateurs du journal, tableaux, zone des messages, icônes SVG en ligne ; police Inter (SIL OFL) embarquée, jetons de couleur dans `:root`
+- `build.js` – assemble tout (avec pdf.js, ExcelJS, tesseract.js et le modèle français, pdf-lib, qrcode-generator, jsQR, les polices IBM Plex Sans et Mono) dans `dist/` : `Caisse-ecoles.html` sans les noms (versionné), `Caisse-ecoles-avec-noms.html` avec (exclu du dépôt)
+- `src/index.html`, `src/app.css` – interface : barre latérale (sélecteur d'outil, espaces de Caisse écoles, raccourcis de Décompte DGEO ; les noms des espaces toujours affichés, sans sous-titre sous 1500 px, un mot sous chaque icône sous 1200 px), cartes, indicateurs du journal, tableaux, zone des messages, icônes SVG en ligne ; polices IBM Plex Sans et Mono (SIL OFL) embarquées, jetons de couleur dans `:root` (palette « Forêt » : barre latérale vert sapin, fond beige, cartes crème, ocre pour signaler)
 - `src/app.js` – espace Pièces scannées (fichiers, lecture, lectures croisées, vérification, contrôle du lot, rapport), navigation entre les espaces et les outils, volet « Formulaire du dossier » et raccourcis de Décompte DGEO
 - `src/lot.js` – le lot scanné et le journal : clé des pièces par empreinte du contenu du fichier, versement au journal, « Vérifié » et corrections qui y passent, pièces supprimées qui quittent le lot, bilan du lot (sans fenêtre, éprouvé dans Node)
 - `src/registre.js` – registre des pièces par année : modèle, libellé composé, comptes proposés, validation, journal, recherche et suite des numéros, comptages, fusion entre postes, stockage (fichiers ou navigateur)

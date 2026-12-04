@@ -301,8 +301,9 @@ let dgeoThemeCss = null;
 function dgeoTheme() {
   if (dgeoThemeCss != null) return dgeoThemeCss;
   try {
-    const font = fs.readFileSync(path.join(__dirname, 'app', 'fonts', 'inter-latin-wght-normal.woff2')).toString('base64');
-    const face = `@font-face{font-family:"Inter Variable";font-weight:100 900;font-display:swap;src:url(data:font/woff2;base64,${font}) format("woff2-variations")}\n`;
+    const police = (f) => fs.readFileSync(path.join(__dirname, 'app', 'fonts', f)).toString('base64');
+    const face = `@font-face{font-family:"IBM Plex Sans Variable";font-weight:100 700;font-display:swap;src:url(data:font/woff2;base64,${police('ibm-plex-sans-latin-wght-normal.woff2')}) format("woff2-variations")}\n`
+      + `@font-face{font-family:"IBM Plex Mono";font-weight:400;font-display:swap;src:url(data:font/woff2;base64,${police('ibm-plex-mono-latin-400-normal.woff2')}) format("woff2")}\n`;
     dgeoThemeCss = face + fs.readFileSync(path.join(__dirname, 'dgeo-theme.css'), 'utf8');
   } catch (e) { logLine(`thème DGEO indisponible : ${e.message}`); dgeoThemeCss = ''; }
   return dgeoThemeCss;
@@ -321,7 +322,7 @@ function dgeoPlaceholder(title, message, spinner, opts) {
   const o = opts || {};
   const bouton = o.relancer ? `<p style="margin:18px 0 0"><a href="${RELANCE_DGEO}" style="display:inline-block;background:#2457d6;color:#fff;text-decoration:none;font-weight:600;padding:9px 18px;border-radius:8px">${echapper(o.relancer)}</a></p>` : '';
   const technique = o.technique ? `<p style="color:#94a3b8;font-size:12px;margin:18px 0 0;line-height:1.45">Pour la personne qui s'occupe de l'informatique : ${echapper(o.technique)} (détails : menu Aide, fichier de suivi technique).</p>` : '';
-  const html = `<!doctype html><meta charset="utf-8"><title>${echapper(title)}</title><body style="font-family:Inter,'Segoe UI',Arial,sans-serif;background:#f4f6fa;color:#0f172a;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center;max-width:560px;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:34px 40px;box-shadow:0 1px 2px rgba(15,23,42,.05)">${spinner ? '<div style="width:34px;height:34px;margin:0 auto 16px;border:3px solid #e2e8f0;border-top-color:#2457d6;border-radius:50%;animation:s 1s linear infinite"></div><style>@keyframes s{to{transform:rotate(360deg)}}</style>' : ''}<h2 style="margin:0 0 8px;font-size:18px;letter-spacing:-.01em">${echapper(title)}</h2><p style="color:#64748b;margin:0;line-height:1.5">${echapper(message)}</p>${spinner ? '<p style="color:#94a3b8;font-size:12.5px;margin:12px 0 0">Cela prend quelques secondes au premier lancement…</p>' : ''}${bouton}${technique}</div></body>`;
+  const html = `<!doctype html><meta charset="utf-8"><title>${echapper(title)}</title><body style="font-family:'IBM Plex Sans Variable','Segoe UI',Arial,sans-serif;background:#f3eee4;color:#2a2620;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center;max-width:560px;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:34px 40px;box-shadow:0 1px 2px rgba(15,23,42,.05)">${spinner ? '<div style="width:34px;height:34px;margin:0 auto 16px;border:3px solid #e2e8f0;border-top-color:#2457d6;border-radius:50%;animation:s 1s linear infinite"></div><style>@keyframes s{to{transform:rotate(360deg)}}</style>' : ''}<h2 style="margin:0 0 8px;font-size:18px;letter-spacing:-.01em">${echapper(title)}</h2><p style="color:#64748b;margin:0;line-height:1.5">${echapper(message)}</p>${spinner ? '<p style="color:#94a3b8;font-size:12.5px;margin:12px 0 0">Cela prend quelques secondes au premier lancement…</p>' : ''}${bouton}${technique}</div></body>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
@@ -1298,7 +1299,7 @@ function montrerAttente(titre, texte) {
     attente.setMenuBarVisibility(false);
     attente.once('ready-to-show', () => { if (attente && !attente.isDestroyed()) attente.show(); });
   }
-  const html = `<!doctype html><meta charset="utf-8"><title>${APP_TITLE}</title><body style="font-family:'Segoe UI',Inter,Arial,sans-serif;background:#f4f6fa;color:#0f172a;margin:0;padding:26px 30px"><h2 style="margin:0 0 10px;font-size:17px">${echapper(titre)}</h2><p style="margin:0;color:#475569;line-height:1.5;white-space:pre-line">${echapper(texte)}</p></body>`;
+  const html = `<!doctype html><meta charset="utf-8"><title>${APP_TITLE}</title><body style="font-family:'Segoe UI',Arial,sans-serif;background:#f3eee4;color:#2a2620;margin:0;padding:26px 30px"><h2 style="margin:0 0 10px;font-size:17px">${echapper(titre)}</h2><p style="margin:0;color:#475569;line-height:1.5;white-space:pre-line">${echapper(texte)}</p></body>`;
   attente.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 }
 function fermerAttente() { if (attente && !attente.isDestroyed()) attente.destroy(); attente = null; }

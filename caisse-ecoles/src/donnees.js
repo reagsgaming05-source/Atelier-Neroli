@@ -214,7 +214,7 @@
       ? `<div class="field" style="flex:1;min-width:200px"><label for="d-${g}-note">${escapeHtml(l.note.libelle)} <span class="legend">(facultatif)</span></label><input type="text" id="d-${g}-note" placeholder="${escapeHtml(l.note.exemple)}" maxlength="120"></div>`
       : '';
     const champSens = l.sens
-      ? `<div class="field" data-sens-libre="${g}"><label for="d-${g}-sens">Sens de l'écriture</label><select id="d-${g}-sens" style="height:36px">` +
+      ? `<div class="field" data-sens-libre="${g}"><label for="d-${g}-sens">Sens de l'écriture</label><select id="d-${g}-sens" style="height:var(--ctl-h)">` +
         '<option value="">selon la pièce</option><option value="debit">entrée en caisse (débit)</option><option value="credit">sortie de caisse (crédit)</option>' +
         '</select></div>' +
         `<div class="field hidden" data-sens-fixe="${g}"><span class="dlib">Sens de l'écriture</span><div class="dfixe"></div></div>`
@@ -225,7 +225,7 @@
   <div class="row">
     <div class="field"><label for="d-${g}-val">${escapeHtml(l.etiquette)}</label><input type="text" id="d-${g}-val" data-val="${g}" placeholder="${escapeHtml(l.exemple)}" autocomplete="off" maxlength="80"${l.mono ? ' style="font-family:var(--mono);font-size:13px;width:190px"' : ' style="width:240px"'}></div>
     ${champNote}${champSens}
-    <button type="button" class="small primary" data-ajouter="${g}" style="align-self:flex-end;height:36px"><svg class="ico"><use href="#i-plus"/></svg> Ajouter</button>
+    <button type="button" class="small primary" data-ajouter="${g}" style="align-self:flex-end;height:var(--ctl-h)"><svg class="ico"><use href="#i-plus"/></svg> Ajouter</button>
   </div>
   ${l.aide ? `<div class="legend daide">${escapeHtml(l.aide)}</div>` : ''}
   <div data-msg="${g}" aria-live="polite"></div>

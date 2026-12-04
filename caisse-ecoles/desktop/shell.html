@@ -1,38 +1,38 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><title>Compta Blonay</title>
 <style>
-  @font-face { font-family: "Inter Variable"; font-weight: 100 900; font-display: swap; src: url(app/fonts/inter-latin-wght-normal.woff2) format("woff2-variations"); }
-  html, body { margin: 0; height: 100%; background: #0f172a; font-family: "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif; overflow: hidden; -webkit-font-smoothing: antialiased; }
-  .bar { display: flex; align-items: center; height: 46px; box-sizing: border-box; padding: 0 12px 0 8px; gap: 16px; color: #e2e8f0; -webkit-app-region: no-drag; }
+  @font-face { font-family: "IBM Plex Sans Variable"; font-weight: 100 700; font-display: swap; src: url(app/fonts/ibm-plex-sans-latin-wght-normal.woff2) format("woff2-variations"); }
+  html, body { margin: 0; height: 100%; background: #234a3f; font-family: "IBM Plex Sans Variable", "Segoe UI", system-ui, sans-serif; overflow: hidden; -webkit-font-smoothing: antialiased; }
+  .bar { display: flex; align-items: center; height: 46px; box-sizing: border-box; padding: 0 12px 0 8px; gap: 16px; color: #e9e2d2; -webkit-app-region: no-drag; }
   .tabs { display: flex; gap: 4px; background: rgba(255,255,255,.07); padding: 3px; border-radius: 11px; flex: none; }
-  .tab { border: 0; background: transparent; color: #cbd5e1; height: 32px; padding: 0 12px 0 5px; border-radius: 8px; font: inherit; font-size: 13.5px; font-weight: 550; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: background .12s, color .12s; white-space: nowrap; }
-  .tab .mark { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; background: linear-gradient(135deg, #2457d6, #5b8def); color: #fff; flex: none; }
-  .tab .mark.dgeo { background: linear-gradient(135deg, #6d28d9, #8b5cf6); }
+  .tab { border: 0; background: transparent; color: #d6e3dc; height: 32px; padding: 0 12px 0 5px; border-radius: 8px; font: inherit; font-size: 13.5px; font-weight: 550; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: background .12s, color .12s; white-space: nowrap; }
+  .tab .mark { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; background: #c7883b; color: #fff; flex: none; }
+  .tab .mark.dgeo { background: #7a4e32; }
   .tab svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .tab:hover { background: rgba(255,255,255,.1); color: #fff; }
-  .tab:focus-visible { outline: 2px solid #93b4ff; outline-offset: 1px; }
-  .tab.active { background: #fff; color: #0f172a; box-shadow: 0 1px 2px rgba(0,0,0,.25); cursor: default; }
+  .tab:focus-visible { outline: 2px solid #f0c98f; outline-offset: 1px; }
+  .tab.active { background: #fffcf6; color: #2a2620; box-shadow: 0 1px 2px rgba(0,0,0,.25); cursor: default; }
   .tab .st { font-weight: 400; font-size: 12px; opacity: .75; }
   .tab .st:empty { display: none; }
-  /* décomptes terminés dans Décompte DGEO dont la pièce attend dans la caisse : même violet que Décompte DGEO */
-  .tab .badge { background: #7c3aed; color: #fff; padding: 2px 9px; border-radius: 999px; font-weight: 600; font-size: 11.5px; }
+  /* décomptes terminés dans Décompte DGEO dont la pièce attend dans la caisse : même brun que Décompte DGEO */
+  .tab .badge { background: #7a4e32; color: #fff; padding: 2px 9px; border-radius: 999px; font-weight: 600; font-size: 11.5px; }
   .tab .badge:empty { display: none; }
   .spacer { flex: 1; min-width: 8px; }
   /* où sont les données : un bouton, qui mène à « L'année → Où sont les données » */
-  .donnees { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 55vw; border: 1px solid transparent; background: transparent; color: #94a3b8; font: inherit; font-size: 12px; padding: 4px 9px; border-radius: 8px; cursor: pointer; }
+  .donnees { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 55vw; border: 1px solid transparent; background: transparent; color: #b9cfc6; font: inherit; font-size: 12px; padding: 4px 9px; border-radius: 8px; cursor: pointer; }
   .donnees span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .donnees svg { width: 14px; height: 14px; flex: none; stroke: #4ade80; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .donnees:hover { background: rgba(255,255,255,.08); color: #e2e8f0; }
-  .donnees:focus-visible { outline: 2px solid #93b4ff; }
-  .donnees.partage svg { stroke: #93b4ff; }
-  .donnees.separee { background: #f59e0b; color: #1f2937; font-weight: 600; }
-  .donnees.separee svg { stroke: #1f2937; }
-  .donnees.separee:hover { background: #fbbf24; color: #1f2937; }
+  .donnees svg { width: 14px; height: 14px; flex: none; stroke: #9fd3b4; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .donnees:hover { background: rgba(255,255,255,.08); color: #e9e2d2; }
+  .donnees:focus-visible { outline: 2px solid #f0c98f; }
+  .donnees.partage svg { stroke: #f0c98f; }
+  .donnees.separee { background: #c7883b; color: #2a2620; font-weight: 600; }
+  .donnees.separee svg { stroke: #2a2620; }
+  .donnees.separee:hover { background: #d99a4e; color: #2a2620; }
 </style></head>
 <body>
   <nav class="bar">
     <!-- Les deux outils de la fenêtre, toujours visibles : le passage de l'un à l'autre ne doit
-         pas se deviner dans un logo. L'outil ouvert est en blanc. -->
+         pas se deviner dans un logo. L'outil ouvert est en crème. -->
     <div class="tabs" role="tablist" aria-label="Outils de Compta Blonay">
       <button type="button" class="tab active" data-outil="caisse" role="tab" aria-selected="true" title="Caisse écoles : pièces comptables, journal, comptage de la caisse, fichier Excel">
         <span class="mark"><svg viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg></span>
