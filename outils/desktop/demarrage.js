@@ -2,11 +2,10 @@
  * Le tout premier pas de l'application : sur le poste, on ouvre ; depuis un
  * serveur, on passe d'abord par une copie locale (voir copie-locale.js).
  *
- * Ce processus-là, quand il prépare la copie, n'ouvre aucune page : il ne fait
- * qu'afficher une boîte de Windows et copier des fichiers. Il peut donc se
- * passer du bac à sable sans rien exposer — c'est même la seule façon pour lui
- * de démarrer depuis un partage. L'application, elle, est lancée depuis la
- * copie, bac à sable compris.
+ * Ce processus-là copie et passe la main avant que Chromium ne démarre quoi
+ * que ce soit : aucune page, aucun processus GPU, donc pas de bac à sable à
+ * lancer depuis le partage. L'application, elle, est lancée depuis la copie,
+ * bac à sable compris.
  */
 const { app, dialog } = require('electron');
 const path = require('path');
@@ -51,30 +50,22 @@ function lancerDepuisLaCopie() {
     enfant.unref();
     nettoyer(racine, cle); // les versions d'avant, si plus rien ne les tient
     app.exit(0);
+    process.exit(0); // avant « ready », par précaution
   };
 
-  // Déjà copiée : on part tout de suite, sans rien afficher.
-  if (prete(racine, cle)) { partir(path.join(racine, cle)); return; }
-
-  app.commandLine.appendSwitch('no-sandbox');
-  app.disableHardwareAcceleration();
-  app.on('window-all-closed', () => {});
-  app.whenReady().then(async () => {
-    const fermer = new AbortController();
-    dialog.showMessageBox({
-      type: 'info', title: 'Blonay PDF', noLink: true, buttons: ['OK'], signal: fermer.signal,
-      message: 'Préparation de Blonay PDF sur ce poste…',
-      detail: 'Première ouverture de cette version depuis le serveur : le programme est recopié '
-        + 'sur votre poste, une fois par version. Cela prend moins d\u2019une minute, puis '
-        + 'l\u2019application s\u2019ouvre toute seule. Vos documents et vos données restent '
-        + 'où ils sont.',
-    }).catch(() => {});
-    try {
-      const d = await copier(DOSSIER, racine, cle);
-      fermer.abort();
-      partir(d);
-    } catch (e) {
-      fermer.abort();
+  // Tout se fait avant que Chromium ne démarre : sans fenêtre ni processus
+  // GPU, ce processus-là n'a pas besoin du bac à sable qui ne peut pas
+  // démarrer depuis un partage. La première ouverture d'une version prend donc
+  // quelques secondes de plus, sans rien afficher ; les suivantes partent tout
+  // de suite.
+  try {
+    partir(prete(racine, cle) ? path.join(racine, cle) : copier(DOSSIER, racine, cle));
+  } catch (e) {
+    // Une boîte de Windows a besoin de Chromium : on la montre sans bac à
+    // sable, ce processus n'ouvrant aucune page.
+    app.commandLine.appendSwitch('no-sandbox');
+    app.disableHardwareAcceleration();
+    app.whenReady().then(async () => {
       await dialog.showMessageBox({
         type: 'error', title: 'Blonay PDF', noLink: true,
         message: 'Blonay PDF n\u2019a pas pu être préparé sur ce poste.',
@@ -83,8 +74,8 @@ function lancerDepuisLaCopie() {
           + '\n\nVérifiez la place libre sur le disque, ou transmettez ce message au service informatique.',
       }).catch(() => {});
       app.exit(1);
-    }
-  });
+    });
+  }
 }
 
 if (doitCopier({ empaquetee: app.isPackaged, plateforme: process.platform, env: process.env, surLeReseau })) {

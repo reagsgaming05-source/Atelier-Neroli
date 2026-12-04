@@ -22,8 +22,12 @@
  * Ce fichier ne touche pas à Electron : il décide et il copie, et s'éprouve
  * sans Windows (voir outils/test/copie-locale.test.js).
  */
-const fs = require('fs');
 const path = require('path');
+// Dans Electron, « fs » voit dans resources\app.asar un dossier, et le
+// recopierait éclaté en mille fichiers : l'application copiée ne démarrerait
+// pas. « original-fs » est le système de fichiers tel quel ; hors d'Electron
+// (les tests), c'est le fs ordinaire.
+const fs = (() => { try { return require('original-fs'); } catch (e) { return require('fs'); } })();
 
 // Ce qui reste sur le partage : les données de chacune, les zips de mise à
 // jour, et ce qu'on écrit à côté pour régler l'application. La copie lit tout
@@ -67,12 +71,13 @@ const cible = (racine, cle) => path.join(racine, cle);
 const prete = (racine, cle) => fs.existsSync(path.join(cible(racine, cle), COMPLETE));
 
 /**
- * Copie le programme de `source` dans `racine/cle`, d'un bloc : dans un dossier
+ * Copie le programme de `source` dans `racine/cle`, d'un bloc et sans attendre
+ * (avant que Chromium ne démarre quoi que ce soit) : dans un dossier
  * provisoire d'abord, renommé seulement une fois complet. Deux lancements
  * simultanés ne se gênent pas : le second trouve la place prise et s'en sert.
  * Rend le chemin du dossier prêt.
  */
-async function copier(source, racine, cle) {
+function copier(source, racine, cle) {
   const fin = cible(racine, cle);
   if (prete(racine, cle)) return fin;
   fs.mkdirSync(racine, { recursive: true });
@@ -80,7 +85,7 @@ async function copier(source, racine, cle) {
   try {
     for (const nom of fs.readdirSync(source)) {
       if (!aCopier(nom)) continue;
-      await fs.promises.cp(path.join(source, nom), path.join(provisoire, nom), { recursive: true, force: true });
+      fs.cpSync(path.join(source, nom), path.join(provisoire, nom), { recursive: true, force: true });
     }
     fs.writeFileSync(path.join(provisoire, COMPLETE), new Date().toISOString());
     try { fs.renameSync(provisoire, fin); }

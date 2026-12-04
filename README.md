@@ -297,7 +297,10 @@ programme, sans `data` ni les zips, dans `%LOCALAPPDATA%\BlonayPDF\programme\<co
 — une fois par version, dans un dossier provisoire renommé une fois complet — puis lance cette
 copie en lui passant le chemin du partage (`BLONAY_DOSSIER_PARTAGE`) : données, comptes et
 mises à jour restent ceux du partage. Seul ce processus de copie, qui n'ouvre aucune page, se
-passe du bac à sable. Les copies des versions précédentes sont retirées quand Windows accepte
+passe du bac à sable, et il copie avant que Chromium ne démarre (pas de processus GPU, donc
+pas de fenêtre : la première ouverture d'une version est seulement plus lente). La copie passe
+par `original-fs` : le `fs` d'Electron voit dans `app.asar` un dossier et le recopierait
+éclaté, ce qui a fait échouer le premier essai en CI. Les copies des versions précédentes sont retirées quand Windows accepte
 de renommer leur dossier, c'est-à-dire quand plus rien ne les tient. La décision et la copie
 sont dans `outils/desktop/copie-locale.js` (`outils/test/copie-locale.test.js`) ; la CI crée
 un vrai partage SMB et vérifie que la fenêtre s'ouvre par `\\localhost\blonay` puis par

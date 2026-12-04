@@ -41,7 +41,7 @@ test('chaque version a son dossier, et le même nom deux fois de suite', () => {
   assert.equal(cleDeVersion(null, null), null);
 });
 
-test('le programme est copié entier, sans les données, et une seule fois', async () => {
+test('le programme est copié entier, sans les données, et une seule fois', () => {
   const serveur = tmp();
   poser(serveur, 'BlonayPDF.exe', 'MZ');
   poser(serveur, 'resources/app.asar', 'ASAR');
@@ -52,7 +52,7 @@ test('le programme est copié entier, sans les données, et une seule fois', asy
   const racine = path.join(tmp(), 'programme');
   const cle = cleDeVersion(VERSION);
   assert.equal(prete(racine, cle), false);
-  const d = await copier(serveur, racine, cle);
+  const d = copier(serveur, racine, cle);
   assert.equal(d, path.join(racine, cle));
   assert.equal(fs.readFileSync(path.join(d, 'BlonayPDF.exe'), 'utf8'), 'MZ');
   assert.equal(fs.readFileSync(path.join(d, 'resources', 'app.asar'), 'utf8'), 'ASAR');
@@ -63,11 +63,11 @@ test('le programme est copié entier, sans les données, et une seule fois', asy
   assert.deepEqual(fs.readdirSync(racine), [cle], 'aucun dossier provisoire ne traîne');
   // Une seconde fois : rien n'est recopié.
   fs.writeFileSync(path.join(serveur, 'BlonayPDF.exe'), 'CHANGÉ SANS CHANGER DE VERSION');
-  await copier(serveur, racine, cle);
+  copier(serveur, racine, cle);
   assert.equal(fs.readFileSync(path.join(d, 'BlonayPDF.exe'), 'utf8'), 'MZ');
 });
 
-test('une copie interrompue ne compte pas : elle est refaite', async () => {
+test('une copie interrompue ne compte pas : elle est refaite', () => {
   const serveur = tmp();
   poser(serveur, 'BlonayPDF.exe', 'MZ');
   poser(serveur, 'resources/app.asar', 'ASAR');
@@ -75,18 +75,18 @@ test('une copie interrompue ne compte pas : elle est refaite', async () => {
   // Un reste sans la marque de fin : le poste s'est éteint pendant la copie.
   poser(racine, 'v1/BlonayPDF.exe', 'MOITIÉ');
   assert.equal(prete(racine, 'v1'), false);
-  const d = await copier(serveur, racine, 'v1');
+  const d = copier(serveur, racine, 'v1');
   assert.equal(fs.readFileSync(path.join(d, 'BlonayPDF.exe'), 'utf8'), 'MZ');
   assert.equal(fs.existsSync(path.join(d, 'resources', 'app.asar')), true);
   assert.equal(fs.existsSync(path.join(d, COMPLETE)), true);
 });
 
-test('deux lancements en même temps donnent une seule copie, complète', async () => {
+test('un second lancement trouve la copie faite, et il n\'y en a qu\'une', () => {
   const serveur = tmp();
   poser(serveur, 'BlonayPDF.exe', 'MZ');
   for (let i = 0; i < 30; i++) poser(serveur, 'locales/l' + i + '.pak', 'x'.repeat(1000));
   const racine = path.join(tmp(), 'programme');
-  const [a, b] = await Promise.all([copier(serveur, racine, 'v1'), copier(serveur, racine, 'v1')]);
+  const a = copier(serveur, racine, 'v1'); const b = copier(serveur, racine, 'v1');
   assert.equal(a, b);
   assert.equal(fs.readdirSync(path.join(a, 'locales')).length, 30);
   assert.deepEqual(fs.readdirSync(racine), ['v1']);
