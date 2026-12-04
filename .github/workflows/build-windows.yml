@@ -73,6 +73,15 @@ jobs:
           & tesseract\tesseract.exe --list-langs
           "Tesseract $($rel.tag_name) — https://github.com/UB-Mannheim/tesseract (Apache 2.0)" | Out-File tesseract\VERSION.txt
 
+      # Les essais de lecture par OCR (corpus synthétique scanné, pages tournées ou penchées) avec le
+      # Tesseract qui part dans le zip : sans lui, ils sont sautés plus haut, et une régression de
+      # lecture propre à Windows passait inaperçue.
+      - name: Essais de lecture avec le Tesseract embarqué
+        shell: pwsh
+        env:
+          TESSERACT_CMD: ${{ github.workspace }}\tesseract\tesseract.exe
+        run: python -m pytest tests/test_corpus.py tests/test_ocr.py -q
+
       - name: PyInstaller
         run: pyinstaller build/decompte.spec --noconfirm --clean
 

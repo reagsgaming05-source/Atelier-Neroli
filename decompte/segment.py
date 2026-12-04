@@ -17,7 +17,7 @@ import re
 import statistics
 
 from .models import BBox, Block, Line, PageData, Word
-from .textutils import AMOUNT_RE, normalize
+from .textutils import AMOUNT_RE, normalize, recoller_decimales
 
 # En-têtes typiques de début de pièce (normalisés : minuscules, sans accents)
 HEADER_KEYWORDS = [
@@ -423,6 +423,46 @@ def _scinder_jumeaux(b: _Region, h: float) -> list[_Region]:
     return [b]
 
 
+TOTAL_TICKET_RE = re.compile(r"^\W*total\s+(?:chf|fr\.?|sfr|eur)\s*(\d[\d'’]*[.,]\d{2})\b")
+
+
+def _ligne_imprimee(l: Line) -> bool:
+    """Ligne vraiment imprimée, pas le bruit d'un logo ou d'un tampon (« ee ane ae ne ma »)."""
+    if not l.words:
+        return False
+    conf = sum(w.conf for w in l.words) / len(l.words)
+    return conf >= 60 and bool(re.search(r"[A-Za-zÀ-ÿ]{3,}|\d", l.text))
+
+
+def _scinder_empiles(b: _Region, h: float) -> list[_Region]:
+    """Deux tickets collés l'un sous l'autre dans la même colonne, sans en-tête connu (un bar à
+    poke, puis une pizzeria) : ils ne faisaient qu'une pièce, au total du premier, et le second
+    disparaissait. Deux lignes « Total CHF » de montants différents, séparées par un grand blanc
+    (le bruit d'un logo ne compte pas) : on coupe dans ce blanc."""
+    lignes = sorted(b.lines, key=lambda l: (l.y0, l.x0))
+    totaux = []
+    for i, l in enumerate(lignes):
+        m = TOTAL_TICKET_RE.match(normalize(recoller_decimales(l.text)))
+        if m:
+            totaux.append((i, m.group(1)))
+    for (i, a), (j, c) in zip(totaux, totaux[1:]):
+        if a == c:
+            continue
+        solides = [k for k in range(i, j + 1) if _ligne_imprimee(lignes[k])]
+        ecarts = [(lignes[k2].y0 - lignes[k1].y1, k1, k2) for k1, k2 in zip(solides, solides[1:])]
+        if not ecarts:
+            continue
+        ecart, k1, k2 = max(ecarts)
+        if ecart < 5 * h:
+            continue
+        coupe = (lignes[k1].y1 + lignes[k2].y0) / 2
+        haut = [l for l in lignes if l.y0 < coupe]
+        bas = [l for l in lignes if l.y0 >= coupe]
+        if haut and bas:
+            return [_Region(b.page, haut)] + _scinder_empiles(_Region(b.page, bas), h)
+    return [b]
+
+
 def segment_page(page: PageData) -> list[Block]:
     words = page.words
     if not words:
@@ -436,6 +476,8 @@ def segment_page(page: PageData) -> list[Block]:
         blocks.extend(_segment_column(page.number, col, h, repeated))
     blocks = [s for b in blocks if b.lines for s in _scinder_jumeaux(b, h)]
     blocks = _reading_order([b for b in blocks if b.lines])
+    # après l'ordre de lecture : les deux tickets empilés restent dans l'ordre du papier, de haut en bas
+    blocks = [s for b in blocks for s in _scinder_empiles(b, h)]
     return [Block(page=page.number, bbox=b.bbox, lines=b.lines) for b in blocks]
 
 

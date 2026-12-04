@@ -13,7 +13,7 @@ import logging
 import re
 from typing import Optional
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageOps
 
 from .models import Effectifs, FormExpense, Line, PageData, Word
 from .segment import build_lines, median_height
@@ -63,6 +63,25 @@ COUNT_LABELS = [
 CUISINIER_RE = re.compile(r"\bcu[il1]s[il1]n\w*")
 # l'exemple imprimé du formulaire en tête de la case, « (ex. cuisinier): », même mal lu (« (ex, culsinier) »)
 EXEMPLE_IMPRIME_RE = re.compile(r"^\W{0,2}\bex\b\W{0,3}\w+\s*\)?\s*:?\s*", re.I)
+
+
+def _sans_bordures(crop: Image.Image) -> Image.Image:
+    """Case du formulaire relue seule : ses bords (traits noirs sur toute la hauteur ou la largeur)
+    sont effacés. Lus avec les chiffres, ils changeaient « 2 » en « 9 » ou en « 20 » : 9 enseignant·e·s
+    titré·e·s au lieu de 2, et toute la règle de trois faussée."""
+    g = crop.convert("L")
+    noir = g.point(lambda v: 255 if v < 140 else 0)
+    cols = noir.resize((g.width, 1), Image.BOX).tobytes()
+    rangs = noir.resize((1, g.height), Image.BOX).tobytes()
+    out = g.copy()
+    dessin = ImageDraw.Draw(out)
+    for x, v in enumerate(cols):
+        if v > 0.6 * 255:
+            dessin.line((x, 0, x, g.height), fill=255)
+    for y, v in enumerate(rangs):
+        if v > 0.6 * 255:
+            dessin.line((0, y, g.width, y), fill=255)
+    return out
 
 
 def is_form_page(page: PageData) -> bool:
@@ -205,8 +224,10 @@ class FormPages:
         y1 = int(min(img.height, hit.cy + 1.3 * h))
         if x1 - x0 < 8 or y1 - y0 < 8:
             return None
-        crop = img.crop((x0, y0, x1, y1))
+        crop = _sans_bordures(img.crop((x0, y0, x1, y1)))
         crop = crop.resize((crop.width * 2, crop.height * 2), Image.LANCZOS)
+        # noir sur blanc, avec une marge : le gris du bord de la case faisait lire « 9 » pour « 2 »
+        crop = ImageOps.expand(crop.point(lambda v: 0 if v < 140 else 255), 16, fill=255)
         try:
             txt = pytesseract.image_to_string(crop, config="--psm 7 -c tessedit_char_whitelist=0123456789")
         except Exception:  # noqa: BLE001
@@ -520,7 +541,7 @@ def parse_expense_table(fp: FormPages) -> tuple[list[FormExpense], Optional[floa
                 if a <= w.cx < b:
                     cells[k].append(w)
         desc = CATEGORY_PREFIX_RE.sub("", " ".join(w.text for w in cells.get("descriptif", [])).strip())
-        desc = desc.strip(" |=_-")
+        desc = desc.strip(" |=_-[]{}")
         pieces_txt = " ".join(w.text for w in cells.get("pieces", [])).strip(" |=_-")
         if "pieces" not in bounds:
             # En-tête « N° pièce » non lu (case encadrée) : le numéro est le dernier nombre avant le
@@ -561,7 +582,9 @@ def parse_expense_table(fp: FormPages) -> tuple[list[FormExpense], Optional[floa
             continue
         cat = ""
         for y, name in cats:
-            if y <= l.y0 + fp.h:
+            # l'étiquette sur la ligne même (« Nourriture / Boissons restaurant 1249.00 ») : son haut
+            # peut tomber sous celui de la ligne, penchée ; la ligne suivante prenait sa catégorie
+            if y <= max(l.y0 + fp.h, l.y1):
                 cat = name
         e.categorie = cat
         # n° de pièce dans une case : relecture ciblée si vide

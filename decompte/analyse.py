@@ -8,14 +8,15 @@ import unicodedata
 from pathlib import Path
 
 from .forms import is_form_page, parse_form
-from .models import Block, Dossier, PageData, Piece
+from .models import Block, Dossier, FareLine, PageData, Piece
 from .ocr import load_pages
 from .pieces import (
     analyse_block, est_recap_voyage, est_suite, find_amounts, guess_rubrique, is_releve, lire_voyage_groupe, motif_hors_depense,
     operations_releve, suite_recap_voyage,
 )
-from .rules import _chf_debite, compute_rows, numeroter, propose
+from .rules import _chf_debite, compute_rows, nombre_court, numeroter, propose
 from .segment import normalize, segment_page
+from .textutils import recoller_decimales
 
 log = logging.getLogger(__name__)
 
@@ -123,8 +124,11 @@ def analyse_pdf(
     for p in dossier.pieces:  # les annexes repérées en dernier n'ont pas de n° non plus
         if (p.exclusion_reason or "").startswith(MOTIFS_ANNEXE):
             p.numero = ""
+    formulaire_colonne_vertebrale(dossier)
+    factures_mixtes(dossier)
     ecarter_eleves_seulement(dossier)
     indices_de_quantite(dossier)
+    memes_montants(dossier)
     compute_rows(dossier)
     return dossier
 
@@ -253,6 +257,8 @@ def rapprocher_du_formulaire(dossier: Dossier) -> None:
         chf = _chf(p, dossier)
         if chf is None or chf < 1 or not (p.include or p.kind not in ("recepisse", "recu_carte", "taux_change")):
             continue
+        if (p.exclusion_reason or "").startswith(MOTIFS_SANS_NUMERO):
+            continue  # pièce comptable, demande de remboursement : ni n° ni ligne du formulaire
         retenue_ou_tarifs = p.include or (p.exclusion_reason or "").startswith(("Aucun tarif adulte", "Accompagnants invités"))
         if retenue_ou_tarifs and p.currency == "CHF" and round(chf, 2) not in montants_form:
             # Facture qui couvre plusieurs classes (facture CFF du mois : 2'983.80, dont 1'441.20 pour
@@ -354,6 +360,34 @@ QTE_LIGNE_RE = re.compile(r"^\s*(\d{1,3})\s*[xX×]?\s+([A-Za-zÀ-ÿ][^\d]{2,40}?
 COUVERTS_RE = re.compile(r"couverts?\s*:?\s*(\d{1,3})\b|^(?!.*couverts?\s*:?\s*\d)(?:.*\D)?(\d{1,3})\s*couverts?\b")
 
 
+ARTICLE_RE = re.compile(r"^\s*([A-Za-zÀ-ÿ][^\n]{2,40}?)\s+(-?\d+[.,]\d{2})\s*$")
+NON_ARTICLE_RE = re.compile(r"total|tva|mwst|iva|vat|chf\s*$|^chf|euro|eur\b|espece|bar\b|cash|carte|card|pay|rendu|monnay|rabais|client|ticket|duplicata")
+
+
+def _articles(p: Piece) -> list[str]:
+    """Articles d'un ticket, un par ligne et sans quantité, avant la ligne du total ; seulement s'ils
+    font ensemble le total (sinon ce n'est pas une liste d'articles sûre)."""
+    if not p.total:
+        return []
+    noms, somme = [], 0.0
+    for l in p.text.split("\n"):
+        n = normalize(l)
+        if TOTAL_LIGNE_RE.match(n):
+            break
+        m = ARTICLE_RE.match(recoller_decimales(l))
+        # un article seul : pas de quantité ni de prix unitaire dans le libellé (« Petits pains 27
+        # 0.80 21.60 » en compte 27) ; « 33cl », « 200g » restent des libellés
+        if m and re.search(r"(?<![\w.,])\d+(?:[.,]\d+)?(?![\w.,])", m.group(1)):
+            continue
+        if m and not NON_ARTICLE_RE.search(n) and re.search(r"[a-z]{3,}", normalize(m.group(1))):
+            noms.append(m.group(1).strip(" .:-"))
+            somme += float(m.group(2).replace(",", "."))
+    return noms if noms and abs(somme - p.total) <= 0.011 else []
+
+
+TOTAL_LIGNE_RE = re.compile(r"^\W*total\b")
+
+
 def indices_de_quantite(dossier: Dossier) -> None:
     """Règle confirmée : sur un ticket sans annotation, comparer la quantité aux effectifs.
 
@@ -369,7 +403,7 @@ def indices_de_quantite(dossier: Dossier) -> None:
     if not titres or not eleves:
         return
     for p in dossier.pieces:
-        if (not p.include or p.mode != "prorata" or p.kind != "billet" or p.rubrique not in ("Nourriture", "Activité")
+        if (not p.include or p.mode != "prorata" or p.kind not in ("billet", "autre") or p.rubrique not in ("Nourriture", "Activité")
                 or is_releve(normalize(p.text))):
             continue
         qtes = []
@@ -378,8 +412,14 @@ def indices_de_quantite(dossier: Dossier) -> None:
             if m:
                 qtes.append((int(m.group(1)), m.group(2).strip(" .:-")))
             mc = COUVERTS_RE.search(normalize(l))
-            if mc:
+            # « Couverts: 1 » : la valeur par défaut d'une caisse de bar, pas un nombre de personnes
+            if mc and int(mc.group(1) or mc.group(2)) > 1:
                 qtes.append((int(mc.group(1) or mc.group(2)), "couverts"))
+        articles = [] if qtes else _articles(p)
+        if articles:
+            # un article par ligne, sans quantité (« Coca Cola zero 6.30 », « Kinley tonic 6.00 ») : un
+            # article par personne
+            qtes = [(len(articles), " + ".join(articles)[:60])]
         if not qtes:
             continue
         couverts = [q for q, quoi in qtes if quoi == "couverts"]
@@ -676,3 +716,475 @@ def renumeroter(dossier: Dossier) -> None:
         else:
             rang += 1
             p.numero = str(rang)
+
+
+# ---------------------------------------------------------------------------
+# Le formulaire comme colonne vertébrale : chaque ligne explique une pièce, ou plusieurs
+# ---------------------------------------------------------------------------
+
+MOTS_VIDES_FORMULAIRE = {"pour", "par", "des", "les", "une", "avec", "personnes", "eleves", "aller", "retour", "midi", "soir", "solde", "payees", "paye", "facture", "tickets", "montant"}
+MOTIFS_SANS_NUMERO = MOTIFS_ANNEXE + ("Pièce comptable", "Caisse de classe", "Annotation", "Fait partie de la pièce")
+SOUS_TOTAL_PERSONNE_RE = re.compile(r"^\W*sous[\s-]?tot\w*\W*(\d+[.,]\d{2})\b", re.I)
+
+
+def _depense_reelle(p: Piece) -> bool:
+    """Un justificatif de dépense (compté ou non), pas une annexe ni un document joint."""
+    return p.kind not in ("recepisse", "recu_carte", "taux_change") and not (p.exclusion_reason or "").startswith(MOTIFS_SANS_NUMERO)
+
+
+def _lignes_du_formulaire(dossier: Dossier) -> list[tuple]:
+    out = []
+    for e in dossier.form_expenses:
+        montants = sorted({round(a, 2) for a in (e.paye_enseignant, e.paye_commune, e.cout_total) if a and a >= 1})
+        if montants:
+            out.append((e, montants, _numeros(e.pieces)))
+    return out
+
+
+def _porteur_du_formulaire(p: Piece) -> str:
+    """N° de pièce repris du formulaire (écrit dans une note), sinon vide."""
+    for n in p.notes:
+        m = re.search(r"\bN° (\d{1,3}) d'après le formulaire|et n° (\d{1,3}) d'après le formulaire", n)
+        if m:
+            return m.group(1) or m.group(2)
+    return ""
+
+
+def _prix_par_personne(pieces: list[Piece]) -> tuple[float, list[Piece]] | None:
+    """Tickets d'une activité payée par personne (bowling : « Lucie / École / 2 Game Bowling
+    10.00 CHF / Sous Tot 10.00 CHF », une personne après l'autre). Le prix par personne est le
+    sous-total qui revient au moins trois fois ; les tickets qui le portent sont ceux des personnes."""
+    compte: dict[float, int] = {}
+    par_ticket: dict[int, float] = {}
+    for p in pieces:
+        for l in p.text.split("\n"):
+            m = SOUS_TOTAL_PERSONNE_RE.match(l)
+            if m:
+                v = round(float(m.group(1).replace(",", ".")), 2)
+                compte[v] = compte.get(v, 0) + 1
+    if not compte:
+        return None
+    prix = max(compte, key=lambda v: (compte[v], -v))
+    if compte[prix] < 3 or prix <= 0:
+        return None
+    for p in pieces:
+        n = sum(1 for l in p.text.split("\n") if (m := SOUS_TOTAL_PERSONNE_RE.match(l)) and abs(float(m.group(1).replace(",", ".")) - prix) < 0.005)
+        if n:
+            par_ticket[p.id] = n
+    tickets = [p for p in pieces if p.id in par_ticket and p.total]
+    return (prix, tickets) if tickets else None
+
+
+def _compter_prix_par_personne(groupe: list[Piece], dossier: Dossier, desc: str) -> bool:
+    """Règle confirmée (exception de la règle des quantités) : sur des tickets au prix par personne,
+    plus de personnes que d'élèves → les profs en font partie : prix par personne × titré·e·s, en
+    saisie directe (« Pce 2 (10*2) ») ; pas plus que les élèves → les élèves seulement. Le groupe
+    devient une seule pièce, comme sur le papier ; ce qui n'est pas au prix par personne (sirop)
+    n'est pas compté."""
+    pp = _prix_par_personne(groupe)
+    eff = dossier.effectifs
+    if pp is None or not eff.eleves:
+        return False
+    prix, tickets = pp
+    personnes = round(sum(t.total for t in tickets) / prix)
+    tete = groupe[0]
+    reste = "+".join(f"{q.total:.2f}" for q in groupe if q not in tickets and q.total)
+    detail = "+".join(nombre_court(q.total) for q in groupe if q.total is not None)
+    tete.notes.append(
+        f"{len(groupe)} tickets du même achat ({detail} = {nombre_court(sum(q.total or 0 for q in groupe))}, formulaire « {desc} ») : une seule pièce."
+    )
+    for q in groupe[1:]:
+        q.include = False
+        q.exclusion_reason = f"Fait partie de la pièce n° ? (« {desc} ») : comptée avec elle."  # n° donné à la numérotation
+    tete.kind = "billet"
+    tete.total = round(sum(q.total or 0 for q in groupe), 2)
+    tete.currency = "CHF"
+    if personnes > eff.eleves:
+        tete.fares = [FareLine(label="prix par personne", category="plein", qty=personnes, unit_price=prix, source_line=f"{personnes} × {nombre_court(prix)}")]
+        tete.mode = "direct"
+        tete.include, tete.exclusion_reason = True, None
+        tete.notes.append(
+            f"Prix par personne {prix:.2f} pour {personnes} personnes ({eff.eleves} élèves) : les profs en font partie → "
+            f"{eff.titres} × {prix:.2f} en saisie directe"
+            + (f" ; le reste ({reste}, sans prix par personne) n'est pas compté" if reste else "")
+            + " (à confirmer)."
+        )
+    else:
+        tete.include = False
+        tete.exclusion_reason = f"Prix par personne {prix:.2f} pour {personnes} personnes ({eff.eleves} élèves) : les élèves seulement → écarté (à confirmer)."
+    return True
+
+
+def formulaire_colonne_vertebrale(dossier: Dossier) -> None:
+    """Le formulaire donne le montant de chaque dépense : chaque ligne doit trouver sa pièce.
+
+    Ce qui reste sans pièce après le rapprochement simple (un montant, une pièce) :
+    * un ticket au montant proche (pourboire ajouté à la main : 1239.00 sur le ticket, 1249.00 au
+      formulaire) reçoit le montant du formulaire ;
+    * plusieurs tickets qui se suivent font ensemble le montant d'une ligne (glaces + poke + boissons
+      = 159.20) : une seule pièce sur le papier, un seul n° ;
+    * une pièce illisible (quittance écrite à la main) reçoit le montant de la seule ligne restante ;
+    * une ligne sans aucune pièce devient une pièce « montant à vérifier », pour qu'elle ne
+      disparaisse pas du décompte.
+    Chaque montant venu du formulaire le dit sur la pièce. Enfin, les n° : seules les vraies
+    dépenses en ont, dans l'ordre du dossier, les tickets d'un même groupe partagent le leur."""
+    lignes = _lignes_du_formulaire(dossier)
+    groupes: list[list[Piece]] = []
+    reelles = [p for p in dossier.pieces if _depense_reelle(p)]
+
+    def explique(a: float) -> bool:
+        return any(_chf(p, dossier) is not None and abs(_chf(p, dossier) - a) <= 0.011 for p in reelles)
+
+    def ligne_expliquee(e, montants, nums) -> bool:
+        if len(nums) >= 2:
+            return True  # plusieurs n° : rapprochée pièce par pièce (rapprocher_du_formulaire)
+        return any(explique(a) for a in montants)
+
+    restantes = [(e, m, n) for e, m, n in lignes if not ligne_expliquee(e, m, n)]
+    prises: set[int] = set()  # pièces qui portent déjà le montant (ou le n°) d'une ligne
+    for p in reelles:
+        c = _chf(p, dossier)
+        if c is not None and any(abs(c - a) <= 0.011 for _, m, _ in lignes for a in m) or _porteur_du_formulaire(p):
+            prises.add(p.id)
+
+    def donner(p: Piece, e, nums) -> None:
+        if p.include:
+            _rubrique_du_formulaire(p, e)
+        if len(nums) == 1:
+            p.notes.append(f"N° {nums[0]} d'après le formulaire (« {e.descriptif or e.categorie} »).")
+
+    # 0. deux pièces au même montant pour une ligne, et la ligne voisine sans pièce à 1 % près
+    # (acompte 1482.50 et solde 1481.37 de la même auberge, tous deux lus 1481.37 d'après les
+    # ordres de paiement) : l'une des deux porte le montant de la ligne restante
+    for e, montants, nums in list(restantes):
+        if len(montants) != 1 or len(nums) > 1:
+            continue
+        a = montants[0]
+        for e2, m2, n2 in lignes:
+            b = next((x for x in m2 if 0 < abs(x - a) <= 0.01 * a), None)
+            if b is None or (e2, m2, n2) in restantes:
+                continue
+            jumelles = [p for p in reelles if p.include and _chf(p, dossier) is not None and abs(_chf(p, dossier) - b) <= 0.011]
+            if len(jumelles) != 2:
+                continue
+            avant = bool(nums and n2 and nums[0].isdigit() and n2[0].isdigit() and int(nums[0]) < int(n2[0]))
+            p = jumelles[0] if avant or not (nums and n2) else jumelles[1]
+            autre = jumelles[1] if p is jumelles[0] else jumelles[0]
+            if p.currency == "EUR":
+                p.total_chf = a
+            else:
+                p.total = a
+            # le n° suit la ligne : chacune des deux pièces porte celui de sa ligne
+            for q in jumelles:
+                q.notes = [n for n in q.notes if not re.match(r"N° \d+ d'après le formulaire|Le n° \d+ proposé", n)]
+            p.notes.append(f"Deux pièces lues {b:.2f} ; le formulaire indique {a:.2f} pour « {e.descriptif or e.categorie} » : "
+                           f"{a:.2f} retenu pour celle-ci, vérifiez le montant débité.")
+            if len(nums) == 1:
+                p.notes.append(f"N° {nums[0]} d'après le formulaire (« {e.descriptif or e.categorie} »).")
+            if len(n2) == 1:
+                autre.notes.append(f"N° {n2[0]} d'après le formulaire (« {e2.descriptif or e2.categorie} »).")
+            prises.add(p.id)
+            restantes.remove((e, montants, nums))
+            break
+
+    # 1. pourboire ou correction : un seul ticket, une seule ligne, à 15 % près
+    for e, montants, nums in list(restantes):
+        cands = [(p, a) for p in reelles for a in montants if p.include and p.id not in prises and p.currency == "CHF"
+                 and p.total and p.total >= 5 and 0.05 <= abs(a - p.total) <= 0.15 * p.total]
+        if len({p.id for p, _ in cands}) != 1:
+            continue
+        if len({a for _, a in cands}) > 1:
+            # deux montants dans la ligne (payé par l'enseignant·e 1249.00, coût total mal lu 1235.00) :
+            # le pourboire s'ajoute au ticket, le montant au-dessus l'emporte
+            cands = [(q, a) for q, a in cands if a > q.total]
+            if len({a for _, a in cands}) != 1:
+                continue
+        p, a = cands[0]
+        if sum(1 for _, m, _ in restantes if any(0.05 <= abs(b - p.total) <= 0.15 * p.total for b in m)) != 1:
+            continue
+        if a < p.total:
+            # le formulaire en dessous du ticket : le ticket fait foi (le formulaire a pu être mal
+            # recopié) ; on le signale seulement
+            p.notes.append(f"Le formulaire indique {a:.2f} (« {e.descriptif or e.categorie} ») pour ce ticket de {p.total:.2f} : "
+                           f"{p.total:.2f} retenu, vérifiez lequel est juste.")
+            prises.add(p.id)
+            restantes.remove((e, montants, nums))
+            continue
+        p.notes.append(
+            f"Ticket lu {p.total:.2f} ; le formulaire indique {a:.2f} (« {e.descriptif or e.categorie} ») : {a:.2f} retenu "
+            f"(pourboire ajouté, ou ticket mal lu) — vérifiez sur le ticket."
+        )
+        p.total = a
+        p.fares = []
+        prises.add(p.id)
+        donner(p, e, nums)
+        restantes.remove((e, montants, nums))
+
+    # 1 bis. ligne dont le descriptif nomme une pièce de la même rubrique, au total lu autrement
+    # (« train CFF MOB (22 personnes) x 15 » et la carte journalière MOB) : c'est sa pièce
+    for e, montants, nums in list(restantes):
+        rub = CATEGORIES_FORMULAIRE.get(e.categorie) or ("Activité" if e.categorie == "Divers" else None)
+        mots = [m for m in re.findall(r"[a-z]{3,}", normalize(e.descriptif or "")) if m not in MOTS_VIDES_FORMULAIRE]
+        cands = [p for p in reelles if p.include and p.id not in prises and _chf(p, dossier) is not None and rub and p.rubrique == rub
+                 and any(re.search(rf"\b{m}\b", normalize(p.text)) for m in mots)]
+        if len(cands) == 1:
+            p = cands[0]
+            prises.add(p.id)
+            p.notes.append(f"Le formulaire indique {' / '.join(f'{a:.2f}' for a in montants)} pour « {e.descriptif or e.categorie} » ; "
+                           f"total lu sur la pièce {_chf(p, dossier):.2f} : vérifiez.")
+            if len(nums) == 1:
+                p.notes.append(f"N° {nums[0]} d'après le formulaire (« {e.descriptif or e.categorie} »).")
+            restantes.remove((e, montants, nums))
+
+    # 2. plusieurs tickets qui se suivent font le montant d'une ligne
+    avec_montant = [p for p in reelles if _chf(p, dossier) is not None and p.id not in prises]
+    for e, montants, nums in list(restantes):
+        trouve = None
+        for a in montants:
+            suites = []
+            for i in range(len(avec_montant)):
+                cumul = 0.0
+                for j in range(i, len(avec_montant)):
+                    if j > i and avec_montant[j].page > avec_montant[j - 1].page + 1:
+                        break
+                    cumul += _chf(avec_montant[j], dossier)
+                    if j > i and abs(cumul - a) <= 0.05:
+                        suites.append(avec_montant[i:j + 1])
+                    if cumul > a + 0.05:
+                        break
+            if len(suites) == 1:
+                trouve = suites[0]
+                break
+        if not trouve:
+            continue
+        desc = e.descriptif or e.categorie
+        for q in trouve:
+            prises.add(q.id)
+            if q.include:
+                _rubrique_du_formulaire(q, e)
+            q.notes.append(f"Avec {len(trouve) - 1} autre(s) ticket(s), même pièce sur le papier : ensemble {sum(_chf(t, dossier) for t in trouve):.2f}, "
+                           f"ligne « {desc} » du formulaire.")
+        groupes.append(trouve)
+        _compter_prix_par_personne(trouve, dossier, desc)
+        restantes.remove((e, montants, nums))
+    avec_montant = [p for p in avec_montant if p.id not in prises]
+
+    # 3. morceaux sans montant sur la page d'une pièce rapprochée (n° et montant écrits à la main)
+    pages_prises = {p.page for p in reelles if p.id in prises}
+    for p in reelles:
+        if p.total is None and p.page in pages_prises and len(p.text.split()) < 8:
+            p.include = False
+            p.exclusion_reason = "Annotation écrite à la main (n°, montant) sur la page d'une pièce : pas une pièce de plus."
+    reelles = [p for p in reelles if _depense_reelle(p)]
+
+    # 4. pièce illisible ↔ ligne restante (une seule de chaque)
+    illisibles = [p for p in reelles if p.total is None]
+    simples = [(e, m, n) for e, m, n in restantes if len(n) <= 1 and len(m) == 1]
+    if len(illisibles) == 1 and len(simples) == 1:
+        p, (e, montants, nums) = illisibles[0], simples[0]
+        a = montants[0]
+        p.total, p.currency = a, "CHF"
+        p.include, p.exclusion_reason = True, None
+        p.rubrique = p.rubrique if p.rubrique != "Autre" else "Activité" if e.categorie == "Divers" else p.rubrique
+        _rubrique_du_formulaire(p, e)
+        donner(p, e, [])
+        if len(nums) == 1:
+            p.numero = nums[0]
+        p.notes.append(f"Montant illisible sur la pièce : {a:.2f} repris du formulaire (« {e.descriptif or e.categorie} ») — montant à saisir d'après la pièce, vérifiez.")
+        restantes.remove(simples[0])
+
+    # 5. ligne sans aucune pièce : une pièce « montant à vérifier ». Pas si une pièce lue, sans ligne
+    # du formulaire, a un montant proche : c'est sans doute elle, mal lue (on le lui dit).
+    page_form = next((pg.number for pg in dossier.pages if pg.kind == "form"), 1)
+    orphelines = [p for p in reelles if p.include and p.id not in prises and not _porteur_du_formulaire(p) and _chf(p, dossier) is not None
+                  and not any(abs(_chf(p, dossier) - a) <= 0.011 for _, m, _ in lignes for a in m)]
+    for e, montants, nums in restantes:
+        if len(nums) > 1 or len(montants) != 1 or montants[0] < 1:
+            continue
+        a = montants[0]
+        desc = e.descriptif or e.categorie
+        # le montant est sur un papier du dossier (reçu de carte, relevé, récépissé) : la pièce est là
+        if any(abs(v - a) <= 0.011 for q in dossier.pieces for v in (q.total if q.currency != "EUR" else None, q.total_chf) if v):
+            continue
+        proches = [p for p in orphelines if abs(_chf(p, dossier) - a) <= 0.15 * a]
+        if proches:
+            for p in proches:
+                p.notes.append(f"Le formulaire indique {a:.2f} pour « {desc} » : est-ce cette pièce ? Vérifiez son montant.")
+            continue
+        rub = CATEGORIES_FORMULAIRE.get(e.categorie) or ("Activité" if e.categorie == "Divers" else guess_rubrique(normalize(desc), "autre"))
+        p = Piece(
+            id=max([q.id for q in dossier.pieces] + [0]) + 1, page=page_form, bbox=(0, 0, 0, 0), kind="autre", vendor=desc,
+            currency="CHF", total=a, rubrique=rub, mode="prorata", numero=nums[0] if nums else "", text=f"Ligne du formulaire : {desc} {a:.2f}",
+            notes=[f"Pièce introuvable ou illisible dans le PDF : montant {a:.2f} repris du formulaire (« {desc} ») — montant à saisir d'après la pièce, vérifiez."],
+        )
+        dossier.pieces.append(p)
+        dossier.warnings.append(f"Ligne du formulaire « {desc} » ({a:.2f}) : pièce non trouvée dans le PDF, ajoutée avec le montant du formulaire — à vérifier.")
+
+    numeroter_depenses(dossier, groupes)
+
+
+def numeroter_depenses(dossier: Dossier, groupes: list[list[Piece]]) -> None:
+    """N° de pièce : seules les vraies dépenses en ont (ni pièce comptable, ni formulaire, ni
+    relevé), dans l'ordre du dossier ; les tickets d'un même groupe partagent le leur. Un n° lu au
+    formulaire est gardé, et les suivants reprennent après lui."""
+    groupe_de = {q.id: i for i, g in enumerate(groupes) for q in g}
+    porteurs = {p.id: _porteur_du_formulaire(p) for p in dossier.pieces}
+    pris = {n for n in porteurs.values() if n}
+    vus: dict[int, str] = {}
+    dernier = 0
+    ajoutees = [p for p in dossier.pieces if p.bbox == (0, 0, 0, 0) and p.text.startswith("Ligne du formulaire")]
+    for p in dossier.pieces:
+        if p in ajoutees:
+            continue
+        if not _depense_reelle(p) and not (p.exclusion_reason or "").startswith("Fait partie de la pièce"):
+            p.numero = ""
+            continue
+        g = groupe_de.get(p.id)
+        if g is not None and g in vus:
+            p.numero = vus[g]
+            continue
+        membres = groupes[g] if g is not None else [p]
+        n = next((porteurs[q.id] for q in membres if porteurs.get(q.id)), "")
+        if n:
+            dernier = int(n) if n.isdigit() else dernier
+        else:
+            dernier += 1
+            n = str(dernier)
+            if n in pris:
+                p.notes.append(f"Le n° {n} proposé dans l'ordre du dossier est celui d'une autre pièce d'après le formulaire : écrivez le n° du papier.")
+                n = ""
+        for q in membres:
+            q.numero = n
+        if g is not None:
+            vus[g] = n
+        for q in membres:
+            if q.exclusion_reason and q.exclusion_reason.startswith("Fait partie de la pièce n° ?"):
+                q.exclusion_reason = q.exclusion_reason.replace("n° ?", f"n° {n or '?'}", 1)
+    # un n° est maintenant donné : l'avis d'un n° de lecture en double (rapprochement) n'a plus lieu d'être
+    for p in dossier.pieces:
+        if p.numero:
+            p.notes = [n for n in p.notes if not re.match(r"Le n° \d+ proposé par ordre de lecture est celui d'une autre pièce", n)]
+    # pièce ajoutée d'après une ligne du formulaire sans n° : la personne l'écrit d'après le papier
+    for p in ajoutees:
+        if not p.numero:
+            p.notes.append("Sans n° au formulaire : écrivez le n° inscrit sur la pièce.")
+
+
+# ---------------------------------------------------------------------------
+# Facture mixte : une prestation pour tout le groupe et les entrées des élèves
+# ---------------------------------------------------------------------------
+
+GROUPE_LIGNE_RE = re.compile(r"visita guidata|visite guidee|guided tour|fuhrung|visita con guida|\bguide\b|\bguida\b")
+ELEVES_LIGNE_RE = re.compile(r"scuol|studen|\bstud\b|eleve|alunn|ridott|schul|enfant|ragazz|bambin")
+# « Cours 0.9231 » ; l'OCR met parfois le nombre avant son étiquette (« 0.9231 Cours »)
+COURS_ORDRE_RE = re.compile(r"\bcours\s*:?\s*(\d[.,]\d{3,6})|(?<![\d.,])(0[.,]\d{3,6})\s*cours\b")
+
+
+def _lignes_montants(p: Piece) -> list[tuple[str, float]]:
+    """(texte de la prestation, montant) : le libellé est sur la ligne du montant, ou juste au-dessus."""
+    lignes = p.text.split("\n")
+    out = []
+    for i, l in enumerate(lignes):
+        ams = [a for a in find_amounts([l]) if a.value > 0]
+        if not ams:
+            continue
+        libelle = normalize(l)
+        if i > 0 and not find_amounts([lignes[i - 1]]):
+            libelle = normalize(lignes[i - 1]) + " " + libelle
+        out.append((libelle, max(a.value for a in ams)))
+    return out
+
+
+def _cours_de_l_ordre(p: Piece, dossier: Dossier) -> tuple[float, int] | None:
+    """Cours de l'ordre de paiement e-finance du même montant (« Montant du versement EUR 545.00 …
+    Cours 0.9231 »), dans les pages qui suivent la facture : c'est le taux qu'écrit le décompte fait à
+    la main, plutôt que celui du relevé de compte (« au cours de 0.9201 »)."""
+    for q in dossier.pieces:
+        if q is p or not (p.page <= q.page <= p.page + 4):
+            continue
+        n = normalize(q.text)
+        if "montant du versement" not in n:
+            continue
+        m_v = re.search(r"montant du versement\s*eur\s*([\d'’.,]+)", n)
+        m_c = COURS_ORDRE_RE.search(n)
+        if not (m_v and m_c):
+            continue
+        try:
+            verse = float(m_v.group(1).replace("'", "").replace("’", "").replace(",", ".")) if m_v.group(1).count(".") <= 1 else None
+        except ValueError:
+            verse = None
+        if verse is not None and p.total and abs(verse - p.total) <= 0.01:
+            return float((m_c.group(1) or m_c.group(2)).replace(",", ".")), q.page
+    return None
+
+
+def factures_mixtes(dossier: Dossier) -> None:
+    """Règle confirmée : une facture qui compte une prestation pour tout le groupe (la visite guidée,
+    200 EUR) et les entrées des élèves (« ingresso ridotto scuole », 345 EUR) ne compte que pour la
+    prestation de groupe : les profs en profitent, les entrées des élèves ne les concernent pas.
+    Elle était écartée en entier (« accompagnants invités »). Une facture d'entrées seules, ou d'une
+    seule ligne, reste comptée en entier."""
+    eleves = dossier.effectifs.eleves
+    for p in dossier.pieces:
+        if not _depense_reelle(p) or p.total is None or p.kind not in ("facture", "autre", "billet") or p.rubrique not in ("Activité", "Autre"):
+            continue
+        if p.include and p.mode == "direct":
+            continue  # tarifs adultes lus : la règle des billets s'applique
+        lignes = [(t, v) for t, v in _lignes_montants(p) if abs(v - p.total) > 0.011]
+        groupe = [(t, v) for t, v in lignes if GROUPE_LIGNE_RE.search(t) and not ELEVES_LIGNE_RE.search(t)]
+        # « Entrées classe (19 élèves et 2 accompagnants) » : les profs y sont, la ligne compte
+        par_eleve = [(t, v) for t, v in lignes if ELEVES_LIGNE_RE.search(t) and not GROUPE_LIGNE_RE.search(t) and not PROFS_RE.search(t)]
+        if len(groupe) != 1 or not par_eleve:
+            continue
+        g = groupe[0][1]
+        s = sum(v for _, v in par_eleve)
+        if abs(g + s - p.total) > 0.05:
+            # une ligne d'élèves de trop (« 23 STUD » au-dessus d'un montant mal lu) : la seule qui,
+            # avec la prestation de groupe, fait le total
+            seules = [(t, v) for t, v in par_eleve if abs(g + v - p.total) <= 0.05]
+            if len(seules) != 1:
+                continue
+            par_eleve, s = seules, seules[0][1]
+        qte = [int(m.group(1)) for t, _ in par_eleve for m in [re.match(r"^\s*(\d{1,3})\s", t)] if m]
+        if qte and eleves and sum(qte) > eleves:
+            continue  # plus d'entrées que d'élèves : les profs en ont aussi, la facture reste entière
+        dev = p.currency or "CHF"
+        p.montant_retenu = g
+        p.fares = []
+        p.mode = "prorata"
+        p.include, p.exclusion_reason = True, None
+        p.notes.append(
+            f"Facture mixte : la prestation de groupe ({g:.2f} {dev}, « {groupe[0][0][:40]} ») est retenue ; les entrées des élèves "
+            f"({s:.2f} {dev}) ne concernent pas les profs et ne sont pas comptées (à confirmer)."
+        )
+        if dev == "EUR":
+            cours = _cours_de_l_ordre(p, dossier)
+            if cours:
+                p.taux_retenu = cours[0]
+                p.notes = [n for n in p.notes if not n.startswith("Pièce en EUR : montant CHF ou taux")]
+                p.notes.append(f"Taux {cours[0]} de l'ordre de paiement (page {cours[1]}), comme le décompte fait à la main.")
+
+
+MEME_MONTANT_NOTE = "Même montant que le justificatif n°"
+
+
+def memes_montants(dossier: Dossier) -> None:
+    """Les avis « même montant » sont écrits à la première lecture, avec les n° de ce moment-là : une
+    pièce comptable écartée ensuite, ou des n° repris du formulaire, les rendaient faux (« n° 2 et
+    n° 3 : même montant (159.20) » pour deux lignes de la pièce comptable). Refaits ici, avec les n°
+    définitifs et seulement entre pièces comptées."""
+    dossier.warnings = [w for w in dossier.warnings if not (w.startswith("Justificatifs n° ") and ": même montant" in w)]
+    vues: dict[tuple, Piece] = {}
+    for p in dossier.pieces:
+        p.notes = [n for n in p.notes if not n.startswith(MEME_MONTANT_NOTE)]
+        if not (p.include and p.mode == "prorata" and p.total is not None and p.kind in ("facture", "autre")):
+            continue
+        cle = (p.currency or "CHF", round(p.total, 2))
+        if cle not in vues:
+            vues[cle] = p
+            continue
+        jumelle = vues[cle]
+        p.notes.append(f"{MEME_MONTANT_NOTE} {jumelle.numero or '?'} ({p.total:.2f}) : deux nuitées ou deux repas au même prix, "
+                       "ou bien la même dépense comptée deux fois — à vérifier.")
+        dossier.warnings.append(f"Justificatifs n° {jumelle.numero or '?'} et n° {p.numero or '?'} : même montant ({p.total:.2f}). "
+                                "Les deux sont comptés ; décochez-en un s'il s'agit de la même dépense.")

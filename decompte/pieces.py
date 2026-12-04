@@ -7,14 +7,16 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .models import Block, Currency, FareLine, Piece
-from .textutils import AMOUNT_RE, normalize, parse_amount
+from .textutils import AMOUNT_RE, normalize, parse_amount, recoller_decimales
 
 # ---------------------------------------------------------------------------
 # Montants
 # ---------------------------------------------------------------------------
 
-CURRENCY_BEFORE_RE = re.compile(r"(CHF|SFr|Fr|frs?|EUR|€)[.:\-]?\s*$", re.I)
-CURRENCY_AFTER_RE = re.compile(r"^\s*(CHF|SFr|Fr|frs?|EUR|€)", re.I)
+# la devise est un mot à elle : « Monnayeur 80,00 CHF » n'est pas en euros (« Monnay-eur »), ni
+# « 4.50 Frites » en francs
+CURRENCY_BEFORE_RE = re.compile(r"(?<![A-Za-zÀ-ÿ])(CHF|SFr|Fr|frs?|EUR|€)[.:\-]?\s*$", re.I)
+CURRENCY_AFTER_RE = re.compile(r"^\s*(CHF|SFr|Fr|frs?|EUR|€)(?![A-Za-zÀ-ÿ])", re.I)
 DATE_RE = re.compile(r"\b(\d{1,2})[./](\d{1,2})[./](\d{2}|\d{4})\b")
 RATE_RE = re.compile(
     r"(?:taux(?: de change)?|kurs|wechselkurs|rate|cours|eur\s*/\s*chf|1\s*(?:eur|€)\s*=)\D{0,12}(\d[.,]\d{3,6})",
@@ -145,7 +147,7 @@ RUBRIQUE_KEYWORDS: dict[str, list[str]] = {
         "landi", "volg", "prix garantie", "buvette", "cantine", "traiteur", "brasserie", "auberge", "pain",
         "sandwich", "glace", "eau", "jus", "nourriture", "food", "lebensmittel", "manor food", "aligro",
         "ristorante", "trattoria", "osteria", "pizzeria", "gelateria", "cremeria", "panificio", "forno", "bar",
-        "pasticceria", "collation", "croissant",
+        "pasticceria", "collation", "croissant", "couverts", "espresso",
     ],
     "Hébergement": [
         "hotel", "hostel", "nuitee", "nuit", "chalet", "colonie", "centre de vacances", "gite", "logement",
@@ -461,8 +463,11 @@ def guess_rubrique(text_norm: str, kind: str) -> str:
     # « Merci de votre visite » au bas d'un ticket de caisse n'est pas une visite guidée
     text_norm = re.sub(r"(?:merci|thank you|danke)[^.!\n]{0,20}visite?", " ", text_norm)
     best, best_score = "Autre", 0
+    # TVA au taux réduit (2,6 %) : nourriture et boissons sans alcool. « 2 BOL SIGNATURE » (un
+    # poke) n'a aucun mot-clé de la liste, mais sa TVA dit ce que c'est.
+    tva_reduite = bool(re.search(r"\b2[.,]60?\s?%", text_norm))
     for rub, rxs in _RUBRIQUE_RX.items():
-        score = sum(1 for rx in rxs if rx.search(text_norm))
+        score = sum(1 for rx in rxs if rx.search(text_norm)) + (2 if rub == "Nourriture" and tva_reduite else 0)
         if score > best_score:
             best, best_score = rub, score
     if best == "Autre" and kind == "billet":
@@ -740,10 +745,19 @@ def find_date(text: str) -> Optional[str]:
     return f"{d:02d}.{mo:02d}.{y}"
 
 
+EQUIVALENT_EURO_RE = re.compile(r"\beuros?\b|\beur\b|€")
+RENDU_RE = re.compile(r"\b(?:monnayeur|rendu|a rendre|monnaie rendue|ruckgeld|wechselgeld|gegeben)\b")
+
+
 def pick_total(amounts: list[Amount], lines: list[str], currency: Currency) -> Optional[float]:
     """Total de la pièce : ligne « Total » d'abord, puis « Montant », puis montant avec devise
     hors lignes tarifaires, puis maximum."""
-    same = [a for a in amounts if a.currency in (None, currency)]
+    # « Monnayeur 80.00 », « Rendu -43.40 » : l'argent donné à la caisse et la monnaie rendue ne
+    # sont jamais le montant de la pièce (un ticket de 36.60 était lu 80.00)
+    same = [a for a in amounts if a.currency in (None, currency) and not RENDU_RE.search(normalize(lines[a.line_index]))]
+    if currency == "CHF":
+        # « Total Euro 0.890 13.85 » : l'équivalent en euros d'un ticket en francs, pas son total
+        same = [a for a in same if not EQUIVALENT_EURO_RE.search(normalize(lines[a.line_index]))] or same
     if not same:
         return None
 
@@ -775,7 +789,7 @@ def pick_total(amounts: list[Amount], lines: list[str], currency: Currency) -> O
 
 
 def analyse_block(block: Block, piece_id: int) -> Piece:
-    lines = [l.text for l in block.lines]
+    lines = [recoller_decimales(l.text) for l in block.lines]
     text = "\n".join(lines)
     norm = normalize(text)
     kind, _scores = classify_kind(norm)
@@ -790,7 +804,9 @@ def analyse_block(block: Block, piece_id: int) -> Piece:
     if has_eur and has_chf:
         # devise du total = celle de la ligne « total » si elle existe, sinon EUR (pièce étrangère)
         tot_lines = [a for a in amounts if a.currency and TOTAL_LINE_RE.search(lines[a.line_index])]
-        currency = tot_lines[-1].currency if tot_lines else "EUR"
+        # « TOTAL CHF 1239.00 » puis « EURO 1239.00 » (l'équivalent affiché) : le CHF imprimé sur une
+        # ligne de total l'emporte ; le ticket était lu en EUR, converti une seconde fois.
+        currency = "CHF" if any(a.currency == "CHF" for a in tot_lines) else (tot_lines[-1].currency if tot_lines else "EUR")
     total = pick_total(amounts, lines, currency) if amounts else None
     fares, notes = parse_fares(lines, currency, total)
     if etranger:
@@ -798,7 +814,7 @@ def analyse_block(block: Block, piece_id: int) -> Piece:
     total_chf = None
     rate = None
     if currency == "EUR":
-        chf = [a for a in amounts if a.currency == "CHF"]
+        chf = [a for a in amounts if a.currency == "CHF" and not RENDU_RE.search(normalize(lines[a.line_index]))]
         if chf:
             total_chf = max(a.value for a in chf)
         m = RATE_RE.search(text)

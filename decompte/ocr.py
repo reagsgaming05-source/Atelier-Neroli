@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable
 
 import pymupdf
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from .models import PageData, Word
 
@@ -245,6 +245,48 @@ def deskew(img: Image.Image) -> tuple[Image.Image, float]:
     return img.rotate(angle, resample=Image.BICUBIC, expand=False, fillcolor=(255, 255, 255) if img.mode == "RGB" else 255), angle
 
 
+QUADRILLAGE_GRIS = (120, 215)  # gris des lignes d'une feuille quadrillée ; l'encre imprimée est plus sombre
+QUADRILLAGE_DENSITE = 20  # bandes grises par 1000 px, dans les deux sens : un formulaire en a moins de 20
+
+
+def _bandes_grises(profil: bytes, seuil: int) -> list[tuple[int, int]]:
+    bandes, debut = [], None
+    for i, v in enumerate(profil):
+        if v > seuil and debut is None:
+            debut = i
+        elif v <= seuil and debut is not None:
+            bandes.append((debut, i - 1))
+            debut = None
+    if debut is not None:
+        bandes.append((debut, len(profil) - 1))
+    return bandes
+
+
+def effacer_quadrillage(img: Image.Image) -> Image.Image:
+    """Tickets collés sur une feuille quadrillée : le quadrillage gris est effacé avant la lecture.
+
+    Ses lignes coupaient les mots du ticket (« TOTAL C 1239.00 », puis « ER CHF » et « EURO » sur
+    des lignes à part : le ticket en francs était lu en euros) et remplissaient la page de mots
+    inventés. On ne blanchit que les pixels gris situés sur les lignes du quadrillage : un ticket
+    pâli, collé entre ces lignes, garde son encre."""
+    g = img.convert("L")
+    lo, hi = QUADRILLAGE_GRIS
+    gris = g.point(lambda v: 255 if lo <= v <= hi else 0)
+    rangs = _bandes_grises(gris.resize((1, g.height), Image.BOX).tobytes(), 25)
+    cols = _bandes_grises(gris.resize((g.width, 1), Image.BOX).tobytes(), 25)
+    if len(rangs) * 1000 < QUADRILLAGE_DENSITE * g.height or len(cols) * 1000 < QUADRILLAGE_DENSITE * g.width:
+        return img
+    masque = Image.new("L", g.size, 0)
+    dessin = ImageDraw.Draw(masque)
+    for a, b in rangs:
+        dessin.rectangle((0, a - 2, g.width, b + 2), fill=255)
+    for a, b in cols:
+        dessin.rectangle((a - 2, 0, b + 2, g.height), fill=255)
+    out = g.copy()
+    out.paste(g.point(lambda v: 255 if v > lo + 15 else v), mask=masque)
+    return out
+
+
 def words_from_tesseract(img: Image.Image, langs: str, psm: int = 11, timeout: float = OCR_TIMEOUT) -> list[Word]:
     gray = img.convert("L")
     # timeout : un tesseract bloqué laissait l'analyse (et la fenêtre de progression) sans fin
@@ -284,7 +326,7 @@ def ocr_page_best_rotation(img: Image.Image, langs: str) -> tuple[Image.Image, l
     en entier."""
     rotation = detect_rotation(img)
     rotated, _ = deskew(rotate_image(img, rotation))
-    words = words_from_tesseract(rotated, langs)
+    words = words_from_tesseract(effacer_quadrillage(rotated), langs)
     q = _quality(words)
     if q >= 15:
         return rotated, words, rotation
@@ -294,7 +336,7 @@ def ocr_page_best_rotation(img: Image.Image, langs: str) -> tuple[Image.Image, l
     if alt == rotation or probes[alt] <= probes[rotation]:
         return rotated, words, rotation
     r, _ = deskew(rotate_image(img, alt))
-    w = words_from_tesseract(r, langs)
+    w = words_from_tesseract(effacer_quadrillage(r), langs)
     if _quality(w) > q:
         return r, w, alt
     return rotated, words, rotation
