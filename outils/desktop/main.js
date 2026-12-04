@@ -26,7 +26,10 @@ try { VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, 'app', 'construc
 const CONSTRUCTION = String(VERSION.construction || '');
 // BLONAY_DOSSIER_APP : le test de fumée fait passer un dossier d'essai pour le
 // dossier de l'application, afin que le choix du rangement se joue pour de vrai.
-const PORTABLE_DIR = process.env.BLONAY_DOSSIER_APP || path.dirname(process.execPath);
+// Lancée depuis un serveur, l'application tourne depuis une copie sur le poste
+// (voir copie-locale.js) ; son dossier, celui des données, des comptes et des
+// mises à jour, reste celui du serveur, que la copie reçoit ici.
+const PORTABLE_DIR = process.env.BLONAY_DOSSIER_APP || process.env.BLONAY_DOSSIER_PARTAGE || path.dirname(process.execPath);
 const { MARQUEUR, COMPTES, cheminReseau, lecteurADemander, ouRanger, nomDeDossier, listerComptes, POURQUOI } = require('./ou-ranger');
 const { FICHE, sceller, verifier, protege, motDePasseAcceptable } = require('./comptes');
 const { miseAJourPosee, peutEcrireDans, quoiFaire, poserLeJeton, retirerLeJeton, autresPostes, nettoyerLesJetons } = require('./version-posee');

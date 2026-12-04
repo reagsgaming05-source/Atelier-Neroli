@@ -122,28 +122,60 @@ jobs:
           node smoke-test.js dist\BlonayPDF\BlonayPDF.exe
           Remove-Item dist\BlonayPDF\data -Recurse -Force -ErrorAction SilentlyContinue
 
-      # Diagnostic : la même application lancée depuis un partage Windows
-      # (\\localhost\blonay), comme sur le serveur d'un secrétariat.
-      - name: Diagnostic — lancement depuis un partage réseau
-        continue-on-error: true
+      # Le serveur d'un secrétariat : l'application posée sur un partage SMB,
+      # lancée par son chemin réseau puis par une lettre de lecteur. Le bac à
+      # sable de Chromium ne démarre pas depuis un partage ; l'application doit
+      # donc se recopier sur le poste et s'ouvrir de là (copie-locale.js).
+      - name: Lancement depuis un partage réseau (\\serveur\… et lettre de lecteur)
         working-directory: outils/desktop
         shell: pwsh
         run: |
+          $dit = { param($quoi, $vrai) if (-not $vrai) { throw "RATÉ : $quoi" }; Write-Host "  ok - $quoi" }
+          $profil = Join-Path $env:RUNNER_TEMP 'profil-local'
+          Remove-Item $profil -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory $profil | Out-Null
+          $env:LOCALAPPDATA = $profil
+          $programme = Join-Path $profil 'BlonayPDF\programme'
           New-SmbShare -Name blonay -Path (Resolve-Path dist).Path -FullAccess Everyone | Out-Null
-          $exe = '\\localhost\blonay\BlonayPDF\BlonayPDF.exe'
-          foreach ($essai in @(@{ nom = 'normal'; args = @('--enable-logging=stderr', '--v=0') }, @{ nom = 'sans-bac-a-sable'; args = @('--enable-logging=stderr', '--v=0', '--no-sandbox') }, @{ nom = 'sans-gpu'; args = @('--enable-logging=stderr', '--v=0', '--disable-gpu-sandbox') })) {
-            $err = Join-Path $env:RUNNER_TEMP ("diag-" + $essai.nom + ".txt")
-            $p = Start-Process -FilePath $exe -ArgumentList $essai.args -RedirectStandardError $err -PassThru
-            Start-Sleep -Seconds 20
-            $vivants = @(Get-Process BlonayPDF -ErrorAction SilentlyContinue)
-            $fenetres = @($vivants | Where-Object { $_.MainWindowHandle -ne 0 })
-            Write-Host ("=== " + $essai.nom + " : processus=" + $vivants.Count + " fenetres=" + $fenetres.Count + " sorti=" + $p.HasExited)
-            Get-Content $err -Tail 40 -ErrorAction SilentlyContinue
-            taskkill /F /IM BlonayPDF.exe /T 2>$null | Out-Null
-            Start-Sleep -Seconds 3
+          $partage = '\\localhost\blonay\BlonayPDF'
+
+          $fenetre = {
+            param($secondes)
+            for ($i = 0; $i -lt $secondes; $i++) {
+              $p = Get-Process BlonayPDF -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($programme) -and $_.MainWindowHandle -ne 0 }
+              if ($p) { return $i }
+              Start-Sleep -Seconds 1
+            }
+            return -1
           }
-          Remove-Item dist\BlonayPDF\data -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-SmbShare -Name blonay -Force
+          $fermer = { taskkill /F /IM BlonayPDF.exe /T 2>$null | Out-Null; Start-Sleep -Seconds 3 }
+
+          try {
+            Start-Process -FilePath (Join-Path $partage 'BlonayPDF.exe')
+            $t = & $fenetre 180
+            & $dit "depuis \\localhost\blonay, la fenêtre s'ouvre (en $t s, copie comprise)" ($t -ge 0)
+            $versions = @(Get-ChildItem $programme -Directory)
+            & $dit 'une seule copie du programme, complète' ($versions.Count -eq 1 -and (Test-Path (Join-Path $versions[0].FullName '.copie-complete')))
+            & $dit 'les données ne sont pas recopiées sur le poste' (-not (Test-Path (Join-Path $versions[0].FullName 'data')))
+            & $dit 'elles restent sur le partage' (Test-Path (Join-Path $partage 'data'))
+            & $fermer
+
+            Start-Process -FilePath (Join-Path $partage 'BlonayPDF.exe')
+            $t = & $fenetre 60
+            & $dit "seconde ouverture : la copie sert telle quelle (fenêtre en $t s)" ($t -ge 0)
+            & $dit 'toujours une seule copie' (@(Get-ChildItem $programme -Directory).Count -eq 1)
+            & $fermer
+
+            net use Z: \\localhost\blonay | Out-Null
+            Start-Process -FilePath 'Z:\BlonayPDF\BlonayPDF.exe'
+            $t = & $fenetre 60
+            & $dit "depuis une lettre de lecteur (Z:), la fenêtre s'ouvre (en $t s)" ($t -ge 0)
+          } finally {
+            & $fermer
+            net use Z: /delete /y 2>$null | Out-Null
+            Remove-SmbShare -Name blonay -Force
+            Remove-Item dist\BlonayPDF\data -Recurse -Force -ErrorAction SilentlyContinue
+          }
 
       # La vitesse, sur un vrai Windows : lancement, premier lancement, et
       # ouverture d'un long document et d'un gros scan au double-clic. Ce n'est

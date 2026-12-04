@@ -33,6 +33,20 @@ Réseau
  - Les seuls accès « réseau » sont ceux du système de fichiers : ouvrir un PDF sur un
    partage, et lire son propre dossier s'il est posé sur un partage (point 3).
 
+Lancée depuis un partage : une copie du programme sur le poste
+ - Chromium isole chaque page dans un processus aux droits réduits (bac à sable). Ce
+   processus ne peut pas lire son propre exécutable sur un partage réseau : lancé
+   directement depuis le serveur, il ne démarre pas, et l'application se fermerait sans
+   rien afficher.
+ - L'application le sait : lancée depuis un partage (\\serveur\… ou lettre de
+   lecteur réseau), elle recopie son programme, sans les données, dans
+   %LOCALAPPDATA%\BlonayPDF\programme\<version> (environ 300 Mo, une fois par
+   version), puis s'ouvre depuis cette copie, bac à sable compris. Le processus qui
+   copie n'ouvre aucune page. Les copies des versions précédentes sont retirées
+   d'elles-mêmes.
+ - Les données, les comptes et les mises à jour restent ceux du partage.
+ - Conséquence pour vos règles : c'est la copie locale qui s'exécute (voir point 3).
+
 Programmes lancés
  - net.exe (« net use X: », fenêtre masquée, 4 s au plus) : seulement quand
    l'application tourne depuis une lettre de lecteur autre que le disque système, pour
@@ -67,11 +81,16 @@ Droits NTFS / partage
  Windows (point 2) et aucune mise à jour n'est proposée.
 
 Autoriser l'exécution (AppLocker ou App Control for Business / WDAC)
- - Une règle de chemin sur ce dossier suffit, parce que personne d'autre que la
-   gestionnaire ne peut y déposer de fichier : la règle n'ouvre pas la porte à
-   n'importe quel exécutable. Elle doit couvrir les .exe et les .dll du dossier.
- - Une règle par empreinte (hash) fonctionne aussi, mais elle est à refaire à chaque
-   version.
+ - L'exécutable du partage ne fait que recopier le programme sur le poste (point 2).
+   Il faut donc autoriser deux emplacements : le dossier du partage, et
+   %LOCALAPPDATA%\BlonayPDF\programme\*, avec les .exe et les .dll.
+ - Ce second emplacement est dans le profil de la personne, donc inscriptible par elle :
+   une règle de chemin y est plus large que sur le partage. Si votre politique
+   l'interdit, préférez une règle par empreinte (hash) des .exe et .dll de la version,
+   à refaire à chaque version, ou la copie locale gérée par vos outils (point 4), qui
+   n'a pas ce problème.
+ - Une règle de chemin sur le seul dossier du partage ne suffit pas : l'application
+   s'exécute depuis la copie.
  - Une règle d'éditeur demande que vous signiez vous-mêmes l'exécutable avec votre
    certificat interne ; c'est alors à vous de signer chaque nouvelle version avant de la
    déposer.
@@ -83,8 +102,9 @@ Le raccourci
    déployé par GPO).
 
 Pourquoi c'est la façon la plus simple
- - Une mise à jour = remplacer un dossier, une fois, pour tout le monde (point 5).
- - Rien n'est copié sur les postes, rien n'est installé.
+ - Une mise à jour = remplacer un dossier, une fois, pour tout le monde (point 5) ;
+   chaque poste se recopie la nouvelle version à sa prochaine ouverture.
+ - Rien n'est installé : pas de registre, pas de service, pas de droits d'administrateur.
 
 
 4. LES AUTRES FAÇONS, SI VOTRE POLITIQUE LE PRÉFÈRE
@@ -133,6 +153,7 @@ empreinte ou d'éditeur, l'étape 3 passe par vous.
 ----------------------------------------
  [ ] Un dossier sur un partage interne, en lecture et exécution pour les utilisateurs,
      en modification pour la personne qui gère l'application.
- [ ] Une règle AppLocker / App Control autorisant les .exe et .dll de ce dossier.
+ [ ] Une règle AppLocker / App Control autorisant les .exe et .dll de ce dossier et de
+     %LOCALAPPDATA%\BlonayPDF\programme (point 3).
  [ ] Un raccourci sur les postes concernés (GPO ou à la main).
  — ou, si vous préférez, la copie locale du point 4 par vos outils de déploiement.

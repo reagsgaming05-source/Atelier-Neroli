@@ -287,6 +287,23 @@ Internet, aucun installateur, les seuls programmes qu'il lance), et deux façons
   Configuration Manager) dans `C:\Program Files\BlonayPDF` : une simple copie de dossier,
   chaque version comme une nouvelle révision du paquet.
 
+**Depuis un partage, l'application s'ouvre depuis une copie sur le poste.** Le bac à sable
+de Chromium (le processus aux droits réduits qui isole chaque page) ne peut pas lire son
+exécutable sur un partage réseau : lancé de là, le processus GPU échoue neuf fois
+(`GPU process launch failed: error_code=18`), puis Chromium abandonne
+(`GPU process isn't usable. Goodbye.`) et la fenêtre ne s'ouvre jamais, sans message. Plutôt
+que de retirer le bac à sable, `outils/desktop/demarrage.js` (le point d'entrée) recopie le
+programme, sans `data` ni les zips, dans `%LOCALAPPDATA%\BlonayPDF\programme\<commit-date>`
+— une fois par version, dans un dossier provisoire renommé une fois complet — puis lance cette
+copie en lui passant le chemin du partage (`BLONAY_DOSSIER_PARTAGE`) : données, comptes et
+mises à jour restent ceux du partage. Seul ce processus de copie, qui n'ouvre aucune page, se
+passe du bac à sable. Les copies des versions précédentes sont retirées quand Windows accepte
+de renommer leur dossier, c'est-à-dire quand plus rien ne les tient. La décision et la copie
+sont dans `outils/desktop/copie-locale.js` (`outils/test/copie-locale.test.js`) ; la CI crée
+un vrai partage SMB et vérifie que la fenêtre s'ouvre par `\\localhost\blonay` puis par
+une lettre de lecteur. Conséquence pour le service informatique : la règle d'exécution doit
+couvrir aussi `%LOCALAPPDATA%\BlonayPDF\programme` (voir la fiche).
+
 Pour les mises à jour sur le partage, la personne qui gère vérifie l'empreinte SHA-256 du
 zip (publiée dans la release, `BlonayPDF-windows.zip.sha256.txt`, et relue par la CI après
 envoi), pose le zip à côté de `BlonayPDF.exe` et accepte la mise à jour ; tout le monde a la

@@ -2,7 +2,7 @@
   "name": "blonay-pdf-desktop",
   "version": "2.0.0",
   "description": "Blonay PDF – application fenêtrée (version portable, sans installation)",
-  "main": "main.js",
+  "main": "demarrage.js",
   "private": true,
   "author": "Atelier Neroli",
   "license": "MIT",
@@ -33,6 +33,8 @@
       "buildResources": "build"
     },
     "files": [
+      "demarrage.js",
+      "copie-locale.js",
       "main.js",
       "ou-ranger.js",
       "version-posee.js",

@@ -69,6 +69,13 @@ Si l'application est posée sur un lecteur réseau et que chacun l'ouvre par un 
 il n'y a qu'un dossier à mettre à jour : les raccourcis ne contiennent qu'un chemin, et
 tout le monde lance la nouvelle version au démarrage suivant, sans rien réinstaller.
 
+La première fois qu'une version est ouverte depuis le serveur, une petite fenêtre dit
+« Préparation de Blonay PDF sur ce poste… » : le programme se recopie sur le poste
+(dans %LOCALAPPDATA%\BlonayPDF\programme, une fois par version, moins d'une minute),
+puis l'application s'ouvre toute seule. Les fois suivantes, elle s'ouvre directement.
+C'est nécessaire : la protection qui isole chaque document (le « bac à sable ») ne
+peut pas démarrer depuis un dossier réseau. Vos données, elles, restent sur le serveur.
+
 Dans ce cas, chacun garde ses propres données : ses tampons, sa signature mémorisée, ses
 récents et son travail mis de côté vont dans son profil Windows, que le système protège
 des autres comptes. Personne ne peut donc reposer la signature d'un collègue ni lire les
