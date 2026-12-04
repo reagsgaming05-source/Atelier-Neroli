@@ -59,6 +59,12 @@ COUNT_LABELS = [
 ]
 
 
+# fonction « cuisinier / cuisinière / cuisine » notée en face de « autres » (OCR : « culsinier »)
+CUISINIER_RE = re.compile(r"\bcu[il1]s[il1]n\w*")
+# l'exemple imprimé du formulaire en tête de la case, « (ex. cuisinier): », même mal lu (« (ex, culsinier) »)
+EXEMPLE_IMPRIME_RE = re.compile(r"^\W{0,2}\bex\b\W{0,3}\w+\s*\)?\s*:?\s*", re.I)
+
+
 def is_form_page(page: PageData) -> bool:
     text = normalize(" ".join(w.text for w in page.words))
     return sum(1 for m in FORM_MARKERS if m in text) >= 3
@@ -419,9 +425,24 @@ def parse_form(pages: list[PageData]) -> dict:
         ens += _split_names(fp.text_right_of(hit, 12))
     result["noms_enseignants"] = ens
     acc: list[str] = []
+    autres_noms: list[str] = []
     for hit in fp.find(r"noms des accompagnants(?: j.?\+?.?s)?\s*:?|noms et fonction(?: \(ex\.? [a-z]+\))?\s*:?"):
-        acc += _split_names(fp.text_right_of(hit, 12))
+        # l'exemple imprimé « (ex. cuisinier) » suit l'étiquette ; mal lu (« (ex, culsinier) »), il
+        # n'était pas pris dans l'étiquette et passait pour un nom
+        noms = _split_names(EXEMPLE_IMPRIME_RE.sub("", fp.text_right_of(hit, 12), count=1))
+        acc += noms
+        if normalize(" ".join(w.text for w in hit.label_words)).startswith("noms et fonction"):
+            autres_noms += noms
     result["noms_accompagnants"] = [a for a in acc if not re.fullmatch(r"j.?\+?.?s|ex\.? \w+", normalize(a))]
+
+    # Le formulaire range le cuisinier sous « autres » (« Noms et fonction (ex. cuisinier) »). Règle
+    # confirmée : il ne compte pas dans le total des personnes de la règle de trois (enseignant·e·s +
+    # élèves + accompagnant·e·s non titré·e·s). L'exemple imprimé « (ex. cuisinier) » n'est pas une
+    # personne : il est retiré avant de chercher la fonction.
+    cuisiniers = [a for a in autres_noms if CUISINIER_RE.search(normalize(a))]
+    if cuisiniers:
+        eff.autres = max(0, eff.autres - len(cuisiniers))
+        result["warnings"].append("cuisinier·ère lu·e sous « autres » : pas compté·e dans le total des personnes")
 
     # Tableau des dépenses
     expenses, total = parse_expense_table(fp)

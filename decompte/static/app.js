@@ -353,7 +353,7 @@
     // « titré » est le mot du formulaire DGEO ; il est dit ici ce qu'il veut dire : payé par l'État
     e.append(
       el("div", { class: "groupe etat" }, [el("div", { class: "titre" }, "Payé·e·s par l'État — « titré·e·s »"), el("div", { class: "champs" }, [effField("Enseignant·e·s DGEO", "enseignants_dgeo"), effField("Enseignant·e·s J+S", "enseignants_js")])]),
-      el("div", { class: "groupe" }, [el("div", { class: "titre" }, "Pas payé·e·s par l'État — « non titré·e·s »"), el("div", { class: "champs" }, [effField("Moniteurs·trices J+S", "moniteurs_js"), effField("Autres accompagnant·e·s", "autres", "(parents, aides…)")])]),
+      el("div", { class: "groupe" }, [el("div", { class: "titre" }, "Pas payé·e·s par l'État — « non titré·e·s »"), el("div", { class: "champs" }, [effField("Moniteurs·trices J+S", "moniteurs_js"), effField("Autres accompagnant·e·s", "autres", "(parents, aides…, sans le cuisinier)")])]),
       el("div", { class: "groupe" }, [el("div", { class: "titre" }, "Classe"), el("div", { class: "champs" }, [effField("Élèves", "eleves")])]),
     );
     renderEffCalc();
