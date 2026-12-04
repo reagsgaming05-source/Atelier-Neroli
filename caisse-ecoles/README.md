@@ -439,12 +439,11 @@ le comptage affiché — pas besoin de l'avoir enregistré, c'est au moment où 
 veut l'imprimer. Chaque comptage de l'historique a aussi le sien (imprimante), et le message
 d'enregistrement l'offre. Le document reprend la mise en page du classeur *Relevé de caisse*
 (feuille *Caisse des écoles*) : le décompte des coupures avec la quantité, la valeur et la somme,
-le total en caisse, puis le rapprochement — *Solde en caisse au* (le total compté), *Encaissement
-de la période*, *Décaissement de la période* (les entrées et les sorties du journal depuis le
-point de référence) et *Situation de la caisse au* (le comptage précédent, ou le solde à nouveau
-de l'année s'il n'y en a pas encore) — et les deux lignes de visa à signer, suivies de la mention
-des annexes. Le formulaire tombe juste par construction : référence + encaissements −
-décaissements = solde du journal. Un écart entre le total compté et le journal, ou une remarque,
+le total en caisse, puis le rapprochement — *Solde en caisse au* (le total compté) et *Situation
+de la caisse au* (le comptage précédent, ou le solde à nouveau de l'année s'il n'y en a pas
+encore) — et les deux lignes de visa à signer, suivies de la mention des annexes. Les lignes
+*Encaissement* et *Décaissement de la période* du classeur n'y sont pas : la caisse n'en a pas
+l'usage. Un écart entre le total compté et le journal, ou une remarque,
 est écrit sur le document : un relevé qu'on signe ne doit pas taire un écart.
 
 Les **noms des deux signataires** se saisissent dans *L'année* et restent dans le registre de

@@ -331,11 +331,11 @@
    *
    * Reprend la mise en page du classeur « Relevé de caisse » (feuille « Caisse des écoles ») :
    * le décompte des coupures avec la quantité, la valeur et la somme ; le total en caisse ; puis
-   * le rapprochement avec la période précédente — situation de référence, encaissements,
-   * décaissements, solde compté — et les deux visas à signer.
+   * le rapprochement — solde compté et situation de référence (sans les encaissements et
+   * décaissements de la période, dont la caisse n'a pas l'usage) — et les deux visas à signer.
    *
    *   comptage : { date, counts, billets, pieces, total, note }
-   *   opts     : { reference: { date, total, libelle }, encaissements, decaissements, ecart }
+   *   opts     : { reference: { date, total, libelle }, ecart }
    * Renvoie { bytes, pages, total }.
    */
   async function buildReleveCaissePdf(comptage, reg, opts) {
@@ -425,8 +425,6 @@
       y -= hCell + (aEcart ? 3 : 7);
     };
     rang('Solde en caisse au :', comptage.date, comptage.total, true);
-    rang('Encaissement de la période :', null, opts.encaissements == null ? null : opts.encaissements);
-    rang('Décaissement de la période :', null, opts.decaissements == null ? null : opts.decaissements);
     rang(ref && ref.libelle ? ref.libelle : 'Situation de la caisse au :', ref && ref.date, ref ? ref.total : null);
     // L'écart est un montant comme les autres : encadré, en noir, à la taille du formulaire. Écrit
     // en petit gris sous le rapprochement, on signait le relevé sans le voir — et il pouvait même

@@ -272,11 +272,8 @@
     const reference = prev
       ? { date: prev.date, total: prev.total }
       : { date: reg.opening.date, total: reg.opening.amount };
-    const mouv = R.periodMovements(reg, prev ? prev.date : null, comptage.date);
     return {
       reference,
-      encaissements: mouv.encaissements,
-      decaissements: mouv.decaissements,
       ecart: P.round2(comptage.total - R.balanceAt(reg, comptage.date)),
     };
   }

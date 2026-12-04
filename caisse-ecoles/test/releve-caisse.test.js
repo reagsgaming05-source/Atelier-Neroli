@@ -187,14 +187,16 @@ test('la remarque du comptage figure sur le relevé', async () => {
   assert.ok(texte.includes('fin de trimestre'));
 });
 
-test('le rapprochement reprend la référence, les encaissements et les décaissements', async () => {
+test('le rapprochement reprend le solde compté et la référence, sans encaissements ni décaissements de la période', async () => {
   const reg = registre();
   const { texte } = await releve(reg, { date: '2025-02-27', counts: COUNTS, total: 4383.9 }, {
-    reference: { date: '2024-12-20', total: 2062.2 }, encaissements: 2500, decaissements: 178.3,
+    reference: { date: '2024-12-20', total: 2062.2 },
   });
-  for (const attendu of ['Solde en caisse au :', 'Encaissement de la p', 'aissement de la p', 'Situation de la caisse au :', '20.12.2024', "2'062.20", "2'500.00", '178.30']) {
+  for (const attendu of ['Solde en caisse au :', 'Situation de la caisse au :', '20.12.2024', "2'062.20"]) {
     assert.ok(texte.includes(attendu), `« ${attendu} » absent du rapprochement`);
   }
+  // la caisse n'en a pas l'usage : ces deux lignes ont été retirées du formulaire
+  assert.ok(!/ncaissement de la p|écaissement de la p/.test(texte), 'encaissements ou décaissements de la période encore sur le relevé');
 });
 
 test('le bas du formulaire tient sur la page, même avec une remarque et un écart', async () => {

@@ -475,10 +475,9 @@ function verifierCopie() {
     const counts = { 1000: 0, 200: 3, 100: 7, 50: 21, 20: 69, 10: 36, 5: 38, 2: 17, 1: 13, 0.5: 89, 0.2: 28, 0.1: 51, 0.05: 34 };
     const t = R.countTotal(counts);
     const date = `${reg.annee}-02-27`;
-    const mouv = R.periodMovements(reg, null, date);
     const res = await window.CaissePdf.buildReleveCaissePdf(
       { date, counts, billets: t.billets, pieces: t.pieces, total: t.total, note: '' }, reg,
-      { reference: { date: reg.opening.date, total: reg.opening.amount }, encaissements: mouv.encaissements, decaissements: mouv.decaissements,
+      { reference: { date: reg.opening.date, total: reg.opening.amount },
         ecart: Math.round((t.total - R.balanceAt(reg, date)) * 100) / 100 },
     );
     reg.visas = visasAvant;
