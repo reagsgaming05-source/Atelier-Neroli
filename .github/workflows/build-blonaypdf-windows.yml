@@ -122,6 +122,21 @@ jobs:
           node smoke-test.js dist\BlonayPDF\BlonayPDF.exe
           Remove-Item dist\BlonayPDF\data -Recurse -Force -ErrorAction SilentlyContinue
 
+      # Diagnostic : la même application lancée depuis un partage Windows
+      # (\\localhost\blonay), comme sur le serveur d'un secrétariat.
+      - name: Diagnostic — lancement depuis un partage réseau
+        continue-on-error: true
+        working-directory: outils/desktop
+        shell: pwsh
+        run: |
+          New-SmbShare -Name blonay -Path (Resolve-Path dist).Path -FullAccess Everyone | Out-Null
+          Get-ChildItem \\localhost\blonay\BlonayPDF | Select-Object -First 5 Name
+          node smoke-test.js \\localhost\blonay\BlonayPDF\BlonayPDF.exe
+          $code = $LASTEXITCODE
+          Remove-Item dist\BlonayPDF\data -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-SmbShare -Name blonay -Force
+          if ($code -ne 0) { throw "Lancement depuis le partage : échec ($code)" }
+
       # La vitesse, sur un vrai Windows : lancement, premier lancement, et
       # ouverture d'un long document et d'un gros scan au double-clic. Ce n'est
       # pas un test (les chiffres dependent de la machine) : le tableau va dans
