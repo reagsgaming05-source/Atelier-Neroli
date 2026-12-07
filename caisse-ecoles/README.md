@@ -105,6 +105,13 @@ et position de la fenêtre) vont dans le sous-dossier `data/` à côté de l'ex�
 - **Les erreurs en français.** Une erreur de fichier dit sa cause (« le serveur ne répond pas… »,
   « le fichier est ouvert ailleurs… », « le disque (ou le dossier du serveur) est plein ») au lieu
   du message système en anglais ; le détail technique va au fichier de suivi.
+- **Rien ne sort du PC.** Chromium allait de lui-même chercher le dictionnaire français de son
+  correcteur d'orthographe chez Google (`redirector.gvt1.com`) au premier lancement. Le correcteur
+  est éteint dans toutes les fenêtres, sans aucune langue, et toute adresse hors de ce PC
+  (autre que `127.0.0.1` / `localhost`) est refusée et notée dans le fichier de suivi
+  (`desktop/hors-ligne.js`). Le test de fumée lit le journal réseau de Chromium
+  (`--log-net-log`) et échoue à la moindre tentative, question au DNS comprise. Un lien ouvert
+  exprès s'ouvre, lui, dans le navigateur de la personne.
 
 ### Plusieurs postes, une seule caisse
 

@@ -20,6 +20,7 @@ const net = require('net');
 const os = require('os');
 const nativeOcr = require('./native-ocr.js');
 const dgeoProxy = require('./dgeo-proxy.js');
+const { couperInternet } = require('./hors-ligne.js');
 const { creerVeille } = require('./veille.js');
 const emplacement = require('./emplacement.js');
 const RG = require('./rangement.js');
@@ -209,7 +210,7 @@ function createWindow() {
     backgroundColor: '#1f4e79',
     show: false,
     icon: path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'shell-preload.js'), contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'shell-preload.js'), contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
   // La première fois, agrandie : à 1440 px, la fenêtre débordait d'un écran de portable et
   // n'utilisait qu'une partie d'un grand écran. Agrandie au moment de s'afficher seulement
@@ -235,7 +236,7 @@ function createWindow() {
       // La fiche ouverte d'office à l'enregistrement : une seule fenêtre, que la page réutilise sans
       // lui redonner la main (voir fenetreFiche dans saisie.js) — pour trente pièces à la suite, le
       // Ctrl+Entrée de la suivante partait sinon dans la fenêtre du PDF.
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 1000, height: 860, title: `${APP_TITLE} – document`, autoHideMenuBar: true, webPreferences: { contextIsolation: true, nodeIntegration: false, plugins: true } } };
+      return { action: 'allow', overrideBrowserWindowOptions: { width: 1000, height: 860, title: `${APP_TITLE} – document`, autoHideMenuBar: true, webPreferences: { contextIsolation: true, nodeIntegration: false, plugins: true, spellcheck: false } } };
     }
     shell.openExternal(url);
     return { action: 'deny' };
@@ -258,7 +259,7 @@ function createWindow() {
 
   // Décompte DGEO (serveur local embarqué, démarré avec l'application). Son préchargement ne fait
   // qu'une chose : des boîtes « OK / Annuler » en français (voir boites-preload.js).
-  dgeoView = new WebContentsView({ webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'boites-preload.js') } });
+  dgeoView = new WebContentsView({ webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false, preload: path.join(__dirname, 'boites-preload.js') } });
   mainWindow.contentView.addChildView(dgeoView);
   dgeoView.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   // Le bouton « Relancer » des pages d'attente (dgeoPlaceholder) : une adresse qui ne mène nulle
@@ -1009,16 +1010,30 @@ function recordDecompte(d) {
   notifyCaisse('dgeo:new', s);
   pushShellState();
 }
+/*
+ * Rien ne sort du PC (hors-ligne.js). Posé avant toute fenêtre, celle d'attente comprise.
+ * Electron ne garde qu'un onBeforeRequest par session : celui-ci voit toutes les adresses,
+ * refuse celles qui quitteraient le PC, puis passe la main à la passerelle DGEO.
+ */
+let passerelleDgeo = null;
+function gardeHorsLigne() {
+  const refuserSiSortante = couperInternet(session.defaultSession, logLine);
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, cb) => {
+    if (refuserSiSortante(details)) { cb({ cancel: true }); return; }
+    if (passerelleDgeo) passerelleDgeo(details);
+    cb({});
+  });
+}
 function setupDgeoBridge() {
   const bodies = new Map();
   const filter = { urls: ['http://127.0.0.1/*'] };
   const isExcel = (details) => vivante(dgeoView) && details.webContentsId === dgeoView.webContents.id && details.method === 'POST' && /\/api\/excel(\?|$)/.test(details.url);
-  session.defaultSession.webRequest.onBeforeRequest(filter, (details, cb) => {
+  // appelé par le seul onBeforeRequest de la session (voir gardeHorsLigne)
+  passerelleDgeo = (details) => {
     if (isExcel(details) && Array.isArray(details.uploadData) && details.uploadData.length) {
       try { bodies.set(details.id, Buffer.concat(details.uploadData.map((u) => (u.bytes ? Buffer.from(u.bytes) : Buffer.alloc(0)))).toString('utf8')); } catch (e) { logLine(`pont DGEO : ${e.message}`); }
     }
-    cb({});
-  });
+  };
   session.defaultSession.webRequest.onCompleted(filter, (details) => {
     const body = bodies.get(details.id);
     if (body == null) return;
@@ -1422,7 +1437,7 @@ function montrerAttente(titre, texte) {
   if (!attente || attente.isDestroyed()) {
     attente = new BrowserWindow({
       width: 540, height: 230, resizable: false, maximizable: false, fullscreenable: false, show: false,
-      title: APP_TITLE, backgroundColor: '#f4f6fa', autoHideMenuBar: true,
+      title: APP_TITLE, backgroundColor: '#f4f6fa', autoHideMenuBar: true, webPreferences: { spellcheck: false },
       icon: path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     });
     attente.setMenuBarVisibility(false);
@@ -1495,6 +1510,7 @@ async function assurerDonnees() {
 }
 
 app.whenReady().then(async () => {
+  gardeHorsLigne();
   logLine(`${APP_TITLE} ${app.getVersion()} – Electron ${process.versions.electron} – ${process.platform} – construction : ${versionConstruite() || '?'} – exécutable : ${PORTABLE_DIR} – profil : ${app.getPath('userData')} – données : ${DONNEES()}${donneesPartagees ? ` (${donneesPartagees.source})` : ''}`);
   if (raisonDonneesAilleurs) logLine(`données hors du dossier de l'application : ${raisonDonneesAilleurs}`);
   if (PARTAGE_DIR) logLine(`lancé depuis le serveur : ${PARTAGE_DIR} (programme recopié sur ce poste : ${PORTABLE_DIR})`);

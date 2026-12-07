@@ -41,7 +41,11 @@ function verifierCopie() {
 (async () => {
   const exe = process.argv[2];
   if (!exe) verifierCopie();
-  const app = await electron.launch(exe ? { executablePath: exe, args: [] } : { args: [path.join(__dirname)] });
+  // Journal réseau de Chromium : tout ce que l'application a tenté de joindre, y compris ce
+  // que Chromium fait de lui-même (le correcteur d'orthographe allait chez Google). Lu à la fin.
+  const journalReseau = path.join(os.tmpdir(), `compta-blonay-reseau-${process.pid}.json`);
+  const argsReseau = [`--log-net-log=${journalReseau}`];
+  const app = await electron.launch(exe ? { executablePath: exe, args: argsReseau } : { args: [path.join(__dirname), ...argsReseau] });
   const shell = await findPage(app, (u) => /shell\.html/.test(u));
   const win = await findPage(app, (u) => /Caisse-ecoles\.html/.test(u));
   win.on('pageerror', (e) => console.log('[pageerror]', e.message));
@@ -1564,6 +1568,32 @@ function verifierCopie() {
   }
 
   await app.close();
+
+  // Rien ne sort du PC : aucune adresse, aucune question au DNS, hors de 127.0.0.1 / localhost.
+  {
+    let brut = '';
+    for (let i = 0; i < 20 && !brut; i++) { try { brut = fs.readFileSync(journalReseau, 'utf8'); } catch (e) { await new Promise((r) => setTimeout(r, 250)); } }
+    const fin = brut.trimEnd();
+    let journal = null;
+    try { journal = JSON.parse(fin.endsWith('}') ? fin : `${fin.replace(/,$/, '')}]}`); } catch (e) { /* illisible : voir plus bas */ }
+    const hotes = new Set();
+    for (const ev of (journal && journal.events) || []) {
+      const p = ev.params || {};
+      for (const k of ['url', 'host', 'hostname', 'qname']) {
+        const v = p[k];
+        if (typeof v !== 'string' || !v) continue;
+        let h = v;
+        try { if (/^[a-z][a-z0-9+.-]*:/i.test(v)) { const u = new URL(v); if (['file:', 'data:', 'blob:', 'about:', 'chrome:', 'devtools:'].includes(u.protocol)) continue; h = u.hostname; } } catch (e) { /* nom d'hôte seul */ }
+        h = h.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+        if (!['127.0.0.1', 'localhost', '::1', ''].includes(h.toLowerCase())) hotes.add(h);
+      }
+    }
+    console.log('réseau :', journal ? (hotes.size ? `tentatives hors du PC : ${[...hotes].join(', ')}` : 'rien hors du PC') : 'journal réseau illisible');
+    if (!journal) { console.log('ÉCHEC : le journal réseau de Chromium est illisible, rien ne prouve que l\'application reste sur le PC'); ok = false; }
+    else if (hotes.size) { console.log('ÉCHEC : Compta Blonay a tenté de sortir du PC'); ok = false; }
+    try { fs.unlinkSync(journalReseau); } catch (e) { /* déjà parti */ }
+  }
+
   console.log(ok ? 'SMOKE OK' : 'SMOKE ÉCHEC');
   process.exit(ok ? 0 : 1);
 })().catch((e) => { console.error(e); process.exit(1); });

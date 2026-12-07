@@ -40,6 +40,7 @@
       "shell-preload.js",
       "native-ocr.js",
       "dgeo-proxy.js",
+      "hors-ligne.js",
       "veille.js",
       "emplacement.js",
       "rangement.js",
