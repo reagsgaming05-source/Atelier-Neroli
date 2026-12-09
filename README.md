@@ -326,6 +326,18 @@ qu'il suit les mêmes règles que `copie-locale.js` ; la CI Windows met de côt�
 depuis la copie, puis qu'un second PDF est passé à l'application déjà ouverte, puis que sans
 copie le lanceur passe par le serveur.
 
+**Une seule copie à la fois, et une fenêtre d'attente.** La copie d'une nouvelle version
+(environ 300 Mo) ne montrait rien ; chaque clic de plus en lançait une seconde, en parallèle,
+jusqu'à saturer le poste et le réseau (« rien ne s'ouvre » après une mise à jour). Désormais
+le lancement qui copie prend un verrou (`<version>.verrou`, créé de façon atomique, repris
+au bout d'un quart d'heure si un poste a été éteint en pleine copie) ; les autres attendent
+la copie puis ouvrent leur document (`prendreLaMain`, `attendreLaCopie`). Pendant la copie,
+`Ouvrir-les-PDF.exe --preparation <copie>` montre « Préparation de Blonay PDF sur ce poste… »
+(fenêtre Windows Forms : rien de Chromium ne peut s'afficher à ce moment-là), qui se ferme
+d'elle-même quand l'application est là. La CI clique quatre fois de suite sur un partage et
+vérifie qu'une seule copie se fait, que la fenêtre d'attente se montre et que le document
+s'ouvre.
+
 Pour les mises à jour sur le partage, la personne qui gère vérifie l'empreinte SHA-256 du
 zip (publiée dans la release, `BlonayPDF-windows.zip.sha256.txt`, et relue par la CI après
 envoi), pose le zip à côté de `BlonayPDF.exe` et accepte la mise à jour ; tout le monde a la

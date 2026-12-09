@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { aCopier, cleDeVersion, doitCopier, lanceeDepuisUnPartage, prete, copier, nettoyer, COMPLETE, ENV_PARTAGE } = require('../desktop/copie-locale.js');
+const { aCopier, cleDeVersion, doitCopier, lanceeDepuisUnPartage, prendreLaMain, rendreLaMain, copieEnCours, attendreLaCopie, VERROU, prete, copier, nettoyer, COMPLETE, ENV_PARTAGE } = require('../desktop/copie-locale.js');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'blonay-copie-'));
 const poser = (d, nom, contenu) => { const c = path.join(d, nom); fs.mkdirSync(path.dirname(c), { recursive: true }); fs.writeFileSync(c, contenu); return c; };
@@ -127,4 +127,54 @@ test('le petit lanceur cherche la copie au même endroit et sous le même nom qu
   assert.equal(cleDeVersion({ commit: 'abc1234', date: '2026-12-04T08:00:00.000Z' }), 'abc1234-20261204T080000000Z');
   assert.ok(/SurLeReseau\(dossier\) \? CleDeVersion/.test(cs), 'la copie ne sert que lancée depuis un partage');
   assert.ok(!/Registry|WebClient|HttpClient|Socket/.test(cs), 'ni registre ni réseau');
+  assert.ok(cs.includes('"' + VERROU + '"') && cs.includes('copie + VERROU'), 'il voit la copie en cours au même verrou, et l\'attend');
+});
+
+// Le 9 décembre : après une mise à jour, « rien ne s'ouvre ». La copie de la
+// nouvelle version ne montrait rien ; chaque clic de plus en lançait une autre,
+// en parallèle, jusqu'à figer le poste.
+test('une seule copie à la fois sur un poste : le second lancement attend la première', () => {
+  const racine = path.join(tmp(), 'programme');
+  assert.equal(prendreLaMain(racine, 'v2'), true, 'le premier copie');
+  assert.equal(copieEnCours(racine, 'v2'), true);
+  assert.equal(prendreLaMain(racine, 'v2'), false, 'le second ne lance pas une seconde copie');
+  assert.equal(prendreLaMain(racine, 'v3'), true, 'une autre version ne gêne pas');
+  rendreLaMain(racine, 'v2');
+  assert.equal(copieEnCours(racine, 'v2'), false);
+  assert.equal(prendreLaMain(racine, 'v2'), true, 'la main rendue, on peut la reprendre');
+});
+
+test('une copie arrêtée net (poste éteint) ne bloque pas les suivantes', () => {
+  const racine = path.join(tmp(), 'programme');
+  assert.equal(prendreLaMain(racine, 'v2'), true);
+  assert.equal(prendreLaMain(racine, 'v2', Date.now() + 16 * 60 * 1000), true, 'au bout d\'un quart d\'heure, le verrou est repris');
+});
+
+test('le lancement qui attend repart dès que la copie est prête, ou la reprend si elle a été abandonnée', () => {
+  const serveur = tmp(); poser(serveur, 'BlonayPDF.exe', 'MZ');
+  const racine = path.join(tmp(), 'programme');
+  assert.equal(attendreLaCopie(racine, 'v2', { delaiMax: 200, pas: 10 }), false, 'rien en cours, rien de prêt : à lui de copier');
+  prendreLaMain(racine, 'v2');
+  const debut = Date.now();
+  assert.equal(attendreLaCopie(racine, 'v2', { delaiMax: 150, pas: 10 }), false, 'copie trop longue : il ne reste pas bloqué');
+  assert.ok(Date.now() - debut >= 140);
+  copier(serveur, racine, 'v2');
+  assert.equal(attendreLaCopie(racine, 'v2', { delaiMax: 5000, pas: 10 }), true, 'copie prête : il ouvre');
+  rendreLaMain(racine, 'v2');
+});
+
+test('le nettoyage ne touche pas au verrou d\'une copie en cours', () => {
+  const racine = tmp();
+  poser(racine, 'actuelle/BlonayPDF.exe', 'MZ');
+  fs.mkdirSync(path.join(racine, 'suivante' + VERROU));
+  nettoyer(racine, 'actuelle');
+  assert.ok(fs.existsSync(path.join(racine, 'suivante' + VERROU)));
+});
+
+test('pendant la copie, le lanceur montre « Préparation de Blonay PDF… » plutôt que rien', () => {
+  const dem = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'demarrage.js'), 'utf8');
+  const cs = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'lanceur', 'Ouvrir-les-PDF.cs'), 'utf8');
+  assert.ok(/if \(prendreLaMain\(racine, cle\)\) \{\s*montrerLaPreparation\(ici\);/.test(dem), 'la fenêtre s\'ouvre avant la copie');
+  assert.ok(dem.includes("['--preparation', dossierCopie]") && cs.includes('"--preparation"'));
+  assert.ok(cs.includes('Préparation de Blonay PDF sur ce poste'));
 });

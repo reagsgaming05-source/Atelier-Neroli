@@ -117,7 +117,7 @@ jobs:
           # quand le dossier est sur un serveur (lanceur\Ouvrir-les-PDF.cs) :
           # compile avec le csc du .NET Framework 4, present sur tout Windows.
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          & $csc /nologo /target:winexe /optimize+ /win32icon:build\icon.ico /reference:System.Windows.Forms.dll /out:dist\BlonayPDF\Ouvrir-les-PDF.exe lanceur\Ouvrir-les-PDF.cs
+          & $csc /nologo /codepage:65001 /target:winexe /optimize+ /win32icon:build\icon.ico /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:dist\BlonayPDF\Ouvrir-les-PDF.exe lanceur\Ouvrir-les-PDF.cs
           if ($LASTEXITCODE -ne 0) { throw 'Ouvrir-les-PDF.exe ne compile pas' }
           Get-ChildItem dist\BlonayPDF | Select-Object Name, Length
 
@@ -221,13 +221,42 @@ jobs:
               Rename-Item (Join-Path $partage 'BlonayPDF.exe.de-cote') 'BlonayPDF.exe'
             }
 
-            # Sans copie sur le poste (premier lancement, ou nouvelle version
-            # posee) : le lanceur passe par le programme du partage, qui recopie.
+            # La fenetre d'attente seule : elle s'affiche, puis se ferme d'elle-meme
+            # une fois la copie complete.
+            $fausse = Join-Path $env:RUNNER_TEMP 'fausse-copie'
+            New-Item -ItemType Directory $fausse -Force | Out-Null
+            New-Item -ItemType Directory ($fausse + '.verrou') -Force | Out-Null
+            $attente = Start-Process -FilePath $lanceur -ArgumentList '--preparation', ('"' + $fausse + '"') -PassThru
+            $vue = $false
+            for ($i = 0; $i -lt 40 -and -not $vue; $i++) { Start-Sleep -Milliseconds 250; $attente.Refresh(); $vue = ($attente.MainWindowHandle -ne 0) }
+            & $dit "pendant une copie, la fenêtre « Préparation de Blonay PDF… » s'affiche ($($attente.MainWindowTitle))" $vue
+            Set-Content (Join-Path $fausse '.copie-complete') 'x'
+            & $dit "elle se ferme d'elle-même une fois la copie faite" ($attente.WaitForExit(30000))
+            Remove-Item $fausse, ($fausse + '.verrou') -Recurse -Force
+
+            # Nouvelle version posee, et on clique plusieurs fois parce que rien
+            # ne vient : une seule copie se fait, les autres lancements
+            # l'attendent, la fenetre d'attente se montre, l'application s'ouvre.
             Remove-Item $programme -Recurse -Force
+            Get-ChildItem (Join-Path $env:APPDATA 'BlonayPDF') -Recurse -Filter recents.json -ErrorAction SilentlyContinue | Remove-Item -Force
+            $chrono = [Diagnostics.Stopwatch]::StartNew()
+            1..3 | ForEach-Object { Start-Process -FilePath (Join-Path $partage 'BlonayPDF.exe') }
             Start-Process -FilePath $lanceur -ArgumentList ('"' + $doc1 + '"')
-            $t = & $fenetre 180
-            & $dit "sans copie sur le poste, le petit lanceur passe par le serveur et la fenêtre s'ouvre (en $t s)" ($t -ge 0)
-            & $dit 'la copie a été refaite' (@(Get-ChildItem $programme -Directory | Where-Object { Test-Path (Join-Path $_.FullName '.copie-complete') }).Count -eq 1)
+            $attenteVue = $false; $copiesEnMemeTemps = 0; $t = -1
+            for ($i = 0; $i -lt 900; $i++) {
+              if (Get-Process 'Ouvrir-les-PDF' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }) { $attenteVue = $true }
+              $partielles = @(Get-ChildItem $programme -Directory -Filter '*.partielle-*' -ErrorAction SilentlyContinue).Count
+              if ($partielles -gt $copiesEnMemeTemps) { $copiesEnMemeTemps = $partielles }
+              $p = Get-Process BlonayPDF -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($programme) -and $_.MainWindowHandle -ne 0 }
+              if ($p) { $t = [math]::Round($chrono.Elapsed.TotalSeconds, 1); break }
+              Start-Sleep -Milliseconds 200
+            }
+            & $dit "quatre clics pendant la copie : la fenêtre s'ouvre (en $t s)" ($t -ge 0)
+            & $dit "une seule copie à la fois (vu : $copiesEnMemeTemps)" ($copiesEnMemeTemps -le 1)
+            & $dit 'la fenêtre « Préparation » a été montrée pendant la copie' $attenteVue
+            Start-Sleep -Seconds 5
+            & $dit 'une seule copie complète, sans reste' ((@(Get-ChildItem $programme -Directory | Where-Object { Test-Path (Join-Path $_.FullName '.copie-complete') }).Count -eq 1) -and (@(Get-ChildItem $programme | Where-Object { $_.Name -match 'partielle|verrou' }).Count -eq 0))
+            & $dit 'le PDF du clic sur le petit lanceur a attendu la copie, puis s''est ouvert' ((& $recent 'premier courrier.pdf' 30) -ge 0)
             Remove-Item (Join-Path $partage 'donnees-par-utilisateur.txt') -Force
           } catch {
             Write-Host '--- diagnostic ---'

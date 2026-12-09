@@ -79,6 +79,52 @@ function lanceeDepuisUnPartage(env) {
 }
 
 const cible = (racine, cle) => path.join(racine, cle);
+
+// Une seule copie à la fois sur un poste. Sans cela, chaque double-clic
+// pendant une copie (qui ne montre rien et prend jusqu'à une minute) en
+// lançait une autre, complète, en parallèle : trois clics, trois fois 300 Mo
+// tirés du serveur, un poste et un réseau saturés, l'explorateur figé, et
+// l'impression que l'application ne démarre plus.
+const VERROU = '.verrou';
+const VERROU_PERIME = 15 * 60 * 1000; // une copie arrêtée net (poste éteint) ne bloque pas
+const verrou = (racine, cle) => path.join(racine, cle + VERROU);
+
+/** Prend la main pour copier cette version. Faux si un autre lancement copie déjà. */
+function prendreLaMain(racine, cle, maintenant = Date.now()) {
+  fs.mkdirSync(racine, { recursive: true });
+  const v = verrou(racine, cle);
+  for (let essai = 0; essai < 2; essai++) {
+    try { fs.mkdirSync(v); return true; } // atomique : un seul y arrive
+    catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      let age = 0;
+      try { age = maintenant - fs.statSync(v).mtimeMs; } catch (e2) { continue; } // vient de partir
+      if (age < VERROU_PERIME) return false;
+      try { fs.rmSync(v, { recursive: true, force: true }); } catch (e2) { return false; }
+    }
+  }
+  return false;
+}
+function rendreLaMain(racine, cle) {
+  try { fs.rmSync(verrou(racine, cle), { recursive: true, force: true }); } catch (e) { /* déjà rendu */ }
+}
+const copieEnCours = (racine, cle) => fs.existsSync(verrou(racine, cle));
+
+const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/**
+ * Attend la copie qu'un autre lancement est en train de faire. Rend vrai
+ * quand elle est prête, faux si elle a été abandonnée (plus de verrou, pas de
+ * copie complète) ou trop longue : on la reprend alors soi-même.
+ */
+function attendreLaCopie(racine, cle, { delaiMax = VERROU_PERIME, pas = 500 } = {}) {
+  const fin = Date.now() + delaiMax;
+  while (Date.now() < fin) {
+    if (prete(racine, cle)) return true;
+    if (!copieEnCours(racine, cle)) return prete(racine, cle);
+    dormir(pas);
+  }
+  return prete(racine, cle);
+}
 const prete = (racine, cle) => fs.existsSync(path.join(cible(racine, cle), COMPLETE));
 
 /**
@@ -130,7 +176,7 @@ function nettoyer(racine, cleGardee) {
     const ici = path.join(racine, nom);
     // Une copie en cours sur un autre lancement : on n'y touche qu'une fois
     // clairement abandonnée.
-    if (nom.includes('.partielle-')) {
+    if (nom.includes('.partielle-') || nom.endsWith(VERROU)) {
       let age = 0;
       try { age = Date.now() - fs.statSync(ici).mtimeMs; } catch (e) { continue; }
       if (age < 3600 * 1000) continue;
@@ -142,4 +188,4 @@ function nettoyer(racine, cleGardee) {
   return partis;
 }
 
-module.exports = { NE_PAS_COPIER, COMPLETE, ENV_PARTAGE, aCopier, cleDeVersion, doitCopier, lanceeDepuisUnPartage, prete, copier, nettoyer };
+module.exports = { NE_PAS_COPIER, COMPLETE, ENV_PARTAGE, VERROU, prendreLaMain, rendreLaMain, copieEnCours, attendreLaCopie, aCopier, cleDeVersion, doitCopier, lanceeDepuisUnPartage, prete, copier, nettoyer };

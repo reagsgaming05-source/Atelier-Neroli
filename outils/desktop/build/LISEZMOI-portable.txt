@@ -72,8 +72,10 @@ tout le monde lance la nouvelle version au démarrage suivant, sans rien réinst
 La première fois qu'une version est ouverte depuis le serveur, elle met un peu plus
 longtemps à apparaître (souvent une dizaine de secondes, jusqu'à une minute sur un réseau
 lent) : le programme se recopie sur le poste, dans %LOCALAPPDATA%\BlonayPDF\programme,
-une fois par version. Ne double-cliquez pas une seconde fois : elle arrive. Les fois
-suivantes, elle s'ouvre directement.
+une fois par version. Pendant ce temps, une petite fenêtre « Préparation de Blonay PDF
+sur ce poste… » reste affichée ; elle se ferme quand l'application est là. Un clic de
+plus ne relance pas la copie : il attend la première. Les fois suivantes, elle s'ouvre
+directement.
 C'est nécessaire : la protection qui isole chaque document (le « bac à sable ») ne
 peut pas démarrer depuis un dossier réseau. Vos données, elles, restent sur le serveur.
 

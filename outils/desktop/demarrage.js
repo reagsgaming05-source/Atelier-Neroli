@@ -12,7 +12,7 @@ const path = require('path');
 const fs = require('fs');
 const { spawn, execFileSync } = require('child_process');
 const { cheminReseau, lecteurADemander } = require('./ou-ranger');
-const { doitCopier, cleDeVersion, prete, copier, nettoyer, ENV_PARTAGE } = require('./copie-locale');
+const { doitCopier, cleDeVersion, prete, copier, nettoyer, prendreLaMain, rendreLaMain, attendreLaCopie, ENV_PARTAGE } = require('./copie-locale');
 
 const DOSSIER = path.dirname(process.execPath);
 
@@ -33,6 +33,18 @@ function versionPosee() {
     try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { /* suivante */ }
   }
   return null;
+}
+
+// Pendant la copie, rien de Chromium ne peut s'afficher (pas de bac à sable
+// depuis le partage) : le petit Ouvrir-les-PDF.exe, posé à côté, montre une
+// fenêtre « Préparation de Blonay PDF… » qui se ferme d'elle-même quand
+// l'application est là. Sans lui, la copie se fait quand même, en silence.
+function montrerLaPreparation(dossierCopie) {
+  const petit = path.join(DOSSIER, 'Ouvrir-les-PDF.exe');
+  try {
+    if (!fs.existsSync(petit)) return;
+    spawn(petit, ['--preparation', dossierCopie], { detached: true, stdio: 'ignore' }).unref();
+  } catch (e) { /* la copie se fait sans fenêtre */ }
 }
 
 function lancerDepuisLaCopie() {
@@ -56,10 +68,26 @@ function lancerDepuisLaCopie() {
   // Tout se fait avant que Chromium ne démarre : sans fenêtre ni processus
   // GPU, ce processus-là n'a pas besoin du bac à sable qui ne peut pas
   // démarrer depuis un partage. La première ouverture d'une version prend donc
-  // quelques secondes de plus, sans rien afficher ; les suivantes partent tout
+  // quelques secondes de plus (jusqu'à une minute sur un réseau lent), sous la
+  // fenêtre « Préparation » d'Ouvrir-les-PDF.exe ; les suivantes partent tout
   // de suite.
   try {
-    partir(prete(racine, cle) ? path.join(racine, cle) : copier(DOSSIER, racine, cle));
+    const ici = path.join(racine, cle);
+    if (prete(racine, cle)) { partir(ici); return; }
+    // Une seule copie à la fois sur le poste : un double-clic de plus pendant
+    // qu'elle se fait l'attend, puis ouvre son document, au lieu d'en lancer
+    // une seconde (voir prendreLaMain).
+    for (let tour = 0; tour < 2; tour++) {
+      if (prendreLaMain(racine, cle)) {
+        montrerLaPreparation(ici);
+        let fait;
+        try { fait = copier(DOSSIER, racine, cle); } finally { rendreLaMain(racine, cle); }
+        partir(fait);
+        return;
+      }
+      if (attendreLaCopie(racine, cle)) { partir(ici); return; }
+    }
+    partir(copier(DOSSIER, racine, cle));
   } catch (e) {
     // Une boîte de Windows a besoin de Chromium : on la montre sans bac à
     // sable, ce processus n'ouvrant aucune page.
