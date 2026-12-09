@@ -34,6 +34,7 @@ const { MARQUEUR, COMPTES, cheminReseau, lecteurADemander, ouRanger, nomDeDossie
 const { FICHE, sceller, verifier, protege, motDePasseAcceptable } = require('./comptes');
 const { miseAJourPosee, peutEcrireDans, quoiFaire, poserLeJeton, retirerLeJeton, autresPostes, nettoyerLesJetons } = require('./version-posee');
 const { registre, refusEcriture } = require('./ecriture-permise');
+const { lanceeDepuisUnPartage } = require('./copie-locale');
 const { optionsImpression, commandeProprietes } = require('./impression');
 // Les fichiers que l'application a elle-même ouverts ou enregistrés : les seuls
 // qu'« Enregistrer » peut réécrire (voir ecriture-permise.js).
@@ -145,6 +146,10 @@ function comptesConnus() {
 // BLONAY_RESEAU : pour éprouver ce chemin ailleurs que sur un vrai partage.
 function surLeReseau() {
   if (process.env.BLONAY_RESEAU) return process.env.BLONAY_RESEAU !== '0';
+  // Lancée par sa copie sur le poste : le lanceur (demarrage.js ou
+  // Ouvrir-les-PDF.exe) ne la donne que pour un partage. Inutile de redemander
+  // à Windows, ce qui coûtait jusqu'à quelques secondes à chaque double-clic.
+  if (lanceeDepuisUnPartage(process.env)) return true;
   if (cheminReseau(PORTABLE_DIR)) return true;
   if (process.platform !== 'win32') return false;
   // Le disque système n'est jamais un lecteur réseau : inutile de demander.

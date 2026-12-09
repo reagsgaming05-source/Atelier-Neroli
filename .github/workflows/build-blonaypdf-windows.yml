@@ -113,6 +113,12 @@ jobs:
           # est plus recent que ce qui tourne. Sans elle, la mise a jour ne se
           # proposerait jamais (maj-test.js tombe alors).
           Copy-Item construction.json dist\BlonayPDF\version.json
+          # Le petit lanceur a choisir comme application par defaut pour les PDF
+          # quand le dossier est sur un serveur (lanceur\Ouvrir-les-PDF.cs) :
+          # compile avec le csc du .NET Framework 4, present sur tout Windows.
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe /optimize+ /win32icon:build\icon.ico /reference:System.Windows.Forms.dll /out:dist\BlonayPDF\Ouvrir-les-PDF.exe lanceur\Ouvrir-les-PDF.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Ouvrir-les-PDF.exe ne compile pas' }
           Get-ChildItem dist\BlonayPDF | Select-Object Name, Length
 
       - name: Test de fumée de l'exécutable (fenêtre, menu, ouverture d'un PDF, imprimantes, export)
@@ -170,6 +176,59 @@ jobs:
             Start-Process -FilePath 'Z:\BlonayPDF\BlonayPDF.exe'
             $t = & $fenetre 60
             & $dit "depuis une lettre de lecteur (Z:), la fenêtre s'ouvre (en $t s)" ($t -ge 0)
+            & $fermer
+
+            # Le petit lanceur, choisi comme application par defaut pour les PDF :
+            # un double-clic ouvre le document depuis la copie du poste, sans
+            # relancer le gros programme depuis le serveur. Pour le prouver, le
+            # BlonayPDF.exe du partage est mis de cote le temps de l'essai.
+            $docs = Join-Path $env:RUNNER_TEMP 'docs-lanceur'
+            New-Item -ItemType Directory $docs -Force | Out-Null
+            $pdfMin = "%PDF-1.4`n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj`n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj`n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj`ntrailer<</Root 1 0 R>>`n%%EOF`n"
+            $doc1 = Join-Path $docs 'premier courrier.pdf'; Set-Content $doc1 $pdfMin -NoNewline
+            $doc2 = Join-Path $docs 'second courrier.pdf'; Set-Content $doc2 $pdfMin -NoNewline
+            $recent = {
+              param($nom, $secondes)
+              for ($i = 0; $i -lt $secondes; $i++) {
+                $f = @(Get-ChildItem (Join-Path $partage 'data'), (Join-Path $env:APPDATA 'BlonayPDF'), (Join-Path $env:APPDATA 'blonay-pdf-desktop') -Recurse -Filter recents.json -ErrorAction SilentlyContinue)
+                if ($f | Where-Object { (Get-Content $_.FullName -Raw) -match [regex]::Escape($nom) }) { return $i }
+                Start-Sleep -Seconds 1
+              }
+              return -1
+            }
+            $lanceur = Join-Path $partage 'Ouvrir-les-PDF.exe'
+            & $dit 'le petit lanceur est dans le dossier, et petit' ((Test-Path $lanceur) -and (Get-Item $lanceur).Length -lt 200KB)
+            # Partage inscriptible par tous : l'application y demanderait un
+            # compte avant d'ouvrir quoi que ce soit. Le marqueur range les
+            # donnees dans le profil Windows, comme sur un partage en lecture seule.
+            Set-Content (Join-Path $partage 'donnees-par-utilisateur.txt') 'essai'
+            $gros = Join-Path $partage 'BlonayPDF.exe'
+            Rename-Item $gros 'BlonayPDF.exe.de-cote'
+            try {
+              $chrono = [Diagnostics.Stopwatch]::StartNew()
+              Start-Process -FilePath $lanceur -ArgumentList ('"' + $doc1 + '"')
+              $t = & $fenetre 60
+              & $dit "double-clic par le petit lanceur : la fenêtre s'ouvre depuis la copie du poste (en $t s)" ($t -ge 0)
+              $t = & $recent 'premier courrier.pdf' 30
+              & $dit "le document double-cliqué est ouvert ($([math]::Round($chrono.Elapsed.TotalSeconds, 1)) s en tout)" ($t -ge 0)
+              $chrono.Restart()
+              Start-Process -FilePath $lanceur -ArgumentList ('"' + $doc2 + '"')
+              $t = & $recent 'second courrier.pdf' 30
+              & $dit "application déjà ouverte : le second PDF lui est passé ($([math]::Round($chrono.Elapsed.TotalSeconds, 1)) s)" ($t -ge 0)
+              & $dit 'une seule application : la seconde ouverture a rendu la main' (@(Get-Process BlonayPDF | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -ExpandProperty Path -Unique).Count -eq 1)
+            } finally {
+              & $fermer
+              Rename-Item (Join-Path $partage 'BlonayPDF.exe.de-cote') 'BlonayPDF.exe'
+            }
+
+            # Sans copie sur le poste (premier lancement, ou nouvelle version
+            # posee) : le lanceur passe par le programme du partage, qui recopie.
+            Remove-Item $programme -Recurse -Force
+            Start-Process -FilePath $lanceur -ArgumentList ('"' + $doc1 + '"')
+            $t = & $fenetre 180
+            & $dit "sans copie sur le poste, le petit lanceur passe par le serveur et la fenêtre s'ouvre (en $t s)" ($t -ge 0)
+            & $dit 'la copie a été refaite' (@(Get-ChildItem $programme -Directory | Where-Object { Test-Path (Join-Path $_.FullName '.copie-complete') }).Count -eq 1)
+            Remove-Item (Join-Path $partage 'donnees-par-utilisateur.txt') -Force
           } catch {
             Write-Host '--- diagnostic ---'
             Get-ChildItem $programme -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 40 FullName, Length | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
@@ -184,6 +243,8 @@ jobs:
           } finally {
             & $fermer
             net use Z: /delete /y 2>$null | Out-Null
+            Remove-Item dist\BlonayPDF\donnees-par-utilisateur.txt -Force -ErrorAction SilentlyContinue
+            if (Test-Path dist\BlonayPDF\BlonayPDF.exe.de-cote) { Rename-Item dist\BlonayPDF\BlonayPDF.exe.de-cote 'BlonayPDF.exe' }
             Remove-SmbShare -Name blonay -Force
             Remove-Item dist\BlonayPDF\data -Recurse -Force -ErrorAction SilentlyContinue
           }

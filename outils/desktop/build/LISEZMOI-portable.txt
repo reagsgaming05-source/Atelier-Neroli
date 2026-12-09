@@ -77,6 +77,22 @@ suivantes, elle s'ouvre directement.
 C'est nécessaire : la protection qui isole chaque document (le « bac à sable ») ne
 peut pas démarrer depuis un dossier réseau. Vos données, elles, restent sur le serveur.
 
+OUVRIR LES PDF PAR DOUBLE-CLIC, DEPUIS LE SERVEUR
+Pour que vos PDF s'ouvrent dans Blonay PDF d'un double-clic, choisissez comme
+application par défaut le petit fichier Ouvrir-les-PDF.exe du dossier, et non
+BlonayPDF.exe. Chaque personne le fait une fois, sur son poste :
+  1. clic droit sur un PDF › Ouvrir avec › Choisir une autre application ;
+  2. tout en bas : « Choisir une application sur votre PC » (ou « Rechercher une autre
+     application sur ce PC ») ;
+  3. allez dans le dossier de Blonay PDF sur le serveur, choisissez Ouvrir-les-PDF.exe ;
+  4. cochez « Toujours », ou cliquez sur « Toujours ».
+Pourquoi : BlonayPDF.exe pèse plus de 150 Mo. Choisi comme application par défaut, il
+était relancé en entier depuis le serveur à chaque double-clic, rien que pour passer la
+main à la copie du poste : c'est ce qui rendait l'ouverture si lente. Ouvrir-les-PDF.exe
+pèse quelques kilo-octets et ouvre directement la copie du poste. Après une mise à jour
+posée sur le serveur, le premier double-clic passe une fois par le serveur pour recopier
+la nouvelle version, puis tout redevient rapide. Il n'écrit rien, ni registre ni fichier.
+
 Dans ce cas, chacun garde ses propres données : ses tampons, sa signature mémorisée, ses
 récents et son travail mis de côté vont dans son profil Windows, que le système protège
 des autres comptes. Personne ne peut donc reposer la signature d'un collègue ni lire les

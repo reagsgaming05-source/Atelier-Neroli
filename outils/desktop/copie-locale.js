@@ -67,6 +67,17 @@ function doitCopier({ empaquetee, plateforme, env, surLeReseau }) {
   return !!surLeReseau();
 }
 
+/**
+ * La copie a été lancée pour un partage : le lanceur (demarrage.js, ou le petit
+ * Ouvrir-les-PDF.exe) ne lui passe le chemin du partage que dans ce cas. Elle
+ * n'a donc pas à redemander à Windows si son dossier est sur le réseau
+ * (« net use », jusqu'à quelques secondes à chaque double-clic). Le dossier
+ * d'essai des tests (BLONAY_DOSSIER_APP) garde la main.
+ */
+function lanceeDepuisUnPartage(env) {
+  return !!(env && env[ENV_PARTAGE] && !env.BLONAY_DOSSIER_APP);
+}
+
 const cible = (racine, cle) => path.join(racine, cle);
 const prete = (racine, cle) => fs.existsSync(path.join(cible(racine, cle), COMPLETE));
 
@@ -131,4 +142,4 @@ function nettoyer(racine, cleGardee) {
   return partis;
 }
 
-module.exports = { NE_PAS_COPIER, COMPLETE, ENV_PARTAGE, aCopier, cleDeVersion, doitCopier, prete, copier, nettoyer };
+module.exports = { NE_PAS_COPIER, COMPLETE, ENV_PARTAGE, aCopier, cleDeVersion, doitCopier, lanceeDepuisUnPartage, prete, copier, nettoyer };

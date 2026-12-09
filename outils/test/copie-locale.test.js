@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { aCopier, cleDeVersion, doitCopier, prete, copier, nettoyer, COMPLETE, ENV_PARTAGE } = require('../desktop/copie-locale.js');
+const { aCopier, cleDeVersion, doitCopier, lanceeDepuisUnPartage, prete, copier, nettoyer, COMPLETE, ENV_PARTAGE } = require('../desktop/copie-locale.js');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'blonay-copie-'));
 const poser = (d, nom, contenu) => { const c = path.join(d, nom); fs.mkdirSync(path.dirname(c), { recursive: true }); fs.writeFileSync(c, contenu); return c; };
@@ -102,4 +102,29 @@ test('les copies des versions précédentes sont retirées, pas celle d\'aujourd
     'une copie en cours sur un autre lancement n\'est pas touchée');
   assert.ok(fs.existsSync(enCours));
   assert.equal(nettoyer(path.join(racine, 'absent'), 'x'), 0);
+});
+
+test('lancée par sa copie pour un partage, l\'application ne redemande pas à Windows si elle est sur le réseau', () => {
+  assert.equal(lanceeDepuisUnPartage({ [ENV_PARTAGE]: 'Z:\\BlonayPDF' }), true, 'pas de « net use » à chaque double-clic');
+  assert.equal(lanceeDepuisUnPartage({}), false);
+  assert.equal(lanceeDepuisUnPartage({ [ENV_PARTAGE]: 'Z:\\BlonayPDF', BLONAY_DOSSIER_APP: 'C:\\essai' }), false, 'le dossier d\'essai des tests garde la main');
+});
+
+// Ouvrir-les-PDF.exe (le petit lanceur à choisir comme application par défaut)
+// doit trouver la copie là où demarrage.js la range, sous le même nom, et la
+// lancer comme lui. Son lancement réel est joué par la CI Windows ; ici, on
+// vérifie qu'il ne s'écarte pas de copie-locale.js.
+test('le petit lanceur cherche la copie au même endroit et sous le même nom que demarrage.js', () => {
+  const cs = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'lanceur', 'Ouvrir-les-PDF.cs'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'copie-locale.js'), 'utf8');
+  assert.ok(cs.includes('"' + ENV_PARTAGE + '"'), 'le chemin du partage passe par la même variable');
+  assert.ok(cs.includes('"' + COMPLETE + '"'), 'une copie n\'est prise que complète');
+  assert.ok(cs.includes('"BlonayPDF"') && cs.includes('"programme"') && cs.includes('"LOCALAPPDATA"'));
+  assert.ok(cs.includes('"version.json"'), 'la même fiche de version que demarrage.js');
+  assert.ok(js.includes("replace(/[^0-9A-Za-z]+/g, '').slice(0, 24)") && cs.includes('"[^0-9A-Za-z]+"') && cs.includes('t.Length > 24'),
+    'le même nettoyage du nom de version');
+  assert.ok(cs.includes('Propre(commit) + "-" + Propre(date)'), 'commit, tiret, date : comme cleDeVersion');
+  assert.equal(cleDeVersion({ commit: 'abc1234', date: '2026-12-04T08:00:00.000Z' }), 'abc1234-20261204T080000000Z');
+  assert.ok(/SurLeReseau\(dossier\) \? CleDeVersion/.test(cs), 'la copie ne sert que lancée depuis un partage');
+  assert.ok(!/Registry|WebClient|HttpClient|Socket/.test(cs), 'ni registre ni réseau');
 });

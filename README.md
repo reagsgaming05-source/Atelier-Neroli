@@ -310,6 +310,22 @@ version rouverte depuis une nouvelle copie, ancienne copie retirée, données du
 intactes. Conséquence pour le service informatique : la règle d'exécution doit
 couvrir aussi `%LOCALAPPDATA%\BlonayPDF\programme` (voir la fiche).
 
+**Double-clic sur un PDF depuis un partage : `Ouvrir-les-PDF.exe`.** Choisi comme application
+par défaut, `BlonayPDF.exe` du partage (plus de 150 Mo) était relancé en entier depuis le
+réseau à chaque double-clic, rien que pour passer la main à la copie du poste, puis celle-ci
+redemandait `net use` : plusieurs secondes par document. Le dossier livré contient donc un petit
+lanceur, `Ouvrir-les-PDF.exe` (quelques Ko, source `outils/desktop/lanceur/Ouvrir-les-PDF.cs`,
+compilé par la CI avec le `csc` du .NET Framework 4 présent sur tout Windows), à choisir comme
+application par défaut : il lit `version.json` sur le partage, calcule le même nom de version
+que `cleDeVersion`, et si la copie complète est là, la lance avec le document et
+`BLONAY_DOSSIER_PARTAGE` ; sinon il passe par `BlonayPDF.exe`, qui recopie. La copie lancée
+pour un partage ne redemande plus `net use` (`lanceeDepuisUnPartage`). Il n'écrit rien (ni
+registre ni fichier) et n'ouvre aucune connexion. `outils/test/copie-locale.test.js` vérifie
+qu'il suit les mêmes règles que `copie-locale.js` ; la CI Windows met de côté le
+`BlonayPDF.exe` du partage et vérifie qu'un double-clic par le lanceur ouvre bien le document
+depuis la copie, puis qu'un second PDF est passé à l'application déjà ouverte, puis que sans
+copie le lanceur passe par le serveur.
+
 Pour les mises à jour sur le partage, la personne qui gère vérifie l'empreinte SHA-256 du
 zip (publiée dans la release, `BlonayPDF-windows.zip.sha256.txt`, et relue par la CI après
 envoi), pose le zip à côté de `BlonayPDF.exe` et accepte la mise à jour ; tout le monde a la

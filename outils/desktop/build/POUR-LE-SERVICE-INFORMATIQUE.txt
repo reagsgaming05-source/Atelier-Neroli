@@ -72,7 +72,8 @@ Données
 Un seul exemplaire du dossier, sur un partage interne, que chacun ouvre par un raccourci.
 
   \\serveur\applications\BlonayPDF\        (nom à votre convenance)
-      BlonayPDF.exe, ses bibliothèques, version.json, Mettre-a-jour.cmd, ...
+      BlonayPDF.exe, ses bibliothèques, version.json, Mettre-a-jour.cmd,
+      Ouvrir-les-PDF.exe (petit lanceur pour le double-clic sur un PDF), ...
 
 Droits NTFS / partage
  - Utilisatrices et utilisateurs : Lecture et exécution. Rien d'autre.
@@ -98,8 +99,16 @@ Autoriser l'exécution (AppLocker ou App Control for Business / WDAC)
 Le raccourci
  - Par GPO (Préférences › Paramètres Windows › Raccourcis) vers
    \\serveur\applications\BlonayPDF\BlonayPDF.exe, ou à la main.
- - Facultatif : associer les .pdf à BlonayPDF.exe (fichier d'associations par défaut
-   déployé par GPO).
+ - Facultatif : associer les .pdf à Ouvrir-les-PDF.exe, PAS à BlonayPDF.exe. Associé
+   au double-clic, BlonayPDF.exe (plus de 150 Mo) serait relancé en entier depuis le
+   partage à chaque document, rien que pour passer la main à la copie du poste : très
+   lent. Ouvrir-les-PDF.exe (quelques Ko, .NET Framework 4, sans signature comme le
+   reste) lit version.json sur le partage et ouvre directement la copie du poste de
+   cette version ; à défaut (première fois, nouvelle version), il passe par
+   BlonayPDF.exe. Il n'écrit ni registre ni fichier et n'ouvre aucune connexion.
+   Chacun peut le choisir lui-même (Ouvrir avec › Choisir une application sur votre PC),
+   ou vous pouvez le déployer par un fichier d'associations par défaut (GPO). La règle
+   d'exécution du partage le couvre déjà.
 
 Pourquoi c'est la façon la plus simple
  - Une mise à jour = remplacer un dossier, une fois, pour tout le monde (point 5) ;
