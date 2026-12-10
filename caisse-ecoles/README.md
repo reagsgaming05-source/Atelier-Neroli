@@ -444,9 +444,14 @@ partage où d'autres écrivent (collègues, copieur). Ce qui en vient est donc t
   puis un script simulé dans la page, qui ne doit ni s'exécuter ni lire un fichier du disque.
   Chaque garde a été cassée exprès pour vérifier qu'un test s'en aperçoit.
 
-**Les autres programmes du poste.** Décompte DGEO n'écoute que `127.0.0.1`. Sa passerelle
-(`desktop/dgeo-proxy.js`) exige un jeton tiré au hasard à chaque lancement et refuse tout autre
-nom d'hôte que le sien : une page web ouverte dans le navigateur du poste ne peut pas l'atteindre.
+**Les autres programmes du poste.** Décompte DGEO n'écoute que `127.0.0.1`, ne répond que sous
+le nom de ce poste et, lancé par Compta Blonay, exige le jeton que celui-ci tire au hasard à
+chaque lancement : ni un autre programme, ni une page web ouverte dans le navigateur du poste ne
+peuvent l'atteindre. Sa passerelle (`desktop/dgeo-proxy.js`) applique les mêmes règles. Et le jeton
+n'est présenté qu'à qui a prouvé le connaître déjà : Compta Blonay choisit un port puis lance
+Décompte DGEO dessus, et un autre programme aurait pu prendre ce port entre-temps. Il envoie donc
+d'abord un défi, auquel seul le vrai Décompte DGEO sait répondre (`estNotreDgeo`) ; de son côté,
+Décompte DGEO ne démarre pas ailleurs si son port est pris.
 Ce jeton n'accompagne que les demandes de la page de Décompte DGEO elle-même et, pour la page de
 la caisse, la seule chose qu'elle y prend : l'image d'une page de dossier (`jetonPourDgeo`).
 

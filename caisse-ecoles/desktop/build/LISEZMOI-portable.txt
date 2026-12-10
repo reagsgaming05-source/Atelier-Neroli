@@ -256,8 +256,9 @@ Ce texte se rouvre à tout moment dans Compta Blonay : menu Aide → « Mode d'e
     (« Utiliser sur ce PC… »), adresse sous les yeux, et pour un seul usage. Personne ne
     peut, en modifiant un fichier du partage, faire lire à vos PC les documents d'un autre
     dossier ni les faire ranger ailleurs.
-  - Décompte DGEO n'écoute que le PC lui-même (127.0.0.1), et sa passerelle ne répond qu'à
-    Compta Blonay : un autre programme du PC est refusé.
+  - Décompte DGEO n'écoute que le PC lui-même (127.0.0.1) et ne répond qu'à Compta Blonay,
+    qui vérifie d'abord que c'est bien lui : un autre programme du PC est refusé. Ce qu'il lit
+    dans un PDF est écrit dans le classeur Excel comme du texte, jamais comme une formule.
 
   Ce qui dépend du serveur de l'école (à régler une fois avec le service informatique) :
 

@@ -7,6 +7,7 @@
  */
 const http = require('http');
 const fs = require('fs');
+const crypto = require('crypto');
 
 /** Découpe un corps multipart/form-data : { boundary, parts: [{ name, filename, contentType, data }] }. */
 function parseMultipart(body, contentType) {
@@ -247,4 +248,44 @@ function startProxy(opts) {
   });
 }
 
-module.exports = { startProxy, parseMultipart, buildMultipart, summarizeAnalysis };
+/*
+ * Est-ce bien NOTRE Décompte DGEO qui répond à cette adresse ?
+ *
+ * Compta Blonay choisit un port libre, puis lance Décompte DGEO dessus. Entre les deux, un autre
+ * programme du poste a pu prendre ce port : lui présenter le jeton, ce serait le lui donner. On
+ * demande donc d'abord une PREUVE, sans rien présenter : un défi tiré au hasard, auquel seul qui
+ * connaît le jeton sait répondre (HMAC-SHA-256 du défi par le jeton — voir decompte/app.py,
+ * « preuve »). Le jeton ne circule qu'ensuite, vers qui a fait cette preuve.
+ * (Décompte DGEO, de son côté, ne démarre pas ailleurs si son port est pris.)
+ */
+const preuveAttendue = (jeton, defi) => crypto.createHmac('sha256', String(jeton)).update(`sante:${defi}`).digest('hex');
+function estNotreDgeo(url, jeton, delaiMs) {
+  return new Promise((resolve) => {
+    if (!jeton) { resolve(false); return; }
+    const defi = crypto.randomBytes(32).toString('hex');
+    let fini = false;
+    const rendre = (v) => { if (!fini) { fini = true; resolve(v); } };
+    let req;
+    try {
+      // aucun en-tête de notre part : surtout pas le jeton
+      req = http.get(`${String(url).replace(/\/?$/, '/')}api/health?defi=${defi}`, { headers: {} }, (res) => {
+        if (res.statusCode !== 200) { res.resume(); rendre(false); return; }
+        let texte = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => { texte += c; if (texte.length > 4096) { req.destroy(); rendre(false); } });
+        res.on('end', () => {
+          try {
+            const recue = JSON.parse(texte).preuve;
+            const attendue = preuveAttendue(jeton, defi);
+            rendre(typeof recue === 'string' && recue.length === attendue.length && crypto.timingSafeEqual(Buffer.from(recue), Buffer.from(attendue)));
+          } catch (e) { rendre(false); }
+        });
+        res.on('error', () => rendre(false));
+      });
+    } catch (e) { rendre(false); return; }
+    req.on('error', () => rendre(false));
+    req.setTimeout(delaiMs || 2000, () => { req.destroy(); rendre(false); });
+  });
+}
+
+module.exports = { startProxy, parseMultipart, buildMultipart, summarizeAnalysis, estNotreDgeo, preuveAttendue };

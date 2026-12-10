@@ -15,7 +15,6 @@ const { app, BrowserWindow, WebContentsView, Menu, dialog, shell, session, ipcMa
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
-const http = require('http');
 const net = require('net');
 const os = require('os');
 const nativeOcr = require('./native-ocr.js');
@@ -451,14 +450,6 @@ function freePort() {
   });
 }
 
-function httpOk(url) {
-  return new Promise((resolve) => {
-    const req = http.get(url, { headers: { 'X-Compta-Jeton': JETON } }, (res) => { res.resume(); resolve(res.statusCode === 200); });
-    req.on('error', () => resolve(false));
-    req.setTimeout(2000, () => { req.destroy(); resolve(false); });
-  });
-}
-
 async function startDgeo() {
   if (dgeo.status === 'ready') return dgeo.url;
   if (dgeo.starting) return dgeo.starting.catch(() => null); // l'échec est signalé à l'appelant qui a lancé le démarrage
@@ -503,7 +494,8 @@ async function startDgeo() {
     const url = `http://127.0.0.1:${port}/`;
     for (let i = 0; i < 180; i++) {
       if (!dgeo.proc) break;
-      if (await httpOk(url + 'api/health')) {
+      // prêt, ET bien lui : il prouve qu'il connaît le jeton avant qu'on le lui présente (dgeo-proxy.js)
+      if (await dgeoProxy.estNotreDgeo(url, JETON)) {
         // passerelle devant Décompte DGEO : le dossier PDF est nettoyé (pièce comptable retirée) avant l'analyse
         dgeo.target = url;
         try {

@@ -242,6 +242,44 @@ test('un PDF ne peut rien faire exécuter : chaque ouverture interdit l\'évalua
   assert.ok(ouvertures >= 4, 'ouvertures de PDF introuvables');
 });
 
+test('avant de présenter son jeton, Compta Blonay exige de Décompte DGEO la preuve que c\'est bien lui', async () => {
+  const JETON = 'a'.repeat(48);
+  const vus = [];
+  const serveur = (repondre) => new Promise((ok) => { const s = http.createServer((req, res) => { vus.push(req.headers); repondre(req, res); }); s.listen(0, '127.0.0.1', () => ok(s)); });
+  const defiDe = (req) => new URL(req.url, 'http://x').searchParams.get('defi');
+  const json = (res, o) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+  // le vrai : il connaît le jeton, il sait répondre au défi (decompte/app.py, « preuve »)
+  const vrai = await serveur((req, res) => json(res, { preuve: crypto.createHmac('sha256', JETON).update(`sante:${defiDe(req)}`).digest('hex') }));
+  // un autre programme qui a pris le port : il répond « tout va bien », ou n'importe quoi
+  const bavard = await serveur((req, res) => json(res, { version: '1.0', tesseract: true }));
+  const menteur = await serveur((req, res) => json(res, { preuve: 'f'.repeat(64) }));
+  const perroquet = await serveur((req, res) => json(res, { preuve: defiDe(req) }));
+  const refus = await serveur((req, res) => { res.writeHead(403); res.end('non'); });
+  const flot = await serveur((req, res) => { res.writeHead(200); res.end('x'.repeat(100000)); });
+  const muet = await serveur(() => { /* ne répond jamais */ });
+  const u = (s) => `http://127.0.0.1:${s.address().port}/`;
+  try {
+    assert.equal(await X.estNotreDgeo(u(vrai), JETON), true);
+    assert.equal(await X.estNotreDgeo(u(vrai).replace(/\/$/, ''), JETON), true, 'avec ou sans barre finale');
+    assert.equal(await X.estNotreDgeo(u(vrai), 'b'.repeat(48)), false, 'un Décompte DGEO lancé avec un autre jeton n\'est pas le nôtre');
+    for (const [nom, s] of Object.entries({ bavard, menteur, perroquet, refus, flot })) assert.equal(await X.estNotreDgeo(u(s), JETON), false, nom);
+    assert.equal(await X.estNotreDgeo(u(muet), JETON, 300), false, 'sans réponse : pas prêt, pas de jeton');
+    assert.equal(await X.estNotreDgeo('http://127.0.0.1:9/', JETON, 500), false, 'personne à cette adresse');
+    assert.equal(await X.estNotreDgeo(u(vrai), ''), false, 'sans jeton, rien à prouver : jamais « le nôtre »');
+    // à chaque fois un défi neuf, de la forme que Décompte DGEO attend…
+    const defis = vus.map((h, i) => i).length;
+    assert.ok(defis >= 8);
+    // … et le jeton n'a été présenté à personne
+    assert.ok(vus.every((h) => !('x-compta-jeton' in h)), 'le jeton a été envoyé avant la preuve');
+    assert.ok(vus.every((h) => !Object.values(h).some((v) => String(v).includes(JETON))));
+    assert.match(X.preuveAttendue(JETON, '0123456789abcdef'.repeat(2)), /^[0-9a-f]{64}$/);
+  } finally { for (const s of [vrai, bavard, menteur, perroquet, refus, flot, muet]) { s.closeAllConnections && s.closeAllConnections(); s.close(); } }
+  // le programme s'en sert pour dire « prêt », et ne présente plus le jeton de lui-même
+  const main = lireSource('desktop', 'main.js');
+  assert.match(main, /if \(await dgeoProxy\.estNotreDgeo\(url, JETON\)\) \{/);
+  assert.doesNotMatch(main, /headers: \{ 'X-Compta-Jeton': JETON \}/, 'le programme présente encore le jeton sans preuve');
+});
+
 test('une fenêtre ne charge par son adresse que les fichiers du programme, aucun autre fichier du disque', () => {
   const PROG = 'C:\\Users\\x\\AppData\\Local\\ComptaBlonay-programme\\v\\resources\\app.asar';
   for (const u of ['file:///C:/Users/x/AppData/Local/ComptaBlonay-programme/v/resources/app.asar/shell.html',

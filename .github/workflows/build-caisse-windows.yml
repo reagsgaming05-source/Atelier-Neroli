@@ -146,7 +146,7 @@ jobs:
           # GitHub sur la page de la release « windows-latest »). APRÈS UNE NOUVELLE VERSION DE
           # DÉCOMPTE DGEO : remplacer l'empreinte ci-dessous par celle du nouveau zip, dans le même
           # commit que ce qui la motive — c'est voulu : embarquer une autre version est une décision.
-          $attendue = "ae038531947419a42c884840956b9f79873e219b7d4beb8c3281303274b89045" # zip du 04.12.2026
+          $attendue = "2868040922382b21bb2874c4b8b54a08c3962725c9819c76913168a1ae53f022" # zip du 10.12.2026 (Décompte DGEO, commit 4555830)
           $lue = (Get-FileHash decompte.zip -Algorithm SHA256).Hash.ToLower()
           if ($lue -ne $attendue) { throw "Empreinte inattendue pour le zip de Décompte DGEO : $lue (attendue : $attendue). Une autre version a été publiée : vérifiez-la, puis inscrivez son empreinte ici." }
           Write-Host "empreinte vérifiée : decompte.zip"
