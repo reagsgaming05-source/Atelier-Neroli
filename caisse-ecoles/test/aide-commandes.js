@@ -350,6 +350,14 @@ const PDF = Buffer.from('%PDF-1.4 essai');
     r.liens.reception = await appeler('reception:lire', 'lien');
     r.liens.enregistrement = String(enregistre).slice(0, 60);
     r.liens.ciblesIntactes = fs.readFileSync(cibleCopie, 'utf8') === 'INTACT' && fs.readFileSync(cibleTravail, 'utf8') === 'INTACT' && fs.readFileSync(secret, 'utf8') === '{"secret":1}';
+    // la copie de la veille seule (pas de fichier de travail piégé) : l'enregistrement passe, et la
+    // copie n'est pas écrite à travers le lien — ce qu'il désigne reste intact
+    fs.mkdirSync(path.join(donnees, 'caisse', '2033'), { recursive: true });
+    fs.writeFileSync(path.join(donnees, 'caisse', '2033', 'registre.json'), '{"annee":2033}');
+    const cibleVeille = path.join(etranger, 'veille.json'); fs.writeFileSync(cibleVeille, 'INTACT');
+    fs.symlinkSync(cibleVeille, path.join(donnees, 'caisse', '2033', 'registre.bak.json'));
+    const enregistre33 = await appeler('files:save', 2033, '{"annee":2033,"n":1}', '{"annee":2033}');
+    r.liens.veille = { enregistre: !/^REFUS: /.test(String(enregistre33)) && fs.readFileSync(path.join(donnees, 'caisse', '2033', 'registre.json'), 'utf8') === '{"annee":2033,"n":1}', cibleIntacte: fs.readFileSync(cibleVeille, 'utf8') === 'INTACT' };
     // la fiche d'un document en attente, remplacée par un lien : rien d'elle n'arrive à la page
     fs.symlinkSync(secret, path.join(donnees, 'caisse', 'reception', 'lien', 'fiche.json'));
     const vue = (await appeler('reception:liste')).find((x) => x.id === 'lien');
@@ -363,6 +371,16 @@ const PDF = Buffer.from('%PDF-1.4 essai');
   fs.writeFileSync(path.join(rec, 'vrai', 'fiche.json'), JSON.stringify({ id: 'autre', nom: 'x' }));
   fs.writeFileSync(path.join(rec, 'autre', 'fiche.json'), JSON.stringify(['pas', 'une', 'fiche']));
   r.reception = (await appeler('reception:liste')).map((x) => x.id).sort();
+  // la page ne reçoit d'une fiche que des champs connus, chacun de son type — pas ce qu'on y a écrit
+  fs.mkdirSync(path.join(rec, 'piegee'), { recursive: true });
+  fs.writeFileSync(path.join(rec, 'piegee', 'fiche.json'), JSON.stringify({ etat: 'constructor', classe: '"><img src=x onerror=alert(1)>', texte: '<b>', source: ['x'], pages: '<i>', marque: { annee: '2026', id: '../x' }, piece: { no: '<script>', libelle: { a: 1 }, montant: '1e309' } }));
+  const piegee = (await appeler('reception:liste')).find((x) => x.id === 'piegee');
+  r.ficheTypee = { etat: piegee.etat, cles: Object.keys(piegee).sort().join(','), marque: piegee.marque, pages: piegee.pages, source: piegee.source, piece: piegee.piece && { no: piegee.piece.no, libelle: piegee.piece.libelle, montant: piegee.piece.montant } };
+  // … et ce que la page dépose est écrit sous la même forme
+  await appeler('reception:deposer', 'deposee', { etat: 'valueOf', classe: 'x', marque: { annee: 2026, id: 'p1' }, piece: { no: 3, libelle: 'ok', montant: 2 } }, new Uint8Array([37, 80, 68, 70]));
+  const ecrite = JSON.parse(fs.readFileSync(path.join(rec, 'deposee', 'fiche.json'), 'utf8'));
+  r.ficheEcrite = { etat: ecrite.etat, classe: 'classe' in ecrite, marque: ecrite.marque, no: ecrite.piece && ecrite.piece.no };
+  fs.rmSync(path.join(rec, 'piegee'), { recursive: true, force: true }); fs.rmSync(path.join(rec, 'deposee'), { recursive: true, force: true });
 
   // ---- 10. le fichier de suivi : une ligne par événement
   const suivi = fs.readFileSync(path.join(profil, 'caisse.log'), 'utf8');

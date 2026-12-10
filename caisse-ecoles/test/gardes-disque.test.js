@@ -140,11 +140,15 @@ test('un lien posé à la place d\'un fichier de la caisse n\'est ni lu, ni suiv
   assert.equal(r.liens.registre, null, 'un registre qui est un lien vers un fichier d\'ailleurs a été lu');
   assert.equal(r.liens.reception, null, 'un document en attente qui est un lien a été lu');
   assert.equal(r.liens.fiche, true, 'la fiche d\'un document en attente a été lue à travers un lien');
+  assert.deepEqual(r.liens.veille, { enregistre: true, cibleIntacte: true }, 'la copie de la veille a été écrite à travers un lien (ou l\'enregistrement a échoué)');
   assert.equal(r.liens.ciblesIntactes, true, 'la copie de la veille ou le fichier de travail ont écrit à travers un lien');
 });
 
 test('la réception : l\'identifiant d\'un document est celui de son dossier, pas celui que sa fiche prétend', () => {
   assert.deepEqual(r.reception, ['autre', 'vrai']);
+  // une fiche écrite par n'importe qui dans le partage : la page n'en reçoit que la forme
+  assert.deepEqual(r.ficheTypee, { etat: 'sans-marque', cles: 'echec,etat,id,marque,pages,piece,rang,recuLe,registreAbsent,source,surTotal', marque: null, pages: 1, source: '', piece: { no: null, libelle: '', montant: 0 } });
+  assert.deepEqual(r.ficheEcrite, { etat: 'sans-marque', classe: false, marque: { annee: 2026, id: 'p1' }, no: 3 });
 });
 
 test('le fichier de suivi garde une ligne par événement, et note ce qui a été accepté sur le poste', () => {

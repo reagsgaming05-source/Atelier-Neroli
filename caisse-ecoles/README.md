@@ -345,15 +345,24 @@ dans `desktop/main.js`), chacune suffisante si une autre cédait :
    synchronisation, vérifications) sont éteints ;
 2. posés avant la première fenêtre : le correcteur d'orthographe éteint, sans aucune langue (il
    allait chercher son dictionnaire chez Google au premier lancement), et un filtre sur chaque
-   requête des fenêtres — seuls passent les fichiers de ce poste, les données en mémoire et les
-   serveurs locaux (Décompte DGEO et sa passerelle). `file://serveur/partage/…` est refusé aussi :
-   il ferait ouvrir à Windows une session sur un serveur choisi par un document ;
+   requête des fenêtres — seuls passent les fichiers **du programme**, les données en mémoire et
+   les serveurs locaux (Décompte DGEO et sa passerelle). `file://serveur/partage/…` est refusé :
+   il ferait ouvrir à Windows une session sur un serveur choisi par un document. Et un autre
+   fichier du disque aussi (`fichierDuProgramme`) : dans Electron, une page ouverte depuis un
+   fichier peut en afficher d'autres dans une fenêtre et les lire — vérifié ici, puis fermé ;
 3. aucun lien n'est confié au navigateur du poste, aucune navigation ne quitte les deux pages,
-   aucune permission (caméra, micro, position, notifications…) n'est accordée.
+   aucune permission (caméra, micro, position, notifications…) n'est accordée. La page de la
+   caisse n'ouvre qu'une fenêtre vide qu'elle remplit ou un document fabriqué en mémoire ; une
+   telle fenêtre ne mène nulle part et n'en ouvre aucune autre.
 
 La page porte en plus une politique de contenu (`Content-Security-Policy` dans `src/index.html`) :
 `default-src 'none'`, aucune adresse hors `127.0.0.1`, pas d'`eval`. Elle vaut aussi pour le
-fichier HTML seul ouvert dans un navigateur.
+fichier HTML seul ouvert dans un navigateur. Et **la page n'exécute que ses propres scripts** :
+`build.js` inscrit dans cette politique l'empreinte SHA-256 de chacun, et refuse de construire une
+page dont un script n'aurait pas la sienne. Du code arrivé autrement — un `onerror=`, un lien
+`javascript:`, un cadre `srcdoc` glissés dans un texte que la page affiche — n'a pas d'empreinte :
+il ne s'exécute pas. Une erreur d'échappement dans la page reste donc un défaut d'affichage, pas
+une prise de contrôle.
 
 **La preuve, à chaque version.** Le test de fumée (`desktop/smoke-test.js`) lance la vraie
 application avec `--log-net-log`, s'en sert de bout en bout (saisie, scans, OCR, Décompte DGEO,
@@ -388,19 +397,32 @@ partage où d'autres écrivent (collègues, copieur). Ce qui en vient est donc t
   accepté sur ce PC à la demande de la personne (« Utiliser sur ce PC… » : le programme pose alors
   la question, adresse en entier, non par défaut). L'accord vaut pour un usage — ranger la caisse
   n'autorise pas à y prendre des scans — et pour cette adresse exacte ; il est gardé dans un
-  fichier propre au poste (`%LOCALAPPDATA%\ComptaBlonay-poste`), jamais sur le partage, et tombe
-  dès que le dossier est remplacé ou oublié (une panne du serveur ne fait rien oublier). Une
+  fichier propre au poste (`%LOCALAPPDATA%\ComptaBlonay-poste`), jamais sur le partage. Il ne
+  tombe que si ce PC choisit autre chose ou l'oublie : ni une panne du serveur, ni un fichier de
+  réglages vidé ou réécrit par quelqu'un d'autre ne font rien oublier à un PC — tant que le
+  réglage commun désigne autre chose, ce PC ne suit simplement plus rien. La question rappelle le
+  dossier utilisé jusque-là, et prévient quand le serveur n'a encore jamais servi sur ce PC. Une
   adresse n'est même proposée que si elle se vérifie « lettre pour lettre » (`cheminNet`) :
   entière, sans « .. », sans caractère invisible ni espace spéciale, sans lettre d'un autre
   alphabet, sans piège de Windows (flux cachés, périphériques, WebDAV, ce PC sous un autre nom),
   240 caractères au plus. Et la clé sous laquelle un accord est gardé n'est pas plus lâche que
-  l'adresse : un dossier « jumeau » au nom presque identique n'est pas pris pour le dossier accepté.
+  l'adresse : un dossier « jumeau » au nom presque identique (une espace, la casse d'une lettre)
+  n'est pas pris pour le dossier accepté.
   Sans cela, qui peut écrire ce fichier faisait lire — et déplacer — par chaque PC les PDF de
   n'importe quel dossier, et les faisait ranger où il voulait ;
 - un classeur de décompte ne s'ouvre que s'il est un `.xlsx` ordinaire, rangé dans la caisse ou
   enregistré depuis ce PC ; le lecteur Tesseract ne reçoit de la page qu'une langue installée ;
-- `registre.json` est normalisé à la lecture (identifiants, dates, genres de fichier) : ce qu'il
-  contient n'arrive jamais tel quel dans la page ;
+- `registre.json` est normalisé à la lecture (identifiants, dates, genres de fichier, champs de
+  texte ramenés à du texte) : ce qu'il contient n'arrive jamais tel quel dans la page. Le fichier
+  rangé sous une année est le journal de cette année : s'il en déclare une autre, il n'est pas
+  ouvert (enregistré, il serait parti dans l'autre année) ;
+- la fiche d'un document en attente (`reception/<id>/fiche.json`) n'arrive à la page que ramenée
+  à sa forme (`ficheReception` : champs connus, typés). Et elle ne fait pas foi : la pièce montrée,
+  confirmée et nommée dans les messages est celle que **le journal** donne pour la marque du scan,
+  relue au moment d'agir. « Joindre tout seul » ne remplace jamais un scan signé déjà en place ;
+- aucun fichier de la caisse n'est lu, écrit ni copié à travers un lien posé à sa place ;
+- les pages recopiées d'un PDF reçu (dans « Pièces caisse », un dossier remis à Décompte DGEO, un
+  document découpé d'une pile) perdent leurs liens et leurs actions (`pdfpiece.js`, `neutraliser`) ;
 - `vocabulaire-noms.js` est lu comme des données (`JSON.parse` sur l'objet qu'il contient),
   jamais exécuté ;
 - les PDF sont ouverts avec `isEvalSupported: false` (pdf.js 3.11, CVE-2024-4367), et la
@@ -409,11 +431,20 @@ partage où d'autres écrivent (collègues, copieur). Ce qui en vient est donc t
   charge `desktop/main.js` avec un faux module Electron et tente ce qu'une page trompée ou un
   fichier falsifié sur le partage tenteraient (réglages, programme à la place d'un PDF, script à
   la place d'un dossier, lien, classeur à macros) ; le test de fumée refait les mêmes tentatives
-  depuis la page de l'application lancée.
+  depuis la page de l'application lancée ;
+- et elles sont éprouvées à l'aveugle : `test/hasard-commandes.test.js` envoie au vrai programme
+  des milliers de demandes tirées au hasard (graines fixes, donc rejouables), sous un espion posé
+  sur le disque, les programmes lancés et le réseau — la page trompée, puis le partage falsifié
+  sans que le PC n'accepte rien, puis le même une fois un dossier légitime choisi. Le test de
+  fumée a son étape « données falsifiées » : fiches, journaux et listes piégés dans le partage,
+  puis un script simulé dans la page, qui ne doit ni s'exécuter ni lire un fichier du disque.
+  Chaque garde a été cassée exprès pour vérifier qu'un test s'en aperçoit.
 
 **Les autres programmes du poste.** Décompte DGEO n'écoute que `127.0.0.1`. Sa passerelle
 (`desktop/dgeo-proxy.js`) exige un jeton tiré au hasard à chaque lancement et refuse tout autre
 nom d'hôte que le sien : une page web ouverte dans le navigateur du poste ne peut pas l'atteindre.
+Ce jeton n'accompagne que les demandes de la page de Décompte DGEO elle-même et, pour la page de
+la caisse, la seule chose qu'elle y prend : l'image d'une page de dossier (`jetonPourDgeo`).
 
 **Ce que l'application ne fait pas à votre place.** Sur le serveur, les données ne sont pas
 chiffrées : les droits du partage décident de qui les lit. Dossier du programme en lecture seule
@@ -421,12 +452,25 @@ pour les utilisateurs (qui peut y écrire peut remplacer le programme que chacun
 modification sur le seul dossier des données, compte du copieur limité à `Scans`. La partie 5 du
 mode d'emploi (`desktop/build/LISEZMOI-portable.txt`) le dit aux personnes concernées.
 
-**D'où vient le programme.** Le zip est construit par GitHub Actions depuis ce dépôt. Les
-actions sont figées à un commit, le Tesseract embarqué à une version précise dont l'installateur
-et les modèles sont vérifiés par leur empreinte SHA-256 (un fichier changé chez son auteur arrête
-la construction), et l'empreinte du zip est inscrite sur la page de téléchargement. Reste le
-compte GitHub lui-même : qui le tient peut publier — c'est lui que la double authentification
-protège.
+**D'où vient le programme.** Le zip est construit par GitHub Actions depuis ce dépôt
+(`.github/workflows/build-caisse-windows.yml`, dont les règles sont tenues par `test/chaine.test.js`) :
+
+- les actions sont figées à un commit ; Tesseract (installateur et modèles), le moteur Electron et
+  le zip de Décompte DGEO n'entrent dans le paquet que par leur empreinte SHA-256 — un fichier
+  changé chez son auteur arrête la construction. Après une nouvelle version de Décompte DGEO, son
+  empreinte se met donc à jour à la main dans la chaîne : l'embarquer est une décision ;
+- le jeton de la construction ne peut que lire le dépôt : les scripts d'installation des
+  dépendances, les tests, les programmes téléchargés n'ont aucun moyen de publier. Une tâche à
+  part, `publier`, est la seule à pouvoir écrire ; elle ne lance que l'outil de publication, et
+  vérifie qu'elle dépose bien le zip que la construction a produit et éprouvé ;
+- rien d'un poste ni d'une caisse ne part dans le zip (contrôle avant la mise en zip) ;
+- l'empreinte du zip est inscrite sur la page de téléchargement. Elle dit que le fichier reçu est
+  celui qui a été construit ; elle est écrite par la même chaîne, et ne protège donc pas d'une
+  prise de contrôle du dépôt.
+
+Reste le compte GitHub lui-même, et ce qu'il autorise : toute branche `claude/**` poussée publie
+le zip. Qui tient le compte (ou un jeton d'écriture) peut publier — c'est lui que la double
+authentification protège.
 
 **Dépendances.** `npm audit` signale des paquets de la chaîne de construction et de test
 (`tar`, `canvas`, les dépendances Node d'`exceljs`, celles d'`electron-builder`) : aucun n'est

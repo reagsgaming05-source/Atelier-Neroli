@@ -275,6 +275,28 @@ test('une fenêtre ne charge par son adresse que les fichiers du programme, aucu
   assert.ok(notes.every((l) => !/secret|autre\.txt/.test(l)), 'le nom du fichier demandé n\'est pas écrit dans le suivi');
 });
 
+test('les fenêtres : celle de la caisse n\'ouvre qu\'une page vide ou un document en mémoire ; les autres, rien', () => {
+  const main = lireSource('desktop', 'main.js');
+  const m = /caisseView\.webContents\.setWindowOpenHandler\(\(\{ url \}\) => \{([\s\S]*?)\n {2}\}\);/.exec(main);
+  assert.ok(m, 'règle d\'ouverture de fenêtre introuvable');
+  const regle = m[1].replace(/\/\/[^\n]*/g, '');
+  assert.match(regle, /if \(url === 'about:blank' \|\| url === '' \|\| url\.startsWith\('blob:'\)\) \{/);
+  assert.doesNotMatch(regle, /'file:|"file:|http/, 'jamais l\'adresse d\'un fichier ni d\'un site : la page pourrait lire ce que la fenêtre affiche');
+  assert.equal((regle.match(/action: 'allow'/g) || []).length, 1);
+  // les fenêtres ouvertes par une page : elles ne mènent nulle part, n'ouvrent rien, pas de <webview>
+  const g = /app\.on\('web-contents-created', \(ev, wc\) => \{([\s\S]*?)\n\}\);/.exec(main);
+  assert.ok(g, 'garde des fenêtres de document introuvable');
+  assert.match(g[1], /wc\.setWindowOpenHandler\(\(\{ url \}\) => \{[^\n]*return \{ action: 'deny' \}; \}\);/);
+  assert.match(g[1], /if \(u === 'about:blank' \|\| u\.startsWith\('blob:'\)\) return;\n\s*e\.preventDefault\(\);/);
+  assert.match(g[1], /wc\.on\('will-navigate', garder\);/);
+  assert.match(g[1], /wc\.on\('will-redirect', garder\);/);
+  assert.match(g[1], /wc\.on\('will-attach-webview', \(e\) => e\.preventDefault\(\)\);/);
+  // la garde des adresses connaît le dossier du programme : hors de lui, aucun fichier par son adresse
+  assert.match(main, /horsLigne\.couperInternet\(session\.defaultSession, logLine, \{ programme: __dirname, win: WIN \}\)/);
+  // et aucune fenêtre ne tourne hors du bac à sable, avec Node, ou sans cloisonnement
+  assert.doesNotMatch(main, /sandbox: false|nodeIntegration: true|contextIsolation: false|webSecurity: false|allowRunningInsecureContent: true|webviewTag: true/);
+});
+
 const reglesDe = (html) => {
   const m = /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html);
   assert.ok(m, 'politique de contenu absente');

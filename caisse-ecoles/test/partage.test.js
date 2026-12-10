@@ -210,3 +210,60 @@ test('une année créée des deux côtés garde les pièces des deux', async () 
   assert.ok(r.fusion);
   assert.deepEqual(R.parse(d.fichiers.get('2027')).pieces.map((p) => p.no), [1, 2]);
 });
+
+/* ---- Le fichier rangé sous une année est le journal de CETTE année ---- */
+
+test('un journal rangé sous une année qui en déclare une autre n\'est pas ouvert', async () => {
+  const d = disquePartage();
+  const A = d.poste();
+  const vrai2025 = R.emptyRegister(2025); piece(vrai2025, 1, 4825.55);
+  await A.save(vrai2025);
+  // quelqu'un pose, dans le dossier de 2026, un journal qui se dit de 2025 et porte une pièce de plus
+  const plante = R.emptyRegister(2025); piece(plante, 99, 1);
+  d.fichiers.set('2026', R.serialize(plante));
+  const lu = await A.loadStored(2026);
+  assert.equal(lu.reg, null);
+  assert.match(lu.error, /déclare l'année 2025/);
+  assert.equal(await A.load(2026), null, 'aucun journal à ouvrir : rien ne pourra être enregistré ailleurs');
+  // … et le vrai journal 2025 n'a pas bougé
+  assert.deepEqual((await A.load(2025)).pieces.map((p) => p.no), [1]);
+});
+
+test('un journal remplacé en cours de route par celui d\'une autre année : rien n\'est écrit, rien n\'est repris', async () => {
+  const d = disquePartage();
+  const A = d.poste();
+  const reg = R.emptyRegister(2026); piece(reg, 1, 10);
+  await A.save(reg);
+  const ouvert = await A.load(2026);
+  const intrus = R.emptyRegister(2025); piece(intrus, 77, 5);
+  d.fichiers.set('2026', R.serialize(intrus));
+  // relire : le journal ouvert ne reprend rien de l'intrus
+  assert.equal(await A.relire(ouvert), null);
+  assert.deepEqual(ouvert.pieces.map((p) => p.no), [1]);
+  // enregistrer : refus net, le fichier n'est pas écrasé par une fusion des deux années
+  piece(ouvert, 2, 20);
+  await assert.rejects(() => A.save(ouvert), /déclare maintenant l'année 2025/);
+  assert.equal(ouvert.annee, 2026);
+  assert.deepEqual(R.parse(d.fichiers.get('2026')).pieces.map((p) => p.no), [77], 'rien n\'a été écrit par-dessus');
+});
+
+test('des champs qui ne sont pas du texte n\'empêchent pas d\'ouvrir l\'année', () => {
+  const brut = { annee: 2026, caisse: { a: 1 }, visas: { responsable: ['x'], boursier: 12 }, updatedAt: '<b>', opening: { date: 'hier', amount: 'beaucoup' },
+    pieces: [{ id: 'p1', no: 1, date: '2026-01-05', type: 1, objet: {}, classe: [1], periode: 5, detail: ['a'], personne: { n: 1 }, libelle: ['x'], compte: 12, montant: 5, sens: 'credit', ref: {}, scanKey: [], doutes: [{}, 'un doute', 3], justificatifs: [{ name: 12 }, { name: 'ticket.pdf', size: 'gros' }, null] },
+      { id: 'p2', no: 2, date: '2026-01-06', type: 'FRAIS', objet: 'Matériel', libelle: 'x'.repeat(5000), compte: '51000.3185.00', montant: 7, sens: 'debit' }] };
+  const reg = R.normalizeRegister(brut);
+  assert.ok(reg);
+  assert.equal(reg.caisse, require('../src/parser.js').DEFAULT_CAISSE);
+  assert.deepEqual(reg.visas, { responsable: '', boursier: '12' });
+  assert.match(reg.updatedAt, /^\d{4}-\d{2}-\d{2}T/);
+  const p = reg.pieces.find((x) => x.id === 'p1');
+  for (const k of ['type', 'classe', 'periode', 'detail', 'personne', 'libelle', 'compte', 'ref', 'scanKey', 'objet']) assert.equal(typeof p[k], 'string', k);
+  assert.equal(p.type, '1'); assert.equal(p.periode, '5'); assert.equal(p.compte, '12'); assert.equal(p.objet, 'Autre'); assert.equal(p.personne, '');
+  assert.deepEqual(p.doutes, ['un doute', '3']);
+  assert.deepEqual(p.justificatifs.map((j) => j.name), ['ticket.pdf']);
+  assert.equal(reg.pieces.find((x) => x.id === 'p2').libelle.length, 500, 'un libellé démesuré est borné');
+  // tout ce qui s'en sert tourne sans lever : le journal, le contrôle, le texte enregistré
+  assert.doesNotThrow(() => R.journal(reg));
+  assert.doesNotThrow(() => { for (const x of reg.pieces) R.validate(x, reg); });
+  assert.doesNotThrow(() => R.serialize(reg));
+});

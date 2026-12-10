@@ -244,6 +244,12 @@ Ce texte se rouvre à tout moment dans Compta Blonay : menu Aide → « Mode d'e
     tournent dans le bac à sable de Chromium et n'accèdent au disque que par le programme, qui
     vérifie chaque demande : il n'écrit que des PDF, des images et des copies de sécurité,
     dans les dossiers de la caisse, et n'ouvre dans l'Explorateur que des dossiers.
+    Deux verrous de plus : une page n'exécute que les scripts qui y ont été mis à la
+    fabrication (un texte de document qui s'y afficherait ne devient jamais du code), et
+    aucune fenêtre ne peut afficher ni lire un fichier du disque en donnant son adresse.
+  - Qui peut écrire dans le dossier des données peut, bien sûr, modifier la caisse elle-même :
+    c'est le droit que vous lui donnez. Ce que Compta Blonay empêche, c'est que ce droit serve
+    à autre chose : lire d'autres dossiers, faire tourner un programme, sortir du PC.
   - Les réglages de la caisse sont sur le serveur, donc modifiables par qui peut y écrire. Un
     dossier qu'ils désignent n'est pour chaque PC qu'une proposition, affichée dans la Boîte
     de réception : il n'est utilisé qu'après avoir été choisi ou accepté sur ce PC même
@@ -273,14 +279,19 @@ Ce texte se rouvre à tout moment dans Compta Blonay : menu Aide → « Mode d'e
     lire ce code ; seul le compte propriétaire peut le modifier ou publier un zip. Ce compte se
     protège par une double authentification (2FA) : c'est lui, et non l'application, qu'un
     second facteur protège vraiment.
-  - Les composants venus d'ailleurs (le lecteur Tesseract, ses modèles, les outils de
-    fabrication) sont figés à une version précise et vérifiés par leur empreinte : s'ils
-    changeaient chez leur auteur, la fabrication s'arrêterait au lieu de les embarquer.
+  - Les composants venus d'ailleurs (le lecteur Tesseract et ses modèles, le moteur de la
+    fenêtre, Décompte DGEO, les outils de fabrication) sont figés à une version précise et
+    vérifiés par leur empreinte : s'ils changeaient, la fabrication s'arrêterait au lieu de
+    les embarquer. Pendant la fabrication, rien de ce qui est téléchargé ou essayé n'a le
+    droit de publier : seule la dernière étape dépose le zip, après l'avoir comparé.
   - La page de téléchargement affiche l'empreinte SHA-256 du zip. Pour vérifier le fichier
     reçu : clic droit dans le dossier où il se trouve → ouvrir un terminal, puis
         Get-FileHash ComptaBlonay-windows.zip
     La suite de lettres et de chiffres affichée doit être la même que sur la page (majuscules
     ou minuscules, peu importe). Différente : ne l'installez pas, retéléchargez-le.
+    Cette vérification dit que le fichier reçu est bien celui qui a été fabriqué (ni abîmé,
+    ni échangé en route). Elle ne protège pas d'une personne qui aurait pris la main sur le
+    compte GitHub lui-même : d'où la double authentification, plus haut.
   - Les PC de l'école ne vont jamais chercher une mise à jour d'eux-mêmes : ils lancent la
     copie posée sur votre serveur. Gardez le zip précédent tant que le nouveau n'a pas fait
     ses preuves.
