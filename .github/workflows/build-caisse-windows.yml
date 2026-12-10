@@ -22,9 +22,12 @@ jobs:
       run:
         working-directory: caisse-ecoles
     steps:
-      - uses: actions/checkout@v5
+      # Chaque action est figée à un commit précis : une étiquette (« v5 ») peut être déplacée par
+      # qui prendrait la main sur le dépôt de l'action, un commit non. Pour en changer : remplacer
+      # le commit ET la version notée à côté.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: "22"
 
@@ -47,11 +50,9 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npm run dist:win
 
-      - name: Tesseract portable (troisième lecteur) – installateur UB Mannheim extrait avec 7-Zip, modèles français
+      - name: Tesseract portable (troisième lecteur) – installateur UB Mannheim (version et empreinte figées) extrait avec 7-Zip, modèles français
         working-directory: caisse-ecoles/desktop
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           function Get-WithRetry([string]$Url, [string]$Out) {
             foreach ($try in 1..5) {
@@ -60,24 +61,20 @@ jobs:
             }
             throw "Téléchargement impossible : $Url"
           }
-          # Dernière version publiée par UB Mannheim (API GitHub authentifiée avec le jeton du
-          # workflow : sans lui, les exécuteurs partagés dépassent la limite anonyme -> 403) ;
-          # à défaut, une version connue.
+          function Verifier-Empreinte([string]$Fichier, [string]$Attendue) {
+            $lue = (Get-FileHash $Fichier -Algorithm SHA256).Hash.ToLower()
+            if ($lue -ne $Attendue) { throw "Empreinte inattendue pour $Fichier : $lue (attendue : $Attendue). Le fichier a changé chez son auteur : ne pas l'embarquer sans l'avoir vérifié." }
+            Write-Host "empreinte vérifiée : $Fichier"
+          }
+          # Une version précise, jamais « la dernière » : ce programme tourne sur les PC de l'école à
+          # chaque scan. Il n'entre dans le zip que s'il est, octet pour octet, celui qui a été
+          # vérifié (SHA-256). Pour passer à une autre version : changer l'adresse ET l'empreinte,
+          # après avoir contrôlé le nouvel installateur.
           $tag = "v5.4.0.20240606"
           $url = "https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe"
-          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; "X-GitHub-Api-Version" = "2022-11-28"; Accept = "application/vnd.github+json" }
-          foreach ($try in 1..3) {
-            try {
-              $rel = Invoke-RestMethod "https://api.github.com/repos/UB-Mannheim/tesseract/releases/latest" -Headers $headers
-              $asset = $rel.assets | Where-Object { $_.name -like "*w64*.exe" } | Select-Object -First 1
-              if (-not $asset) { $asset = $rel.assets | Where-Object { $_.name -like "*.exe" } | Select-Object -First 1 }
-              if ($asset) { $tag = $rel.tag_name; $url = $asset.browser_download_url }
-              break
-            }
-            catch { Write-Host "API GitHub, tentative $try/3 : $($_.Exception.Message)"; Start-Sleep -Seconds (10 * $try) }
-          }
           Write-Host "Tesseract $tag : $url"
           Get-WithRetry $url tesseract-setup.exe
+          Verifier-Empreinte tesseract-setup.exe "c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9"
           7z x tesseract-setup.exe -otesseract-extract -y | Out-Null
           $exe = Get-ChildItem tesseract-extract -Recurse -Filter tesseract.exe | Select-Object -First 1
           if (-not $exe) { throw "tesseract.exe introuvable après extraction" }
@@ -87,8 +84,12 @@ jobs:
           # modèles : fra = LSTM flottant de tessdata_best (le plus précis) ; fra_leg = modèle combiné
           # (moteur historique + LSTM) de tessdata, pour le moteur historique sur les chiffres
           New-Item -ItemType Directory -Force -Path tesseract\tessdata | Out-Null
+          # (mêmes empreintes que les modèles livrés jusqu'ici : s'ils changent chez leur auteur, la
+          # construction s'arrête au lieu de les embarquer sans rien dire)
           Get-WithRetry "https://github.com/tesseract-ocr/tessdata_best/raw/main/fra.traineddata" "tesseract\tessdata\fra.traineddata"
+          Verifier-Empreinte "tesseract\tessdata\fra.traineddata" "907743d98915c91a3906dfbf6e48b97598346698fe53aaa797e1a064ffcac913"
           Get-WithRetry "https://github.com/tesseract-ocr/tessdata/raw/main/fra.traineddata" "tesseract\tessdata\fra_leg.traineddata"
+          Verifier-Empreinte "tesseract\tessdata\fra_leg.traineddata" "eac01c1d72540d6090facb7b2f42dd0a2ee8fc57c5be1b20548ae668e2761913"
           & tesseract\tesseract.exe --version
           & tesseract\tesseract.exe --list-langs --tessdata-dir tesseract\tessdata
           "Tesseract $tag — https://github.com/UB-Mannheim/tesseract (Apache 2.0)`nModèles : tessdata_best/fra (fra), tessdata/fra (fra_leg) — https://github.com/tesseract-ocr (Apache 2.0)" | Out-File tesseract\VERSION.txt
@@ -466,7 +467,7 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path dist\ComptaBlonay -DestinationPath ..\..\ComptaBlonay-windows.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ComptaBlonay-windows
           path: ComptaBlonay-windows.zip
@@ -484,7 +485,7 @@ jobs:
 
       - name: Publier la version portable (pré-release « compta-blonay-windows-latest »)
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: compta-blonay-windows-latest
           name: "Compta Blonay — Windows portable (dernière version)"
@@ -541,6 +542,16 @@ jobs:
                   gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" \
                     -f sha="$GITHUB_SHA" -F force=true >/dev/null \
                     || echo "étiquette non déplacée (sans conséquence pour le téléchargement)"
+                  # L'empreinte du zip, sur la page de téléchargement : qui le télécharge peut vérifier
+                  # qu'il tient bien le fichier construit ici (mode d'emploi, partie 5).
+                  # (jamais fatal : le zip est déjà publié et vérifié ; et on ne remplace le texte de la
+                  # page que si on a bien pu le relire)
+                  texte=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null | sed '/^Empreinte SHA-256 du zip/d' || true)
+                  if [ -n "$texte" ] && gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$texte"$'\n\n'"Empreinte SHA-256 du zip : $empreinte" >/dev/null; then
+                    echo "empreinte inscrite sur la page de téléchargement : $empreinte"
+                  else
+                    echo "empreinte non inscrite sur la page (elle reste dans ce journal : $empreinte)"
+                  fi
                   exit 0
                 fi
               done
