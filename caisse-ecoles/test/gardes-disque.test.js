@@ -32,16 +32,42 @@ test('la page ne règle aucun dossier : ni par « réglages », ni par la veille
   assert.equal(r.pageRegleLaCase, false, 'la seule chose qu\'elle règle ici : la case « retirer la première page »');
 });
 
-test('un dossier écrit dans les réglages partagés n\'est pas suivi tant qu\'il n\'est pas accepté sur ce PC', () => {
+test('un dossier écrit dans les réglages partagés n\'est qu\'une proposition : ni suivi, ni demandé d\'office', () => {
   const p = r.partageFalsifie;
   assert.deepEqual(p.rangementSuivi, [], 'un dossier hors de la caisse est suivi');
-  assert.equal(p.propose, 3, 'les trois dossiers sont proposés à la personne, pas suivis');
+  assert.equal(p.propose, 3, 'les trois dossiers sont montrés comme proposés, pas suivis');
   assert.deepEqual(p.veille, [], 'la veille lirait (et déplacerait) les PDF d\'un dossier jamais accepté ici');
+  assert.equal(p.veillePropose, true, 'le dossier de scans ajouté ailleurs est montré comme proposé');
   assert.equal(p.intervalle, 2000, 'un intervalle d\'une milliseconde est ramené à sa borne');
   assert.deepEqual(p.pileRangee, { dedans: true, nom: 'PCE 1-3.pdf' }, 'la pile est rangée dans les données de la caisse');
   assert.equal(p.decomptePose, true);
   assert.deepEqual(p.ecritAilleurs, [], 'rien n\'est écrit hors de la caisse');
-  assert.equal(r.suivi.dossierPropose, true, 'le fichier de suivi dit qu\'un dossier attend d\'être confirmé');
+  assert.equal(p.questionsPosees, 0, 'aucune question n\'est posée d\'office : on ne presse personne d\'accepter');
+});
+
+test('une adresse maquillée n\'est ni suivie ni même proposée', () => {
+  // « .. » caché derrière un long nom, adresse relative, caractère qui inverse le sens de lecture,
+  // adresse trop longue pour s'afficher en entier, point ou espace que Windows rognerait
+  for (const [nom, v] of Object.entries(r.adressesMaquillees)) assert.deepEqual(v, { proposee: false, suivie: false }, nom);
+  assert.equal(Object.keys(r.adressesMaquillees).length, 6);
+});
+
+test('accepter un dossier proposé : à la demande, adresse en entier, « non » par défaut, pour un seul usage', () => {
+  const a = r.accepter;
+  assert.equal(a.refus, true, 'refusé (le bouton par défaut) : le dossier habituel sert toujours');
+  assert.equal(a.accord, true, 'accepté : ce PC suit le dossier');
+  assert.equal(a.uneQuestionParDemande, true);
+  assert.equal(a.adresseEnEntier, true, 'l\'adresse acceptée est celle qui est montrée, entière');
+  assert.equal(a.nonParDefaut, true, 'Entrée donnée par réflexe n\'accepte rien');
+  assert.equal(a.pasPourLaVeille, true, 'accepté pour y ranger la caisse, pas pour y prendre des scans');
+  assert.equal(a.cleInconnue, true);
+  assert.equal(a.rienAAccepter, true, 'sans proposition, la commande ne pose aucune question');
+  assert.equal(a.changeNonSuivi, true, 'le réglage commun change : ce PC ne suit pas le nouveau dossier');
+  assert.equal(a.revenuAReaccepter, true, 'un dossier remplacé n\'est plus accepté : s\'il revient, il se redemande');
+});
+
+test('un dossier de scans proposé : sa question dit que les PDF y seront pris ; oublié, il se redemande', () => {
+  assert.deepEqual(r.accepterVeille, { refus: true, accord: true, ditQueLesPdfSontPris: true, pasUnAutre: true, oubliePuisRemis: true, serveurMuetNOubliePas: true });
 });
 
 test('ranger : un PDF, dans un dossier « à faire », et rien d\'autre', () => {
@@ -83,7 +109,7 @@ test('joindre à une pièce : un justificatif ou une copie de sécurité, jamais
   assert.match(r.joindre.copieDeSecurite, /^Registre caisse 2026 avant restauration .*\.json$/);
 });
 
-test('le classeur d\'un décompte : un .xlsx ordinaire, dans la caisse ou enregistré depuis ce PC', () => {
+test('le classeur d\'un décompte : un .xlsx ordinaire, dans la caisse ou que ce PC a lui-même enregistré', () => {
   const ouvert = (id) => r.excel[id].ouvert;
   assert.equal(ouvert('a'), false, 'un classeur hors de la caisse, enregistré ailleurs');
   assert.equal(ouvert('b'), false, 'un classeur à macros');
@@ -91,13 +117,18 @@ test('le classeur d\'un décompte : un .xlsx ordinaire, dans la caisse ou enregi
   assert.equal(ouvert('d'), false, 'un partage inconnu, même « enregistré depuis ce poste » (falsifiable)');
   assert.equal(ouvert('e'), false, 'un dossier nommé comme un classeur');
   assert.equal(ouvert('f'), true, 'le classeur rangé dans la caisse s\'ouvre, d\'où qu\'il ait été enregistré');
+  // « enregistré depuis ce poste » est écrit dans la liste partagée : n'importe qui peut l'y mettre
+  assert.equal(ouvert('g'), false, 'un classeur hors de la caisse, avec le nom de ce poste glissé dans la liste');
+  assert.equal(ouvert('h'), false, 'un partage écrit avec des barres à l\'envers');
+  assert.equal(ouvert('i'), false, 'une adresse qui remonte hors de la caisse par « .. »');
+  assert.equal(r.listeAvecDesNuls, true, 'une entrée « null » dans la liste partagée ne fait rien lever');
 });
 
 test('la réception : l\'identifiant d\'un document est celui de son dossier, pas celui que sa fiche prétend', () => {
   assert.deepEqual(r.reception, ['autre', 'vrai']);
 });
 
-test('le fichier de suivi garde une ligne par événement, et aucune question n\'est posée sans fenêtre', () => {
+test('le fichier de suivi garde une ligne par événement, et note ce qui a été accepté sur le poste', () => {
   assert.equal(r.suivi.lignes, true);
-  assert.equal(r.boitesPosees, 0);
+  assert.equal(r.suivi.acceptationNotee, true);
 });

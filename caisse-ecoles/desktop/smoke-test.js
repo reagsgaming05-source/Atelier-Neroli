@@ -962,6 +962,43 @@ function verifierCopie() {
       return out;
     }, pile.annee);
 
+    // Un dossier réglé depuis un autre PC (ici : écrit dans les réglages partagés) n'est qu'une
+    // proposition. La Boîte de réception le montre, ce PC ne s'en sert pas, et il ne s'accepte
+    // qu'à la demande, par une question du programme qui montre l'adresse en entier.
+    const proposition = await (async () => {
+      const reglages = path.join(await win.evaluate(() => window.CaisseFiles.dir()), 'reglages.json');
+      const avant = fs.existsSync(reglages) ? fs.readFileSync(reglages, 'utf8') : null;
+      const ailleurs = fs.mkdtempSync(path.join(os.tmpdir(), 'compta-regle-ailleurs-'));
+      let communs = {};
+      try { communs = JSON.parse(avant || '{}'); } catch (e) { communs = {}; }
+      communs.rangement = Object.assign({}, communs.rangement, { aFaireCourse: ailleurs });
+      fs.writeFileSync(reglages, JSON.stringify(communs));
+      const voir = () => win.evaluate(async () => {
+        await window.CaisseReception.majRangement();
+        const d = (await window.CaisseScan.rangement(null)).find((x) => x.cle === 'aFaireCourse');
+        return { bouton: !!document.querySelector('[data-rg-accepter="aFaireCourse"]'), avis: !!document.querySelector('#rangementListe .rg-avis'), chemin: d.chemin, propose: d.propose || null, choisi: !!d.choisi };
+      });
+      // la personne répond à la question du programme : 1 = « Ne pas l'utiliser » (par défaut), 0 = « Utiliser ce dossier »
+      const repondre = (reponse) => app.evaluate(({ dialog }, rep) => {
+        global.questionsDossier = global.questionsDossier || [];
+        const vraie = dialog.showMessageBox;
+        dialog.showMessageBox = async (a, b) => { const o = b || a; global.questionsDossier.push({ message: o.message, detail: o.detail, defaultId: o.defaultId }); dialog.showMessageBox = vraie; return { response: rep }; };
+      }, reponse);
+      const cliquer = async () => { await win.evaluate(() => document.querySelector('[data-rg-accepter="aFaireCourse"]').click()); await new Promise((r) => setTimeout(r, 900)); };
+      const montre = await voir();
+      await repondre(1); await cliquer();
+      const apresRefus = await voir();
+      await repondre(0); await cliquer();
+      const apresAccord = await voir();
+      const questions = await app.evaluate(() => global.questionsDossier || []);
+      // on rend les réglages comme on les a trouvés
+      if (avant === null) fs.unlinkSync(reglages); else fs.writeFileSync(reglages, avant);
+      const rendu = await voir();
+      try { fs.rmSync(ailleurs, { recursive: true, force: true }); } catch (e) { /* rien à retirer */ }
+      return { ailleurs, montre, apresRefus, apresAccord, questions, rendu };
+    })();
+    console.log('dossier réglé ailleurs :', JSON.stringify(proposition).slice(0, 900));
+
     // Les décomptes à faire, dans l'application : le même contenu que le dossier, lu dans le
     // registre. « Fait » doit sortir le décompte du bac — à l'écran ET dans le dossier.
     const aFaire = await win.evaluate(async (no) => {
@@ -1013,7 +1050,7 @@ function verifierCopie() {
       window.CaisseApp.showPanel('panelSaisie');
     });
 
-    return { pilePages: pile.pages, regle, vu, boite, jointe, rejoint, documents, bac, aFaire, bacApres, evasion, affiche, ranges };
+    return { pilePages: pile.pages, regle, vu, boite, jointe, rejoint, documents, bac, aFaire, bacApres, evasion, proposition, affiche, ranges };
   })();
   console.log('boîte de réception :', JSON.stringify(reception));
 
@@ -1079,6 +1116,14 @@ function verifierCopie() {
     && reception.documents.image.bouton && reception.documents.image.type === 'image/png'
     && reception.documents.image.taille === reception.documents.image.attendu
     && Object.values(reception.evasion).every((v) => v === 'refusé')
+    // un dossier réglé ailleurs : montré comme proposition, pas suivi ; refusé, toujours pas ; accepté
+    // sur ce PC (question du programme, « non » par défaut, adresse en entier), suivi ; réglage retiré, plus rien
+    && reception.proposition.montre.bouton && reception.proposition.montre.avis && reception.proposition.montre.propose === reception.proposition.ailleurs
+    && reception.proposition.montre.chemin !== reception.proposition.ailleurs && !reception.proposition.montre.choisi
+    && reception.proposition.apresRefus.bouton && reception.proposition.apresRefus.chemin !== reception.proposition.ailleurs
+    && !reception.proposition.apresAccord.bouton && reception.proposition.apresAccord.chemin === reception.proposition.ailleurs && reception.proposition.apresAccord.choisi
+    && reception.proposition.questions.length === 2 && reception.proposition.questions.every((q) => q.defaultId === 1 && String(q.detail).includes(reception.proposition.ailleurs))
+    && reception.proposition.rendu.chemin !== reception.proposition.ailleurs && !reception.proposition.rendu.propose
     && reception.aFaire.avant.combien === 1 && reception.aFaire.avant.signee
     && reception.aFaire.avant.groupes.join('|') === 'Camp'
     && reception.aFaire.apres === 0 && reception.aFaire.encoreAFaire === false

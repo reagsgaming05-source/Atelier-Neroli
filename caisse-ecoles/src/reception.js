@@ -742,13 +742,23 @@
     let liste = [];
     try { liste = await S.rangement(annee); } catch (e) { return; }
     if ($('rangementAnnee')) $('rangementAnnee').textContent = annee ? `· décomptes faits : ${annee}` : '';
-    boite.innerHTML = liste.map((d) => `<div class="rg-ligne">
+    // Un dossier réglé depuis un autre PC n'est qu'une proposition : ce PC ne s'en sert qu'une fois
+    // accepté ici (le programme pose alors la question, adresse en entier). On le dit en clair,
+    // sinon deux collègues rangeraient chacune de son côté sans le savoir.
+    const proposes = liste.filter((d) => d.propose);
+    const avis = proposes.length
+      ? `<div class="notice warn rg-avis">${proposes.length > 1 ? 'Des dossiers ont été réglés' : 'Un dossier a été réglé'} pour la caisse depuis un autre PC, ou avant cette version : ` +
+        `ce PC ne ${proposes.length > 1 ? 'les ' : 'l\''}utilise pas encore, et range pour l'instant dans le dossier habituel de la caisse. ` +
+        `Si ${proposes.length > 1 ? 'ce sont bien les vôtres' : 'c\'est bien le vôtre'}, « Utiliser sur ce PC… ».</div>`
+      : '';
+    boite.innerHTML = avis + liste.map((d) => `<div class="rg-ligne">
   <span class="rg-nom"><b>${escapeHtml(d.libelle)}${d.cle === 'faits' && annee ? ` ${escapeHtml(annee)}` : ''}</b>
-    ${d.choisi ? '' : '<span class="chip warn" title="Rien n\'est choisi : les scans vont pour l\'instant dans ce dossier des données de la caisse">par défaut</span>'}</span>
+    ${d.choisi ? '' : '<span class="chip warn" title="Rien n\'est choisi sur ce PC : les scans vont pour l\'instant dans ce dossier des données de la caisse">par défaut</span>'}</span>
   <code class="rg-chemin">${escapeHtml(d.chemin)}</code>
   <button type="button" class="small" data-rg-choisir="${escapeHtml(d.cle)}">${d.choisi ? 'Changer…' : 'Choisir…'}</button>
   <button type="button" class="small ghost" data-rg-ouvrir="${escapeHtml(d.cle)}" title="Ouvrir ce dossier dans l'explorateur"><svg class="ico sm"><use href="#i-external"/></svg> Ouvrir</button>
-</div>`).join('');
+</div>${d.propose ? `<div class="rg-propose"><span class="chip warn">réglé ailleurs</span> <code class="rg-chemin">${escapeHtml(d.propose)}</code>
+  <button type="button" class="small" data-rg-accepter="${escapeHtml(d.cle)}">Utiliser sur ce PC…</button></div>` : ''}`).join('');
   }
 
   /** Le scan signé d'une pièce, tel qu'il est joint à sa ligne du journal. */
@@ -790,6 +800,11 @@
         ? r.dossiers.map((d) => `<div class="dligne"><span class="dval">${escapeHtml(d.chemin)}</span><span class="dspacer"></span>` +
           `<button type="button" class="small ghost" data-oublier="${escapeHtml(d.chemin)}" title="Ne plus surveiller ce dossier"><svg class="ico sm"><use href="#i-x"/></svg></button></div>`).join('')
         : '<div class="dvide">Aucun autre dossier. Le dossier de l\'application ci-dessus suffit si le copieur peut y écrire.</div>';
+      // ajoutés depuis un autre PC : ce PC ne les lit pas tant qu'ils ne sont pas acceptés ici
+      if (r && r.proposes && r.proposes.length) {
+        box.innerHTML += r.proposes.map((d) => `<div class="dligne dpropose"><span class="chip warn">ajouté ailleurs</span><span class="dval">${escapeHtml(d.chemin)}</span><span class="dspacer"></span>` +
+          `<button type="button" class="small" data-accepter-scan="${escapeHtml(d.chemin)}" title="Ce PC ne lit pas ce dossier tant que vous ne l'avez pas accepté ici">Surveiller sur ce PC…</button></div>`).join('');
+      }
     }
     const actif = $('optScanActif');
     if (actif) actif.checked = !!(r && r.actif);
@@ -865,6 +880,13 @@
 
   if ($('receptionDossiers')) {
     $('receptionDossiers').addEventListener('click', async (ev) => {
+      const acc = ev.target.closest('[data-accepter-scan]');
+      if (acc && S && S.accepterDossier) {
+        try { const r = await S.accepterDossier(acc.dataset.accepterScan); if (r && r.accepte) majBandeau(`Dossier surveillé sur ce PC : ${r.chemin}`); }
+        catch (e) { majBandeau(`Dossier non retenu : ${(e && e.message) || e}`, 'err'); }
+        await majReglages();
+        return;
+      }
       const b = ev.target.closest('[data-oublier]');
       if (!b) return;
       const restants = ((etat.reglages && etat.reglages.dossiers) || []).filter((d) => d.chemin !== b.dataset.oublier);
@@ -918,9 +940,14 @@
     $('rangementListe').addEventListener('click', async (ev) => {
       const c = ev.target.closest('[data-rg-choisir]');
       const o = ev.target.closest('[data-rg-ouvrir]');
+      const a = ev.target.closest('[data-rg-accepter]');
       const reg = registreOuvert();
       const annee = reg ? reg.annee : null;
-      if (c && S && S.choisirRangement) {
+      if (a && S && S.accepterRangement) {
+        try { const r = await S.accepterRangement(a.dataset.rgAccepter, annee); if (r && r.accepte) majBandeau('Dossier utilisé sur ce PC : les prochains scans y seront rangés.'); }
+        catch (e) { majBandeau(`Dossier non retenu : ${(e && e.message) || e}`, 'err'); }
+        majRangement();
+      } else if (c && S && S.choisirRangement) {
         try { if (await S.choisirRangement(c.dataset.rgChoisir, annee)) majBandeau('Dossier retenu : les prochains scans y seront rangés.'); }
         catch (e) { majBandeau(`Dossier non retenu : ${(e && e.message) || e}`, 'err'); }
         majRangement();

@@ -88,10 +88,22 @@ function analyser(texte) {
   }
   const dehors = new Set(); const sondes = new Set(); const details = [];
   const ECHANGE = ['UDP_BYTES_SENT', 'UDP_BYTES_RECEIVED', 'UDP_SEND_ERROR'];
-  for (const s of sources.values()) {
+  // Une prise UDP apparaît sous deux sources : l'enveloppe (UDP_CLIENT_SOCKET : ouverte, connectée)
+  // et la prise elle-même (UDP_SOCKET), qui porte les octets envoyés ou reçus. L'enveloppe n'a rien
+  // échangé si aucune des prises qu'elle a ouvertes n'a rien échangé.
+  const UDP = new Set(['UDP_SOCKET', 'UDP_CLIENT_SOCKET']);
+  const ouvertesPar = new Map();
+  for (const [id, s] of sources) if (s.origine) { if (!ouvertesPar.has(s.origine)) ouvertesPar.set(s.origine, []); ouvertesPar.get(s.origine).push(id); }
+  const aEchange = (id, niveau) => {
+    const s = sources.get(id);
+    if (!s) return false;
+    if (ECHANGE.some((n) => s.evenements.has(n))) return true;
+    return niveau < 3 && (ouvertesPar.get(id) || []).some((e) => UDP.has(sources.get(e).genre) && aEchange(e, niveau + 1));
+  };
+  for (const [id, s] of sources) {
     if (!s.hotes.size) continue;
     // une prise UDP « connectée » qui n'a rien envoyé ni reçu : rien n'est parti sur le réseau
-    const sonde = s.genre === 'UDP_SOCKET' && !ECHANGE.some((n) => s.evenements.has(n));
+    const sonde = UDP.has(s.genre) && !aEchange(id, 0);
     for (const h of s.hotes) (sonde ? sondes : dehors).add(h);
     const o = s.origine && sources.get(s.origine);
     details.push({ hotes: [...s.hotes].sort(), genre: s.genre || '?', sonde, evenements: [...s.evenements].sort().slice(0, 12),

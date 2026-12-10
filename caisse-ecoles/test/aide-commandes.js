@@ -19,18 +19,21 @@ const ailleurs = path.join(base, 'AILLEURS'); // tout ce qui n'est pas la caisse
 const accepte = path.join(base, 'accepte sur ce PC'); // un dossier choisi ici, dans la fenêtre de Windows
 for (const d of [profil, donnees, ailleurs, accepte]) fs.mkdirSync(d, { recursive: true });
 process.env.COMPTA_DONNEES = donnees;
+process.env.LOCALAPPDATA = path.join(base, 'propre au poste'); // le fichier « ce que ce PC a accepté » : jamais dans le vrai profil
 
 const commandes = {}; const ouverts = []; const boites = [];
 let choixDeDossier = null; // ce que « répond » la fenêtre de choix d'un dossier
+let reponse = 1; // ce que la personne répond à une question du programme : 1 = non (le bouton par défaut), 0 = oui
 const faux = {
   app: {
-    isPackaged: false, commandLine: { appendSwitch() {} }, getPath: (n) => (n === 'userData' ? profil : path.join(base, n)), setPath() {},
+    isPackaged: false, commandLine: { appendSwitch() {} }, getPath: (n) => (n === 'userData' ? profil : path.join(base, 'propre au poste', n)), setPath() {},
     requestSingleInstanceLock: () => true, quit() {}, whenReady: () => new Promise(() => {}), on() {}, getVersion: () => '0', relaunch() {}, exit() {},
   },
   BrowserWindow: function () {}, WebContentsView: function () {}, Menu: {}, session: {}, screen: {},
   dialog: {
     showOpenDialog: async () => (choixDeDossier ? { canceled: false, filePaths: [choixDeDossier] } : { canceled: true, filePaths: [] }),
-    showMessageBox: async (w, o) => { boites.push(o || w); return { response: 1 }; },
+    showMessageBox: async (w, o) => { boites.push(o || w); return { response: reponse }; },
+    showMessageBoxSync: (w, o) => { boites.push(o || w); return reponse; },
   },
   shell: { openPath: (p) => { ouverts.push(p); return Promise.resolve(''); } },
   ipcMain: { handle: (c, f) => { commandes[c] = f; }, on() {} },
@@ -68,19 +71,100 @@ const PDF = Buffer.from('%PDF-1.4 essai');
   partage({ rangement: { caisseCommune: ailleurs, aFaireCamp: ailleurs, faits: { 2026: ailleurs } }, scanDossiers: [{ chemin: ailleurs }], scanIntervalle: 1, inconnu: { x: 1 } });
   fs.writeFileSync(path.join(ailleurs, 'confidentiel.pdf'), PDF);
   const etat = await appeler('rangement:etat', 2026);
+  const veille0 = await appeler('scan:etat');
   r.partageFalsifie = {
     rangementSuivi: etat.filter((d) => !dedans(d.chemin)).map((d) => d.cle),
     propose: etat.filter((d) => d.propose === ailleurs).length,
-    veille: ((await appeler('scan:etat')).dossiers || []).map((d) => d.chemin),
-    intervalle: (await appeler('scan:etat')).intervalle,
+    veille: (veille0.dossiers || []).map((d) => d.chemin),
+    veillePropose: (veille0.proposes || []).map((d) => d.chemin).join('|') === ailleurs,
+    intervalle: veille0.intervalle,
   };
   const pce = await appeler('rangement:pce', PDF, [1, 2, 3]);
   r.partageFalsifie.pileRangee = typeof pce === 'object' ? { dedans: dedans(pce.chemin), nom: pce.nom } : pce;
   const pose = await appeler('rangement:poser', 'aFaireCamp', '001 Camp.pdf', PDF, 2026);
   r.partageFalsifie.decomptePose = dedans(pose);
   r.partageFalsifie.ecritAilleurs = fs.readdirSync(ailleurs).filter((f) => f !== 'confidentiel.pdf');
-  // la veille et le rangement proposent le dossier à la personne (une fois la fenêtre prête) ; ici
-  // personne n'a répondu : rien n'est suivi
+  r.partageFalsifie.questionsPosees = boites.length; // une proposition reste une proposition : rien n'est demandé d'office
+
+  // ---- 2 bis. une adresse maquillée n'est même pas proposée : « .. », adresse relative, caractère
+  // invisible, adresse trop longue pour s'afficher en entier, point ou espace à la fin
+  const maquillees = {
+    remontee: [donnees, 'Scans', 'a'.repeat(60), '..', '..', '..', '..', 'AILLEURS'].join(path.sep),
+    relative: ['..', 'AILLEURS'].join(path.sep),
+    invisible: `${ailleurs}\u202e`,
+    longue: path.join(ailleurs, 'x'.repeat(260)),
+    espaceFinale: `${ailleurs} `,
+    pointFinal: `${ailleurs}.`,
+  };
+  r.adressesMaquillees = {};
+  for (const [nom, chemin] of Object.entries(maquillees)) {
+    partage({ rangement: { caisseCommune: chemin }, scanDossiers: [{ chemin }] });
+    const e = (await appeler('rangement:etat', 2026)).find((d) => d.cle === 'caisseCommune');
+    const v = await appeler('scan:etat');
+    r.adressesMaquillees[nom] = { proposee: !!e.propose || (v.proposes || []).length > 0, suivie: !dedans(e.chemin) || (v.dossiers || []).length > 0 };
+  }
+
+  // ---- 2 ter. accepter : à la demande, un dossier à la fois, pour un usage précis
+  partage({ rangement: { caisseCommune: ailleurs }, scanDossiers: [{ chemin: ailleurs }] });
+  const caisseCommune = async () => (await appeler('rangement:etat', 2026)).find((d) => d.cle === 'caisseCommune');
+  const veilleSuivie = async () => ((await appeler('scan:etat')).dossiers || []).map((d) => d.chemin);
+  const avantBoites = boites.length;
+  reponse = 1; // la personne refuse (c'est le bouton par défaut)
+  const refus = await appeler('rangement:accepter', 'caisseCommune', 2026);
+  const apresRefus = await caisseCommune();
+  reponse = 0; // la personne accepte
+  const accord = await appeler('rangement:accepter', 'caisseCommune', 2026);
+  const apresAccord = await caisseCommune();
+  const question = boites[boites.length - 1] || {};
+  r.accepter = {
+    refus: refus.accepte === false && dedans(apresRefus.chemin) && apresRefus.propose === ailleurs,
+    accord: accord.accepte === true && apresAccord.chemin === ailleurs && apresAccord.choisi === true && !apresAccord.propose,
+    uneQuestionParDemande: boites.length - avantBoites === 2,
+    adresseEnEntier: String(question.detail || '').includes(ailleurs),
+    nonParDefaut: question.defaultId === 1 && question.cancelId === 1,
+    // accepté pour RANGER la caisse : pas pour y lire des scans
+    pasPourLaVeille: (await veilleSuivie()).length === 0,
+    cleInconnue: (await appeler('rangement:accepter', '../x', 2026)).accepte === false,
+    rienAAccepter: (await appeler('rangement:accepter', 'aFaireCourse', 2026)).accepte === false,
+  };
+  // le réglage commun change (un autre poste, ou quelqu'un dans le fichier) : ce PC ne suit pas
+  partage({ rangement: { caisseCommune: accepte }, scanDossiers: [{ chemin: ailleurs }] });
+  const change = await caisseCommune();
+  // … et s'il revient à l'ancien dossier, il est de nouveau à accepter
+  partage({ rangement: { caisseCommune: ailleurs }, scanDossiers: [{ chemin: ailleurs }] });
+  const revenu = await caisseCommune();
+  r.accepter.changeNonSuivi = dedans(change.chemin) && change.propose === accepte;
+  r.accepter.revenuAReaccepter = dedans(revenu.chemin) && revenu.propose === ailleurs;
+
+  // la veille : même règle, avec sa propre question (les PDF y seront PRIS)
+  reponse = 1;
+  const vRefus = await appeler('scan:accepter', ailleurs);
+  const vApresRefus = await veilleSuivie();
+  reponse = 0;
+  const vAccord = await appeler('scan:accepter', ailleurs);
+  const vApresAccord = await veilleSuivie();
+  const questionVeille = boites[boites.length - 1] || {};
+  r.accepterVeille = {
+    refus: vRefus.accepte === false && vApresRefus.length === 0,
+    accord: vAccord.accepte === true && vApresAccord.join('|') === ailleurs,
+    ditQueLesPdfSontPris: /retirés/.test(String(questionVeille.detail || '')) && String(questionVeille.detail || '').includes(ailleurs),
+    pasUnAutre: (await appeler('scan:accepter', '/etc')).accepte === false && (await appeler('scan:accepter', accepte)).accepte === false,
+  };
+  // oublié sur ce PC, puis remis dans le fichier partagé : de nouveau à accepter
+  await appeler('scan:regler', { scanDossiers: [] });
+  const apresOubliVeille = JSON.parse(fs.readFileSync(reglages, 'utf8')).scanDossiers.length;
+  partage({ scanDossiers: [{ chemin: ailleurs }] });
+  r.accepterVeille.oubliePuisRemis = apresOubliVeille === 0 && (await veilleSuivie()).length === 0 && ((await appeler('scan:etat')).proposes || []).length === 1;
+  // un serveur muet (fichier illisible) ne fait rien oublier à ce PC
+  reponse = 0; await appeler('scan:accepter', ailleurs);
+  fs.writeFileSync(reglages, '{ fichier coupé');
+  await appeler('scan:etat'); await appeler('rangement:etat', 2026);
+  partage({ scanDossiers: [{ chemin: ailleurs }] });
+  r.accepterVeille.serveurMuetNOubliePas = (await veilleSuivie()).join('|') === ailleurs;
+  reponse = 1;
+  // on repart d'un fichier partagé sans rien de particulier pour la suite
+  await appeler('scan:regler', { scanDossiers: [] });
+  partage({});
 
   // ---- 3. ranger et déplacer : un PDF, un dossier « à faire », un fichier ordinaire
   r.ranger = {
@@ -134,16 +218,18 @@ const PDF = Buffer.from('%PDF-1.4 essai');
 
   // ---- 6. un dossier choisi ICI est suivi, et la page peut l'oublier (mais rien ajouter)
   const scans = path.join(accepte, 'Scans du copieur'); fs.mkdirSync(scans);
+  // un autre poste a ajouté « ailleurs » à la liste commune : ce PC ne le surveille pas
+  const communs = JSON.parse(fs.readFileSync(reglages, 'utf8')); communs.scanDossiers = [{ chemin: ailleurs }]; partage(communs);
   choixDeDossier = scans; const choisi = await appeler('scan:choisir-dossier'); choixDeDossier = null;
   const apresChoix = ((await appeler('scan:etat')).dossiers || []).map((d) => d.chemin);
   await appeler('scan:regler', { scanDossiers: [{ chemin: scans }, { chemin: ailleurs }, { chemin: '/etc' }] });
   const apresAjout = JSON.parse(fs.readFileSync(reglages, 'utf8')).scanDossiers.map((d) => d.chemin);
+  const suivisApresAjout = ((await appeler('scan:etat')).dossiers || []).map((d) => d.chemin);
   await appeler('scan:regler', { scanDossiers: [] });
   const apresOubli = JSON.parse(fs.readFileSync(reglages, 'utf8')).scanDossiers.map((d) => d.chemin);
   r.veille = {
     choisiIci: choisi === scans && apresChoix.includes(scans),
-    // « ailleurs » est dans le fichier partagé depuis l'étape 2 (un autre poste l'y a mis) : la page de CE poste ne le voit pas, ne l'ajoute pas, ne le retire pas
-    pageNAjouteRien: !apresAjout.includes('/etc') && apresAjout.filter((c) => c === ailleurs).length === 1,
+    pageNAjouteRien: !apresAjout.includes('/etc') && apresAjout.filter((c) => c === ailleurs).length === 1 && !suivisApresAjout.includes(ailleurs),
     pageOublieLeSien: !apresOubli.includes(scans),
     celuiDesAutresReste: apresOubli.includes(ailleurs),
     jamaisAfficheIci: !apresChoix.includes(ailleurs),
@@ -171,9 +257,14 @@ const PDF = Buffer.from('%PDF-1.4 essai');
     { id: 'd', excel: '\\\\pirate\\partage\\x.xlsx', excelPoste: os.hostname() },
     { id: 'e', excel: path.join(donnees, 'dossier.xlsx'), excelPoste: os.hostname() },
     { id: 'f', excel: path.join(donnees, 'dans-la-caisse.xlsx'), excelPoste: 'AUTRE-PC' },
+    // « enregistré depuis ce poste » est écrit dans la liste partagée : n'importe qui peut l'y mettre
+    { id: 'g', excel: path.join(ailleurs, 'ailleurs.xlsx'), excelPoste: os.hostname() },
+    { id: 'h', excel: '//192.0.2.7/p/Décompte.xlsx', excelPoste: os.hostname() },
+    { id: 'i', excel: [donnees, 'x', '..', '..', '..', 'AILLEURS', 'ailleurs.xlsx'].join(path.sep), excelPoste: os.hostname() },
+    null, 'texte', 12,
   ]));
   r.excel = {};
-  for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) { const k = ouverts.length; const rep = await appeler('dgeo:open-excel', id); r.excel[id] = { ouvert: ouverts.length > k, reponse: rep === true ? true : 'message' }; }
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']) { const k = ouverts.length; const rep = await appeler('dgeo:open-excel', id); r.excel[id] = { ouvert: ouverts.length > k, reponse: rep === true ? true : 'message' }; }
 
   // ---- 9. la réception : l'identifiant est celui du dossier
   const rec = path.join(donnees, 'caisse', 'reception');
@@ -184,8 +275,8 @@ const PDF = Buffer.from('%PDF-1.4 essai');
 
   // ---- 10. le fichier de suivi : une ligne par événement
   const suivi = fs.readFileSync(path.join(profil, 'caisse.log'), 'utf8');
-  r.suivi = { lignes: suivi.split('\n').filter(Boolean).every((l) => /^\d{4}-\d{2}-\d{2}T/.test(l)), dossierPropose: /à confirmer/.test(suivi) };
-  r.boitesPosees = boites.length; // personne n'a de fenêtre ici : aucune question ne peut avoir été posée
+  r.suivi = { lignes: suivi.split('\n').filter(Boolean).every((l) => /^\d{4}-\d{2}-\d{2}T/.test(l)), acceptationNotee: /accepté sur ce poste/.test(suivi) };
+  r.listeAvecDesNuls = Array.isArray(await appeler('dgeo:list')) && (await appeler('dgeo:list')).every((x) => x && typeof x === 'object');
 
   process.stdout.write = ecrit;
   fs.writeFileSync(sortie, JSON.stringify(r, null, 1));

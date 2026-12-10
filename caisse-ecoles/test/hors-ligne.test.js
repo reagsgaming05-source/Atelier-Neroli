@@ -280,6 +280,24 @@ test('journal réseau : une prise UDP qui vise une adresse sans rien envoyer est
   const requete = sonde.concat([{ type: 4, source: { id: 9, type: 12 }, phase: 1, params: { url: 'https://[2001:4860:4860::8888]:443/' } }]);
   assert.deepStrictEqual(J.analyser(journalAvec(requete)).dehors, ['[2001:4860:4860::8888]:443']);
   assert.deepStrictEqual(J.analyser(journalAvec(requete)).sondes, []);
+  // tel que Windows l'a rendu (Chromium 150) : une tâche de connexion vers ce PC ouvre l'enveloppe,
+  // qui ouvre la prise ; ni l'une ni l'autre n'échange rien
+  const c2 = { logEventTypes: { UDP_CONNECT: 1, UDP_BYTES_SENT: 2, SOCKET_ALIVE: 3, SOCKET_OPEN: 6, SOCKET_CONNECT: 7, TCP_CONNECT_JOB_CONNECT: 8 }, logSourceType: { UDP_SOCKET: 10, UDP_CLIENT_SOCKET: 13, TCP_CONNECT_JOB: 14 } };
+  const windows = [
+    { type: 8, source: { id: 20, type: 14 }, phase: 1 },
+    { type: 6, source: { id: 21, type: 13 }, phase: 1, params: { source_dependency: { id: 20, type: 14 } } },
+    { type: 7, source: { id: 21, type: 13 }, phase: 1, params: { address: '[2001:4860:4860::8888]:443' } },
+    { type: 3, source: { id: 22, type: 10 }, phase: 1, params: { source_dependency: { id: 21, type: 13 } } },
+    { type: 1, source: { id: 22, type: 10 }, phase: 1, params: { address: '[2001:4860:4860::8888]:443' } },
+  ];
+  const w = J.analyser(JSON.stringify({ constants: c2, events: windows }));
+  assert.deepStrictEqual(w.dehors, []);
+  assert.deepStrictEqual(w.sondes, ['[2001:4860:4860::8888]:443']);
+  // … et si la prise envoie, l'enveloppe qui l'a ouverte compte aussi comme une sortie
+  const w2 = J.analyser(JSON.stringify({ constants: c2, events: windows.concat([{ type: 2, source: { id: 22, type: 10 }, phase: 0, params: { byte_count: 1200 } }]) }));
+  assert.deepStrictEqual(w2.dehors, ['[2001:4860:4860::8888]:443']);
+  assert.deepStrictEqual(w2.sondes, []);
+  assert.ok(w2.details.every((d) => d.sonde === false));
   // sans les constantes du journal, on ne sait pas de quelle prise il s'agit : compté comme une sortie
   assert.deepStrictEqual(J.horsDuPoste(JSON.stringify({ events: sonde })), ['[2001:4860:4860::8888]:443']);
 });

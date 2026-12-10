@@ -303,27 +303,28 @@ function texteAPropos(i) {
 }
 
 /**
- * Un dossier écrit dans les réglages partagés de la caisse, que ce PC n'a jamais utilisé. La
- * caisse y rangera des scans, ou y prendra ceux du copieur : on ne le suit qu'avec l'accord de
- * la personne, donné une fois sur ce PC (voir garde-fichiers.js). « Non » par défaut.
- * `dossiers` : [{ libelle, chemin }].
+ * Accepter sur ce PC un dossier que les réglages communs de la caisse proposent (choisi depuis un
+ * autre poste). La personne l'a demandé ; on lui montre l'adresse EN ENTIER, seule sur sa ligne,
+ * et ce qui s'y fera. « Non » par défaut. `veille` : c'est un dossier où le copieur dépose —
+ * Compta Blonay y PREND les PDF (ils sont déplacés), ce qui n'est pas la même chose que d'y ranger.
+ * L'adresse est déjà nette (garde-fichiers.js, cheminNet) : ce qui est montré est ce qui s'ouvrira.
  */
-function boiteDossiersPartages(dossiers) {
-  const liste = (Array.isArray(dossiers) ? dossiers : []).slice(0, 12);
-  const un = liste.length === 1;
-  const lignes = liste.map((d) => `•  ${propre(d.libelle, 60)} :\n     ${String(d.chemin == null ? '' : d.chemin).replace(/[\u0000-\u001f]/g, ' ').slice(0, 260)}`);
+function boiteDossierPropose({ libelle, chemin, veille }) {
+  const adresse = String(chemin == null ? '' : chemin);
   return {
     type: 'question',
     title: APP_TITLE,
     noLink: true,
-    buttons: [un ? 'Utiliser ce dossier' : 'Utiliser ces dossiers', un ? 'Ne pas l\'utiliser' : 'Ne pas les utiliser'],
+    buttons: ['Utiliser ce dossier', 'Ne pas l\'utiliser'],
     defaultId: 1,
     cancelId: 1,
-    message: un ? 'Utiliser ce dossier sur ce PC ?' : 'Utiliser ces dossiers sur ce PC ?',
-    detail: `Les réglages de la caisse, communs à tous les PC, désignent ${un ? 'un dossier que ce PC n\'a encore jamais utilisé' : 'des dossiers que ce PC n\'a encore jamais utilisés'} :\n\n${lignes.join('\n')}\n\n`
-      + 'Compta Blonay y rangera des scans, ou y prendra ceux que le copieur dépose. '
-      + `Acceptez si c'est vous ou votre collègue qui ${un ? 'l\'avez choisi' : 'les avez choisis'}. `
-      + `Dans le doute, refusez : rien n'est perdu, ${un ? 'le dossier habituel de la caisse sert' : 'les dossiers habituels de la caisse servent'} à la place, et le choix se refait dans la Boîte de réception.`,
+    message: 'Utiliser ce dossier sur ce PC ?',
+    detail: `${propre(libelle, 60)} :\n\n${adresse}\n\n`
+      + (veille
+        ? 'Compta Blonay y prendra les PDF que le copieur dépose : ils en seront retirés, lus, puis rangés dans la caisse. '
+        : 'Compta Blonay y rangera des scans. ')
+      + 'Ce dossier a été réglé depuis un autre PC. Acceptez si vous le reconnaissez, lettre pour lettre. '
+      + 'Dans le doute, refusez et demandez à votre collègue : rien n\'est perdu, le dossier habituel de la caisse sert à la place.',
   };
 }
 
@@ -359,7 +360,8 @@ function lireNoms(texte) {
 }
 
 module.exports = {
-  boiteDossiersPartages,
+  boiteDossierPropose,
+  NOMS_MAX,
   lireNoms,
   APP_TITLE,
   titreFenetre,

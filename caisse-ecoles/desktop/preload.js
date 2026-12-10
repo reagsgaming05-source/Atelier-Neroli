@@ -109,6 +109,10 @@ contextBridge.exposeInMainWorld('CaisseScan', {
   ouvrirRangement: (cle, annee) => invoke('rangement:ouvrir', cle, annee),
   ranger: (cle, nom, octets, annee) => invoke('rangement:poser', cle, nom, octets, annee),
   rangerPce: (octets, nos) => invoke('rangement:pce', octets, nos),
+  // un dossier réglé depuis un autre PC : ce PC ne s'en sert qu'accepté ici (le programme pose la
+  // question, adresse en entier) ; rend { accepte, chemin }
+  accepterRangement: (cle, annee) => invoke('rangement:accepter', cle, annee),
+  accepterDossier: (chemin) => invoke('scan:accepter', chemin),
   deplacerRangement: (deCle, versCle, nom, annee) => invoke('rangement:deplacer', deCle, versCle, nom, annee),
 });
 

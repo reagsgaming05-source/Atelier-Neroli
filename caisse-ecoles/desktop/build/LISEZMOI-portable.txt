@@ -71,6 +71,9 @@ Ce texte se rouvre à tout moment dans Compta Blonay : menu Aide → « Mode d'e
     Décomptes à faire — courses    les pièces choisies « Course d'école »
     Décomptes faits 2026           un décompte marqué « Fait » quitte le dossier « à faire »
                                    et vient ici (un dossier par année)
+  Avec deux PC : choisissez les dossiers sur l'un ; l'autre les affiche marqués « réglé
+  ailleurs » et les accepte pour lui-même par « Utiliser sur ce PC… » (une fois par dossier).
+  Tant qu'il ne l'a pas fait, il range dans le dossier habituel de la caisse.
   Au retour du copieur, chaque pièce de la Boîte de réception porte « Décompte à faire » :
   « — », « Camp » ou « Course d'école ». Les DECOMPTE sont déjà choisis selon leur objet :
   corrigez si besoin, puis joignez. Dans Décompte DGEO, au-dessus de « Glissez le PDF ici »,
@@ -202,13 +205,14 @@ Ce texte se rouvre à tout moment dans Compta Blonay : menu Aide → « Mode d'e
         « Travailler sur ce PC pour cette fois… » ouvre la caisse de ce PC, séparée de celle
         du serveur : ce qui y est saisi n'ira pas sur le serveur.
 
-  L'application demande « Utiliser ces dossiers sur ce PC ? »
-      → Les dossiers où ranger les scans (ou un dossier du copieur) ont été choisis depuis un
-        autre PC, ou avant cette version : chaque PC les confirme une fois. Lisez les adresses
-        affichées. Ce sont bien les vôtres : « Utiliser ces dossiers ». Vous ne les
-        reconnaissez pas : « Ne pas les utiliser », et prévenez votre collègue — les dossiers
-        habituels de la caisse servent à la place, rien n'est perdu, et le choix se refait
-        dans la Boîte de réception.
+  Dans la Boîte de réception, un dossier est marqué « réglé ailleurs » (ou « ajouté ailleurs »)
+      → Un dossier où ranger les scans, ou un dossier du copieur, a été choisi depuis un
+        autre PC ou avant cette version : chaque PC l'accepte une fois, pour lui-même. Lisez
+        l'adresse affichée. C'est bien la vôtre : « Utiliser sur ce PC… » (ou « Surveiller sur
+        ce PC… »), puis « Utiliser ce dossier » dans la question qui s'ouvre. Tant que ce
+        n'est pas fait, ce PC range dans le dossier habituel de la caisse : rien n'est perdu,
+        mais vos deux PC ne rangent pas au même endroit. Vous ne reconnaissez pas l'adresse :
+        n'acceptez pas, et prévenez votre collègue.
 
   Restent sur chaque PC, pas sur le serveur : le fichier de suivi technique (data\caisse.log,
   menu Aide), les réglages de la fenêtre, les dossiers acceptés sur ce PC et les décomptes
@@ -234,10 +238,11 @@ Ce texte se rouvre à tout moment dans Compta Blonay : menu Aide → « Mode d'e
     vérifie chaque demande : il n'écrit que des PDF, des images et des copies de sécurité,
     dans les dossiers de la caisse, et n'ouvre dans l'Explorateur que des dossiers.
   - Les réglages de la caisse sont sur le serveur, donc modifiables par qui peut y écrire. Un
-    dossier qu'ils désignent hors de la caisse n'est utilisé sur un PC qu'après y avoir été
-    choisi ou accepté (« Utiliser ces dossiers sur ce PC ? ») : personne ne peut, en modifiant
-    un fichier du partage, faire lire à vos PC les documents d'un autre dossier ni les faire
-    ranger ailleurs.
+    dossier qu'ils désignent n'est pour chaque PC qu'une proposition, affichée dans la Boîte
+    de réception : il n'est utilisé qu'après avoir été choisi ou accepté sur ce PC même
+    (« Utiliser sur ce PC… »), adresse sous les yeux, et pour un seul usage. Personne ne
+    peut, en modifiant un fichier du partage, faire lire à vos PC les documents d'un autre
+    dossier ni les faire ranger ailleurs.
   - Décompte DGEO n'écoute que le PC lui-même (127.0.0.1), et sa passerelle ne répond qu'à
     Compta Blonay : un autre programme du PC est refusé.
 

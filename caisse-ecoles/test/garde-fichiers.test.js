@@ -46,59 +46,89 @@ test('un chemin est « dans » un dossier : sans casse sous Windows, et jamais p
   for (const x of [null, undefined, '', 12, {}]) assert.equal(G.estDans('/d', x, false), false);
 });
 
-test('les dossiers acceptés sur ce PC : retenus dans le profil du poste, relus au lancement suivant', () => {
-  const disque = {};
-  const neuf = () => G.creerApprobations({ lire: () => disque.t || null, ecrire: (t) => { disque.t = t; }, win: true });
-  const a = neuf();
-  assert.equal(a.approuve('\\\\SRV\\commun\\Caisse commune'), false);
-  a.approuver('\\\\SRV\\commun\\Caisse commune\\');
-  a.refuser('C:\\Users\\Public\\Documents');
-  a.retenirFichier('D:\\Bureau\\Décompte camp.xlsx');
-  const b = neuf(); // un autre lancement
-  assert.equal(b.approuve('\\\\srv\\COMMUN\\caisse commune'), true, 'sans casse, sans barre finale');
-  assert.equal(b.approuve('\\\\srv\\commun'), false, 'le dossier parent n\'est pas accepté pour autant');
-  assert.equal(b.couvre('\\\\srv\\commun\\Caisse commune\\2026\\x.xlsx'), true);
-  assert.equal(b.couvre('\\\\srv\\commun\\Autre\\x.xlsx'), false);
-  assert.equal(b.couvre('\\\\pirate\\commun\\Caisse commune\\x.xlsx'), false);
-  assert.equal(b.refuse('c:\\users\\public\\documents'), true);
-  assert.equal(b.fichierConnu('d:\\bureau\\décompte camp.xlsx'), true);
-  assert.equal(b.fichierConnu('d:\\bureau\\autre.xlsx'), false);
-  b.approuver('C:\\Users\\Public\\Documents'); // la personne change d'avis, dans la fenêtre de Windows
-  assert.equal(neuf().refuse('C:\\Users\\Public\\Documents'), false);
-  assert.equal(neuf().approuve('C:\\Users\\Public\\Documents'), true);
+test('une adresse de dossier venue du partage n\'est gardée que nette : entière, sans détour, sans maquillage', () => {
+  for (const x of ['C:\\Scans', 'D:\\Compta\\Caisse commune', '\\\\SRV\\commun\\Caisse commune', '\\\\srv-01.ecole.ch\\part\\Décomptes à faire']) assert.equal(G.cheminNet(x, true), x, x);
+  assert.equal(G.cheminNet('C:\\', true), 'C:\\');
+  assert.equal(G.cheminNet('\\\\SRV\\part\\Scans\\', true), '\\\\SRV\\part\\Scans', 'la barre finale ne compte pas');
+  const long = `\\\\SRV\\part\\Compta\\Scans du copieur\\${'a'.repeat(150)}\\..\\..\\..\\Direction\\RH`;
+  for (const x of ['C:', 'C:Scans', 'Scans', '..\\x', 'C:\\a\\..\\b', 'C:\\a\\.\\b', 'C:\\a\\\\b', 'C:/Scans', '//srv/part/x', '\\\\?\\C:\\x', '\\\\.\\pipe\\x', '\\\\SRV',
+    'C:\\Scans.', 'C:\\Scans \\x', 'C:\\ Scans', 'C:\\a\u202eb', 'C:\\a\u200bb', 'C:\\a\u2028b', 'C:\\a\u0085b', 'C:\\a\nb', `C:\\${'x'.repeat(300)}`, long, '', null, 12, {}, ['C:\\x']]) {
+    assert.equal(G.cheminNet(x, true), null, JSON.stringify(x));
+  }
+  assert.ok(long.length <= G.CHEMIN_MAX && long.slice(0, 180).indexOf('..') < 0, 'refusée pour son détour, pas pour sa longueur : il est loin dans l\'adresse, là où on ne lit plus');
+  assert.equal(G.cheminNet('/srv/compta/Caisse commune', false), '/srv/compta/Caisse commune');
+  for (const x of ['/srv/../etc', 'relatif', '/srv//x', '/srv/x.', '/srv/x ']) assert.equal(G.cheminNet(x, false), null, x);
 });
 
-test('un fichier d\'approbations abîmé ou falsifié dans sa forme n\'approuve rien', () => {
-  for (const t of ['pas du json', '[]', '{"approuves":"C:\\\\x"}', '{"approuves":[12,null,{}]}', null]) {
-    const a = G.creerApprobations({ lire: () => t, ecrire: () => {}, win: true });
-    assert.equal(a.approuve('C:\\x'), false, String(t));
+test('ce que ce PC a accepté : un dossier par usage, relu au lancement suivant', () => {
+  const disque = {};
+  const neuf = () => G.creerPoste({ lire: () => disque.t || null, ecrire: (t) => { disque.t = t; }, win: true });
+  const a = neuf();
+  assert.equal(a.suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune'), false);
+  a.retenir('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune\\');
+  a.veilleRetenir('\\\\SRV\\commun\\Scans');
+  a.retenirFichier('D:\\Bureau\\Décompte camp.xlsx');
+  const b = neuf(); // un autre lancement
+  assert.equal(b.suit('rangement:caisseCommune', '\\\\srv\\COMMUN\\caisse commune'), true, 'sans casse, sans barre finale');
+  assert.equal(b.suit('rangement:aFaireCamp', '\\\\SRV\\commun\\Caisse commune'), false, 'accepté pour un usage, pas pour un autre');
+  assert.equal(b.suit('rangement:caisseCommune', '\\\\SRV\\commun'), false, 'ni le dossier parent');
+  assert.equal(b.suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune\\2026'), false, 'ni un sous-dossier');
+  assert.equal(b.veilleSuit('\\\\SRV\\commun\\Caisse commune'), false, 'accepté pour ranger, pas pour y prendre des scans');
+  assert.equal(b.veilleSuit('\\\\srv\\commun\\scans'), true);
+  assert.equal(b.suit('rangement:caisseCommune', '\\\\SRV\\commun\\Scans'), false, 'surveillé, pas accepté pour ranger');
+  // un classeur est « couvert » par un dossier de rangement accepté, pas par un dossier surveillé
+  assert.equal(b.couvre('\\\\srv\\commun\\Caisse commune\\2026\\x.xlsx'), true);
+  assert.equal(b.couvre('\\\\srv\\commun\\Scans\\x.xlsx'), false);
+  assert.equal(b.couvre('\\\\pirate\\commun\\Caisse commune\\x.xlsx'), false);
+  assert.equal(b.fichierConnu('d:\\bureau\\décompte camp.xlsx'), true);
+  assert.equal(b.fichierConnu('d:\\bureau\\autre.xlsx'), false);
+  // remplacé ou oublié ici : plus accepté
+  b.retenir('rangement:caisseCommune', 'D:\\Autre');
+  assert.equal(neuf().suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune'), false);
+  assert.equal(neuf().suit('rangement:caisseCommune', 'd:\\autre'), true);
+  b.oublier('rangement:caisseCommune');
+  b.veilleOublier('\\\\SRV\\commun\\Scans\\');
+  const c = neuf();
+  assert.equal(c.suit('rangement:caisseCommune', 'D:\\Autre'), false);
+  assert.equal(c.veilleSuit('\\\\SRV\\commun\\Scans'), false);
+  assert.deepEqual(c.veilleListe(), []);
+  assert.equal(c.suit('rangement:x', ''), false);
+});
+
+test('un fichier du poste abîmé ou falsifié dans sa forme n\'accepte rien', () => {
+  for (const t of ['pas du json', '[]', 'null', '{"usages":"C:\\\\x"}', '{"usages":["C:\\\\x"]}', '{"usages":{"rangement:caisseCommune":12}}', '{"veille":"C:\\\\x"}', '{"veille":[12,null,{}]}', null]) {
+    const a = G.creerPoste({ lire: () => t, ecrire: () => {}, win: true });
+    assert.equal(a.suit('rangement:caisseCommune', 'C:\\x'), false, String(t));
+    assert.equal(a.veilleSuit('C:\\x'), false, String(t));
     assert.equal(a.couvre('C:\\x\\y'), false, String(t));
   }
-  // un disque plein au moment de retenir : pas d'erreur, la question sera reposée
-  const a = G.creerApprobations({ lire: () => null, ecrire: () => { throw new Error('ENOSPC'); }, win: false });
-  assert.doesNotThrow(() => a.approuver('/x'));
+  // un disque plein au moment de retenir : pas d'erreur, la proposition restera à accepter
+  const a = G.creerPoste({ lire: () => null, ecrire: () => { throw new Error('ENOSPC'); }, win: false });
+  assert.doesNotThrow(() => a.retenir('rangement:caisseCommune', '/x'));
 });
 
 test('les réglages partagés sont ramenés à leur forme : rien d\'inconnu, rien de démesuré', () => {
   const defaut = { dgeoSkipFirst: true, scanDossiers: [], scanActif: true, scanIntervalle: 5000, scanAuto: false };
-  assert.deepEqual(G.reglagesPropres(null, defaut), defaut);
-  assert.deepEqual(G.reglagesPropres('texte', defaut), defaut);
+  assert.deepEqual(G.reglagesPropres(null, defaut, true), defaut);
+  assert.deepEqual(G.reglagesPropres('texte', defaut, true), defaut);
   const s = G.reglagesPropres({
     dgeoSkipFirst: 'non', scanActif: 0, scanAuto: 'oui', scanIntervalle: 1, inconnu: { a: 1 }, __proto__: { pollue: true },
-    scanDossiers: [{ chemin: 'C:\\Scans' }, { chemin: 12 }, null, 'texte', { chemin: 'a\u0000b' }, { chemin: 'x'.repeat(500) }, ...Array.from({ length: 30 }, (_, i) => ({ chemin: `D:\\${i}` }))],
+    scanDossiers: [{ chemin: 'C:\\Scans' }, { chemin: 12 }, null, 'texte', { chemin: 'C:\\a\u0000b' }, { chemin: `C:\\${'x'.repeat(500)}` }, { chemin: 'C:\\a\\..\\b' }, { chemin: 'relatif' }, ...Array.from({ length: 30 }, (_, i) => ({ chemin: `D:\\${i}` }))],
     rangement: { caisseCommune: '\\\\SRV\\c', aFaireCamp: ['tableau'], aFaireCourse: '', autre: 'x', faits: { 2026: 'D:\\faits', 'pas une année': 'D:\\x', 2027: 5 } },
-  }, defaut);
+  }, defaut, true);
   assert.equal(s.dgeoSkipFirst, true);
   assert.equal(s.scanActif, true);
   assert.equal(s.scanAuto, false);
   assert.equal(s.scanIntervalle, 2000);
   assert.equal(s.scanDossiers.length, 10);
   assert.deepEqual(s.scanDossiers[0], { chemin: 'C:\\Scans' });
-  assert.ok(s.scanDossiers.every((d) => typeof d.chemin === 'string' && d.chemin.length <= 400 && !/\u0000/.test(d.chemin)));
+  assert.ok(s.scanDossiers.every((d) => G.cheminNet(d.chemin, true) === d.chemin), 'il ne reste que des adresses nettes');
+  assert.deepEqual(s.scanDossiers.slice(0, 3).map((d) => d.chemin), ['C:\\Scans', 'D:\\0', 'D:\\1']);
   assert.deepEqual(s.rangement, { caisseCommune: '\\\\SRV\\c', faits: { 2026: 'D:\\faits' } });
   assert.deepEqual(Object.keys(s).sort(), ['dgeoSkipFirst', 'rangement', 'scanActif', 'scanAuto', 'scanDossiers', 'scanIntervalle']);
-  assert.equal(G.reglagesPropres({ scanIntervalle: 9e9 }, defaut).scanIntervalle, 60000);
-  assert.equal(G.reglagesPropres({ rangement: {} }, defaut).rangement, undefined);
+  assert.equal(G.reglagesPropres({ scanIntervalle: 9e9 }, defaut, true).scanIntervalle, 60000);
+  assert.equal(G.reglagesPropres({ rangement: {} }, defaut, true).rangement, undefined);
+  assert.equal(G.reglagesPropres({ rangement: { caisseCommune: '\\\\SRV\\c\\..\\d' } }, defaut, true).rangement, undefined, 'une adresse à détour n\'est pas gardée');
 });
 
 test('le fichier de suivi : une ligne par événement, quoi qu\'on y glisse', () => {
@@ -109,19 +139,24 @@ test('le fichier de suivi : une ligne par événement, quoi qu\'on y glisse', ()
   assert.equal(G.ligneDeSuivi(null), '');
 });
 
-test('la question des dossiers partagés : posée avec les chemins en clair, et « non » par défaut', () => {
-  const b = D.boiteDossiersPartages([{ libelle: 'Caisse commune', chemin: '\\\\SRV\\commun\\Caisse commune' }, { libelle: 'Scans du copieur', chemin: 'C:\\Users\\Public\\Documents' }]);
-  assert.equal(b.buttons.length, 2);
+test('la question d\'un dossier proposé : une seule adresse, en entier, et « non » par défaut', () => {
+  const adresse = `\\\\SRV\\commun\\${'Dossier au nom très long '.repeat(8)}fin`;
+  assert.ok(adresse.length > 200 && adresse.length <= G.CHEMIN_MAX);
+  const b = D.boiteDossierPropose({ libelle: 'Caisse commune', chemin: adresse, veille: false });
+  assert.equal(b.message, 'Utiliser ce dossier sur ce PC ?');
+  assert.deepEqual(b.buttons, ['Utiliser ce dossier', 'Ne pas l\'utiliser']);
   assert.equal(b.defaultId, 1, 'Entrée donnée par réflexe ne doit rien accepter');
   assert.equal(b.cancelId, 1);
-  assert.match(b.buttons[1], /^Ne pas/);
-  assert.match(b.detail, /\\\\SRV\\commun\\Caisse commune/);
-  assert.match(b.detail, /C:\\Users\\Public\\Documents/);
+  assert.ok(b.detail.includes(`\n\n${adresse}\n\n`), 'l\'adresse est seule sur sa ligne, jusqu\'à son dernier caractère');
+  assert.match(b.detail, /y rangera des scans/);
   assert.match(b.detail, /Dans le doute, refusez/);
-  const un = D.boiteDossiersPartages([{ libelle: 'Décomptes à faire\ncamps', chemin: 'D:\\x\r\nfausse ligne' }]);
-  assert.equal(un.message, 'Utiliser ce dossier sur ce PC ?');
-  assert.ok(!/\r/.test(un.detail) && !un.detail.split('\n').some((l) => /^\s*(fausse ligne|camps)/.test(l)), 'un chemin ou un libellé ne peut pas mettre en page la question');
-  assert.doesNotThrow(() => D.boiteDossiersPartages(null));
+  const v = D.boiteDossierPropose({ libelle: 'Scans du copieur', chemin: 'D:\\Scans', veille: true });
+  assert.match(v.detail, /y prendra les PDF/);
+  assert.match(v.detail, /retirés/);
+  assert.doesNotMatch(v.detail, /y rangera des scans/);
+  // un libellé ne peut pas mettre en page la question
+  const l = D.boiteDossierPropose({ libelle: 'Décomptes\nfausse ligne', chemin: 'D:\\x', veille: false });
+  assert.ok(!l.detail.split('\n').some((ligne) => /^fausse ligne/.test(ligne)));
 });
 
 test('le fichier des noms : lu comme des données, sans pouvoir figer le démarrage', () => {

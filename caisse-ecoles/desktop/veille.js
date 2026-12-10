@@ -266,6 +266,8 @@ function creerVeille(opts) {
         // entre-temps — par le tour précédent, par un autre poste — peut encore figurer dans la
         // liste. Le reprendre, c'est le lire une seconde fois et le compter deux fois.
         if (!(await existe(chemin))) continue;
+        // un fichier ordinaire seulement : un lien glissé là ferait lire, puis ranger, un fichier d'ailleurs
+        try { if (!(await fsp.lstat(chemin)).isFile()) continue; } catch (e) { continue; }
         const mien = p === poste && r.tag && r.tag === instance;
         if (!mien) {
           let depuis = r.depuis;

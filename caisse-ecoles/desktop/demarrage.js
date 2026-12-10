@@ -57,7 +57,10 @@ function annoncer() {
       '(goto) 2>nul & del "%~f0"',
     ];
     fs.writeFileSync(script, lignes.join('\r\n') + '\r\n', 'utf8');
-    spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "Compta Blonay" cmd /d /c "${script}"`],
+    // l'interpréteur par son chemin complet, les deux fois : un « cmd » posé dans le dossier courant
+    // (celui du partage) ne doit pas passer devant
+    const cmd = process.env.ComSpec || path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+    spawnSync(cmd, ['/d', '/c', `start "Compta Blonay" "${cmd}" /d /c "${script}"`],
       { windowsHide: true, stdio: 'ignore', windowsVerbatimArguments: true, timeout: 5000 });
     return script;
   } catch (e) { return null; }

@@ -2069,7 +2069,8 @@
       noticeEmpl('ok', quoi); // le bouton reste désactivé : l'application redémarre
     });
     $('btnEmplacementLocal').addEventListener('click', async () => {
-      if (!confirm('Revenir aux données de ce PC ? Les données du serveur restent où elles sont, mais ce poste ne les verra plus.')) return;
+      // la question est posée par le programme (main.js, donnees:local) : une page ne peut pas y
+      // répondre à la place de la personne
       const r = await DN.local();
       if (r && r.change) noticeEmpl('ok', 'L\'application redémarre sur les données de ce PC…');
     });

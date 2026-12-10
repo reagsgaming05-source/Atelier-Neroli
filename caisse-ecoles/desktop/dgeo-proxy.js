@@ -173,7 +173,7 @@ function startProxy(opts) {
               if (complete) buf = Buffer.from(JSON.stringify(complete), 'utf8');
             } catch (e) { log(`réponse de Décompte DGEO illisible : ${e.message}`); }
           }
-          const h = Object.assign({}, r.headers, { 'content-length': String(buf.length) });
+          const h = Object.assign({}, r.headers, { 'content-length': String(buf.length), 'cache-control': 'no-store' });
           delete h['transfer-encoding'];
           res.writeHead(r.statusCode || 502, h);
           res.end(buf);

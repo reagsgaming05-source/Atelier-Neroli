@@ -373,12 +373,17 @@ partage où d'autres écrivent (collègues, copieur). Ce qui en vient est donc t
   PDF, des images et des copies de sécurité, dans les dossiers de la caisse ; elle ne règle aucun
   dossier, ne déplace qu'un PDF d'un dossier « à faire » vers les décomptes faits, et ne fait
   ouvrir dans l'Explorateur que des dossiers (jamais un fichier : Windows l'exécuterait) ;
-- `reglages.json` est sur le partage : il est ramené à sa forme, et un dossier qu'il désigne hors
-  des données de la caisse n'est suivi sur un PC qu'après y avoir été choisi dans la fenêtre de
-  Windows ou accepté par la personne (« Utiliser ces dossiers sur ce PC ? », non par défaut ; la
-  réponse est gardée dans le profil du poste, pas sur le partage). Sans cela, qui peut écrire ce
-  fichier faisait lire — et déplacer — par chaque PC les PDF de n'importe quel dossier, et les
-  faisait ranger où il voulait ;
+- `reglages.json` est sur le partage : il est ramené à sa forme, et un dossier qu'il désigne
+  n'est pour chaque PC qu'une **proposition**, montrée dans la Boîte de réception (« réglé
+  ailleurs »). Il n'est suivi qu'après avoir été choisi sur ce PC dans la fenêtre de Windows, ou
+  accepté sur ce PC à la demande de la personne (« Utiliser sur ce PC… » : le programme pose alors
+  la question, adresse en entier, non par défaut). L'accord vaut pour un usage — ranger la caisse
+  n'autorise pas à y prendre des scans — et pour cette adresse exacte ; il est gardé dans un
+  fichier propre au poste (`%LOCALAPPDATA%\ComptaBlonay-poste`), jamais sur le partage, et tombe
+  dès que le dossier est remplacé ou oublié. Une adresse n'est même proposée que si elle est
+  nette : entière, sans « .. », sans caractère invisible, assez courte pour s'afficher en entier.
+  Sans cela, qui peut écrire ce fichier faisait lire — et déplacer — par chaque PC les PDF de
+  n'importe quel dossier, et les faisait ranger où il voulait ;
 - un classeur de décompte ne s'ouvre que s'il est un `.xlsx` ordinaire, rangé dans la caisse ou
   enregistré depuis ce PC ; le lecteur Tesseract ne reçoit de la page qu'une langue installée ;
 - `registre.json` est normalisé à la lecture (identifiants, dates, genres de fichier) : ce qu'il
@@ -936,9 +941,12 @@ Le trajet, une fois le copieur réglé en « numériser vers un dossier » (SMB)
    déjà leur scan signé sont laissées de côté).
 
 **Les quatre dossiers où ranger** (carte *Où ranger les scans* de la Boîte de réception,
-`desktop/rangement.js`) : la personne choisit une fois ses dossiers du serveur, retenus dans
-`reglages.json` de la caisse — les mêmes pour tous les postes. Tant que rien n'est choisi, chacun a
-sa place dans les données de la caisse (colonne de droite), et la carte dit *par défaut*.
+`desktop/rangement.js`) : la personne choisit ses dossiers du serveur, retenus dans
+`reglages.json` de la caisse. Ce fichier étant sur le partage, ce qu'il désigne n'est pour les
+autres postes qu'une proposition : la carte la montre (*réglé ailleurs*) et chaque PC l'accepte
+pour lui-même, adresse sous les yeux (*Utiliser sur ce PC…* ; voir « Rien ne sort du poste »).
+Tant que rien n'est choisi ni accepté sur un PC, chaque dossier a sa place dans les données de la
+caisse (colonne de droite), et la carte dit *par défaut*.
 
 | Dossier | Ce qui y va | Par défaut |
 |---|---|---|

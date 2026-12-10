@@ -960,6 +960,11 @@ kbd { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(
 .rg-ligne:first-child { border-top: 0; }
 .rg-nom { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rg-chemin { font-family: var(--mono); font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+/* un dossier réglé depuis un autre PC, pas encore accepté sur celui-ci : sous sa ligne, en retrait */
+.rg-propose { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 0 10px 14px; }
+.rg-propose .rg-chemin { flex: 1 1 260px; min-width: 0; }
+.rg-avis { margin: 0 0 8px; }
+.dligne.dpropose { background: var(--surface-2); }
 @media (max-width: 1100px) { .rg-ligne { grid-template-columns: 1fr auto auto; } .rg-chemin { grid-column: 1 / -1; grid-row: 2; } }
 /* le choix « décompte à faire » d'un document qui revient du copieur */
 .rec-decompte { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; }
@@ -1463,7 +1468,7 @@ kbd { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(
 
   <section class="card" id="carteRangement">
     <h2><svg class="ico"><use href="#i-folder"/></svg> Où ranger les scans <span class="legend" id="rangementAnnee"></span></h2>
-    <p class="legend">À chaque pile scannée, la caisse complète va dans « Caisse commune » sous le nom « PCE premier-dernier n° » ; les pièces choisies comme décompte à faire vont dans leur dossier ; un décompte marqué « Fait » passe dans les décomptes faits de l'année. Choisissez une fois vos dossiers du serveur : ils valent pour tous les postes.</p>
+    <p class="legend">À chaque pile scannée, la caisse complète va dans « Caisse commune » sous le nom « PCE premier-dernier n° » ; les pièces choisies comme décompte à faire vont dans leur dossier ; un décompte marqué « Fait » passe dans les décomptes faits de l'année. Choisissez vos dossiers du serveur sur un PC : l'autre les verra marqués « réglé ailleurs » et les acceptera pour lui-même, adresse sous les yeux.</p>
     <div id="rangementListe"></div>
   </section>
 </div>
@@ -27323,7 +27328,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       noticeEmpl('ok', quoi); // le bouton reste désactivé : l'application redémarre
     });
     $('btnEmplacementLocal').addEventListener('click', async () => {
-      if (!confirm('Revenir aux données de ce PC ? Les données du serveur restent où elles sont, mais ce poste ne les verra plus.')) return;
+      // la question est posée par le programme (main.js, donnees:local) : une page ne peut pas y
+      // répondre à la place de la personne
       const r = await DN.local();
       if (r && r.change) noticeEmpl('ok', 'L\'application redémarre sur les données de ce PC…');
     });
@@ -29466,13 +29472,23 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     let liste = [];
     try { liste = await S.rangement(annee); } catch (e) { return; }
     if ($('rangementAnnee')) $('rangementAnnee').textContent = annee ? `· décomptes faits : ${annee}` : '';
-    boite.innerHTML = liste.map((d) => `<div class="rg-ligne">
+    // Un dossier réglé depuis un autre PC n'est qu'une proposition : ce PC ne s'en sert qu'une fois
+    // accepté ici (le programme pose alors la question, adresse en entier). On le dit en clair,
+    // sinon deux collègues rangeraient chacune de son côté sans le savoir.
+    const proposes = liste.filter((d) => d.propose);
+    const avis = proposes.length
+      ? `<div class="notice warn rg-avis">${proposes.length > 1 ? 'Des dossiers ont été réglés' : 'Un dossier a été réglé'} pour la caisse depuis un autre PC, ou avant cette version : ` +
+        `ce PC ne ${proposes.length > 1 ? 'les ' : 'l\''}utilise pas encore, et range pour l'instant dans le dossier habituel de la caisse. ` +
+        `Si ${proposes.length > 1 ? 'ce sont bien les vôtres' : 'c\'est bien le vôtre'}, « Utiliser sur ce PC… ».</div>`
+      : '';
+    boite.innerHTML = avis + liste.map((d) => `<div class="rg-ligne">
   <span class="rg-nom"><b>${escapeHtml(d.libelle)}${d.cle === 'faits' && annee ? ` ${escapeHtml(annee)}` : ''}</b>
-    ${d.choisi ? '' : '<span class="chip warn" title="Rien n\'est choisi : les scans vont pour l\'instant dans ce dossier des données de la caisse">par défaut</span>'}</span>
+    ${d.choisi ? '' : '<span class="chip warn" title="Rien n\'est choisi sur ce PC : les scans vont pour l\'instant dans ce dossier des données de la caisse">par défaut</span>'}</span>
   <code class="rg-chemin">${escapeHtml(d.chemin)}</code>
   <button type="button" class="small" data-rg-choisir="${escapeHtml(d.cle)}">${d.choisi ? 'Changer…' : 'Choisir…'}</button>
   <button type="button" class="small ghost" data-rg-ouvrir="${escapeHtml(d.cle)}" title="Ouvrir ce dossier dans l'explorateur"><svg class="ico sm"><use href="#i-external"/></svg> Ouvrir</button>
-</div>`).join('');
+</div>${d.propose ? `<div class="rg-propose"><span class="chip warn">réglé ailleurs</span> <code class="rg-chemin">${escapeHtml(d.propose)}</code>
+  <button type="button" class="small" data-rg-accepter="${escapeHtml(d.cle)}">Utiliser sur ce PC…</button></div>` : ''}`).join('');
   }
 
   /** Le scan signé d'une pièce, tel qu'il est joint à sa ligne du journal. */
@@ -29514,6 +29530,11 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         ? r.dossiers.map((d) => `<div class="dligne"><span class="dval">${escapeHtml(d.chemin)}</span><span class="dspacer"></span>` +
           `<button type="button" class="small ghost" data-oublier="${escapeHtml(d.chemin)}" title="Ne plus surveiller ce dossier"><svg class="ico sm"><use href="#i-x"/></svg></button></div>`).join('')
         : '<div class="dvide">Aucun autre dossier. Le dossier de l\'application ci-dessus suffit si le copieur peut y écrire.</div>';
+      // ajoutés depuis un autre PC : ce PC ne les lit pas tant qu'ils ne sont pas acceptés ici
+      if (r && r.proposes && r.proposes.length) {
+        box.innerHTML += r.proposes.map((d) => `<div class="dligne dpropose"><span class="chip warn">ajouté ailleurs</span><span class="dval">${escapeHtml(d.chemin)}</span><span class="dspacer"></span>` +
+          `<button type="button" class="small" data-accepter-scan="${escapeHtml(d.chemin)}" title="Ce PC ne lit pas ce dossier tant que vous ne l'avez pas accepté ici">Surveiller sur ce PC…</button></div>`).join('');
+      }
     }
     const actif = $('optScanActif');
     if (actif) actif.checked = !!(r && r.actif);
@@ -29589,6 +29610,13 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 
   if ($('receptionDossiers')) {
     $('receptionDossiers').addEventListener('click', async (ev) => {
+      const acc = ev.target.closest('[data-accepter-scan]');
+      if (acc && S && S.accepterDossier) {
+        try { const r = await S.accepterDossier(acc.dataset.accepterScan); if (r && r.accepte) majBandeau(`Dossier surveillé sur ce PC : ${r.chemin}`); }
+        catch (e) { majBandeau(`Dossier non retenu : ${(e && e.message) || e}`, 'err'); }
+        await majReglages();
+        return;
+      }
       const b = ev.target.closest('[data-oublier]');
       if (!b) return;
       const restants = ((etat.reglages && etat.reglages.dossiers) || []).filter((d) => d.chemin !== b.dataset.oublier);
@@ -29642,9 +29670,14 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     $('rangementListe').addEventListener('click', async (ev) => {
       const c = ev.target.closest('[data-rg-choisir]');
       const o = ev.target.closest('[data-rg-ouvrir]');
+      const a = ev.target.closest('[data-rg-accepter]');
       const reg = registreOuvert();
       const annee = reg ? reg.annee : null;
-      if (c && S && S.choisirRangement) {
+      if (a && S && S.accepterRangement) {
+        try { const r = await S.accepterRangement(a.dataset.rgAccepter, annee); if (r && r.accepte) majBandeau('Dossier utilisé sur ce PC : les prochains scans y seront rangés.'); }
+        catch (e) { majBandeau(`Dossier non retenu : ${(e && e.message) || e}`, 'err'); }
+        majRangement();
+      } else if (c && S && S.choisirRangement) {
         try { if (await S.choisirRangement(c.dataset.rgChoisir, annee)) majBandeau('Dossier retenu : les prochains scans y seront rangés.'); }
         catch (e) { majBandeau(`Dossier non retenu : ${(e && e.message) || e}`, 'err'); }
         majRangement();

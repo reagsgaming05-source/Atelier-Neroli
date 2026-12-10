@@ -35,12 +35,12 @@ const COMMUTATEURS = [
   ['disable-domain-reliability'],
   ['disable-sync'],
   ['no-pings'],
-  ['disable-features', 'OptimizationHints,MediaRouter,NetworkTimeServiceQuerying,InterestFeedContentSuggestions,AutofillServerCommunication,CertificateTransparencyComponentUpdater'],
-  // Avant de résoudre un nom, Chromium demande au système s'il a une route IPv6 en « visant » une
-  // adresse témoin de Google (2001:4860:4860::8888) par une prise UDP — sans rien envoyer, mais
-  // autant ne viser personne : on lui dit de tenir IPv6 pour joignable sans poser la question.
-  // (Le test de fumée écrit « route seulement interrogée » si cette sonde a quand même eu lieu.)
-  ['enable-features', 'EnableIPv6ReachabilityOverride'],
+  // HappyEyeballsV2 / V3 : avec eux, chaque connexion — même vers ce PC — commence par demander au
+  // système s'il a une route IPv6, en « visant » une adresse témoin de Google
+  // (2001:4860:4860::8888) par une prise UDP. Rien n'est envoyé (vu sur Windows : aucun octet),
+  // mais autant ne viser personne ; l'application ne se connecte qu'à 127.0.0.1 et n'a que faire
+  // d'IPv6. Le test de fumée écrit « route seulement interrogée » si cette sonde a quand même lieu.
+  ['disable-features', 'OptimizationHints,MediaRouter,NetworkTimeServiceQuerying,InterestFeedContentSuggestions,AutofillServerCommunication,CertificateTransparencyComponentUpdater,HappyEyeballsV2,HappyEyeballsV3'],
 ];
 
 // Domaine en .invalid : n'existe nulle part (RFC 2606).
