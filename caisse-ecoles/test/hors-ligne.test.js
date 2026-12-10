@@ -310,7 +310,10 @@ test('la page n\'a le droit de joindre que ce poste (politique de contenu), sans
   assert.deepStrictEqual(regles['default-src'], ["'none'"]);
   assert.ok(!regles['script-src'].includes("'unsafe-eval'"), 'eval autorisé');
   // la liste des scripts admis est posée par la construction (build.js), à la place de ce repère
+  // (« blob: » : pour le fichier ouvert seul dans un navigateur, qui refuse les workers à une page
+  // ouverte depuis un fichier ; l'application, elle, le retire — voir le test suivant)
   assert.deepStrictEqual(regles['script-src'], ["'EMPREINTES-DES-SCRIPTS'", "'wasm-unsafe-eval'", 'blob:']);
+  assert.deepStrictEqual(regles['worker-src'], ['blob:']);
   for (const [nom, sources] of Object.entries(regles)) {
     if (nom === 'script-src') continue;
     for (const src of sources) {
@@ -325,8 +328,22 @@ test('la page construite n\'exécute que ses propres scripts : chacun a son empr
   const html = lireSource('dist', 'Caisse-ecoles.html');
   const scripts = reglesDe(html)['script-src'];
   // ni « unsafe-inline » (un onerror= ou un javascript: glissé dans un texte affiché s'exécuterait),
-  // ni eval, ni adresse : des empreintes, le moteur wasm de l'OCR, et les workers lancés depuis un blob
+  // ni eval, ni adresse : des empreintes, le moteur wasm de l'OCR, et « blob: » pour le fichier seul
   for (const src of scripts) assert.ok(/^'sha256-[A-Za-z0-9+/]{43}='$|^'wasm-unsafe-eval'$|^blob:$/.test(src), `script-src : ${src}`);
+  // Dans l'APPLICATION, la page est la même à une règle près : plus de « blob: » parmi les scripts
+  // (un document fabriqué en mémoire ne peut pas servir de script) ; les workers restent permis.
+  const { pagePourLApplication } = require('../desktop/prepare-app.js');
+  const appli = pagePourLApplication(html);
+  const reglesAppli = reglesDe(appli);
+  for (const src of reglesAppli['script-src']) assert.ok(/^'sha256-[A-Za-z0-9+/]{43}='$|^'wasm-unsafe-eval'$/.test(src), `script-src de l'application : ${src}`);
+  assert.deepStrictEqual(reglesAppli['script-src'].filter((x) => x.startsWith("'sha256-")), scripts.filter((x) => x.startsWith("'sha256-")), 'les empreintes ne changent pas');
+  assert.deepStrictEqual(reglesAppli['worker-src'], ['blob:']);
+  assert.equal(appli.length, html.length - ' blob:'.length, 'rien d\'autre ne change dans la page');
+  const reglesFichier = reglesDe(html);
+  for (const nom of Object.keys(reglesFichier)) if (nom !== 'script-src') assert.deepStrictEqual(reglesAppli[nom], reglesFichier[nom], nom);
+  // une page dont la règle aurait changé n'est pas copiée telle quelle sans qu'on le sache
+  assert.throws(() => pagePourLApplication(html.replace(" 'wasm-unsafe-eval' blob:;", " 'wasm-unsafe-eval';")), /introuvable/);
+  assert.throws(() => pagePourLApplication(html.replace('worker-src blob:;', "worker-src 'none';")), /workers/);
   const empreintes = new Set(scripts.filter((x) => x.startsWith("'sha256-")));
   assert.ok(empreintes.size >= 20, `seulement ${empreintes.size} empreintes`);
   assert.ok(html.indexOf('http-equiv="Content-Security-Policy"') < html.indexOf('<script'), 'la règle doit précéder le premier script');

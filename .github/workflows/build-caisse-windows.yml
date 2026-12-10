@@ -8,9 +8,10 @@ on:
 
 # Le jeton de cette chaîne ne peut que LIRE le dépôt. Tout ce qui tourne pendant la construction —
 # les scripts d'installation des dépendances, les tests, Tesseract, l'exécutable de Décompte DGEO —
-# n'a donc aucun moyen d'écrire dans le dépôt ni de remplacer le zip publié. Seule la tâche
-# « publier », tout en bas, reçoit le droit d'écrire, et elle ne fait que déposer le zip déjà
-# construit et vérifié.
+# ne peut donc ni pousser un commit, ni retoucher une release, ni modifier cette chaîne. Seule la
+# tâche « publier », tout en bas, reçoit le droit d'écrire, et elle ne fait que déposer le zip
+# construit. (Le zip lui-même est ce que « build » produit : c'est par les empreintes des composants
+# téléchargés, plus bas, qu'on s'assure de ce qui y entre.)
 permissions:
   contents: read
 
@@ -539,7 +540,8 @@ jobs:
   # La publication. Seule cette tâche peut écrire dans le dépôt (pré-release, zip, étiquette) ; elle
   # ne lance rien d'autre que l'outil « gh » et l'action de publication (figée à un commit) : ni
   # dépendances, ni tests, ni programme téléchargé. Elle reprend le zip tel que « build » l'a
-  # construit et éprouvé, et vérifie qu'elle tient bien le même (empreinte) avant de le déposer.
+  # construit et éprouvé, et vérifie qu'elle tient bien le même avant de le déposer (empreinte :
+  # une garde contre un fichier abîmé ou échangé entre les deux tâches, pas une preuve d'origine).
   publier:
     needs: build
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'

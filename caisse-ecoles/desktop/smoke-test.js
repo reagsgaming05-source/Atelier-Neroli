@@ -1751,8 +1751,11 @@ function verifierCopie() {
       d.querySelector('a').click();
       const cadre = document.createElement('iframe'); cadre.srcdoc = '<script>parent.__passe=20</' + 'script>'; d.appendChild(cadre);
       const cadre2 = document.createElement('iframe'); cadre2.src = 'data:text/html,<script>parent.postMessage(1,"*")</' + 'script>'; let recu = 0; window.addEventListener('message', () => { recu += 1; }); d.appendChild(cadre2);
+      // un script fabriqué en mémoire (« blob: ») : dans l'application, la page n'en accepte aucun
+      try { const sc = document.createElement('script'); sc.src = URL.createObjectURL(new Blob(['window.__passe=30'], { type: 'text/javascript' })); d.appendChild(sc); } catch (e) { /* refusé d'emblée */ }
       await pause(900);
       out.gestionnaires = window.__passe || 0; out.cadreDonnees = recu;
+      out.regleScripts = ((document.querySelector('meta[http-equiv="Content-Security-Policy"]') || {}).content || '').split(';').map((x) => x.trim()).find((x) => x.startsWith('script-src ')) || '';
       let w = null;
       try { w = window.open(url); await pause(1200); out.fenetreFichier = w ? lire(w) : ''; if (w) w.close(); } catch (e) { out.fenetreFichier = ''; }
       try { w = window.open(''); await pause(300); w.location = url; await pause(1200); out.fenetreRedirigee = lire(w); w.close(); } catch (e) { out.fenetreRedirigee = ''; }
@@ -1782,7 +1785,7 @@ function verifierCopie() {
       window.CaisseApp.showPanel('panelSaisie');
     }, depart);
 
-    const bilan = { boite, tracesBoite, joint, journaux, tracesJournal, tracesRelue, imagesDgeo, injecte };
+    const bilan = { boite, tracesBoite, joint, journaux, tracesJournal, tracesRelue, imagesDgeo, injecte: Object.assign({}, injecte, { regleScripts: injecte.regleScripts.replace(/'sha256-[^']+' /g, '') }) };
     console.log('données falsifiées :', JSON.stringify(bilan));
     const propre = (t) => t.execute === 0 && t.balises === 0 && t.attributs === 0 && t.horsDuPC === 0;
     if (!propre(tracesBoite) || !propre(tracesJournal) || !propre(tracesRelue)) throw new Error('un texte venu des données partagées est devenu du code ou une balise dans la page');
@@ -1794,7 +1797,8 @@ function verifierCopie() {
     if (journaux.malRange.reg !== null || !/déclare l'année/.test(journaux.malRange.erreur)) throw new Error('un journal qui déclare une autre année que son dossier a été ouvert');
     if (!journaux.ouvert || journaux.ouvert.annee !== 1998 || journaux.ouvert.pieces < 1) throw new Error(`un journal aux champs de travers ne s'ouvre plus : ${journaux.erreur}`);
     if (imagesDgeo.some((u) => !/^http:\/\/127\.0\.0\.1:\d+\/api\/pages\/[A-Za-z0-9_-]+\/\d+$/.test(String(u)))) throw new Error(`une image du volet Décompte DGEO vient d'une adresse inattendue : ${imagesDgeo.join(' ')}`);
-    if (injecte.gestionnaires !== 0 || injecte.cadreDonnees !== 0) throw new Error('du code glissé dans un texte affiché s\'exécute (gestionnaire, lien javascript:, cadre)');
+    if (injecte.gestionnaires !== 0 || injecte.cadreDonnees !== 0) throw new Error('du code glissé dans un texte affiché s\'exécute (gestionnaire, lien javascript:, cadre, script en mémoire)');
+    if (!/^script-src ('sha256-[A-Za-z0-9+/]{43}=' )+'wasm-unsafe-eval'$/.test(injecte.regleScripts)) throw new Error(`la page de l'application admet d'autres scripts que les siens : ${injecte.regleScripts.replace(/'sha256-[^']+' /g, '')}`);
     for (const k of ['fenetreFichier', 'fenetreRedirigee', 'fetch', 'cadreFichier']) if (/SECRET/.test(injecte[k] || '')) throw new Error(`un fichier du disque a pu être lu depuis la page (${k})`);
     if (injecte.fenetreSite) throw new Error('la page a pu ouvrir une fenêtre sur un site');
   }

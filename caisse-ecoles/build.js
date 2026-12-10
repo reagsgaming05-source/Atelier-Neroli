@@ -141,7 +141,7 @@ html = html.replace(REGLE_SCRIPTS, () => `script-src ${[...new Set(empreintes)].
 {
   const regle = (/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html) || [])[1] || '';
   const scripts = (/(?:^|;)\s*script-src ([^;]*)/.exec(regle) || [])[1] || '';
-  if (!scripts || /unsafe-inline|unsafe-eval'|unsafe-hashes|\*|https?:/.test(scripts.replace("'wasm-unsafe-eval'", ''))) throw new Error(`règle des scripts trop large : ${scripts.slice(0, 200)}`);
+  if (!scripts || /unsafe-inline|unsafe-eval'|unsafe-hashes|\*|https?:|data:/.test(scripts.replace("'wasm-unsafe-eval'", ''))) throw new Error(`règle des scripts trop large : ${scripts.slice(0, 200)}`);
   if (html.indexOf('<meta http-equiv="Content-Security-Policy"') > html.indexOf('<script')) throw new Error('la règle de sécurité doit précéder le premier script');
   let n = 0;
   for (const m of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {

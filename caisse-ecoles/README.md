@@ -361,7 +361,11 @@ fichier HTML seul ouvert dans un navigateur. Et **la page n'exécute que ses pro
 `build.js` inscrit dans cette politique l'empreinte SHA-256 de chacun, et refuse de construire une
 page dont un script n'aurait pas la sienne. Du code arrivé autrement — un `onerror=`, un lien
 `javascript:`, un cadre `srcdoc` glissés dans un texte que la page affiche — n'a pas d'empreinte :
-il ne s'exécute pas. Une erreur d'échappement dans la page reste donc un défaut d'affichage, pas
+il ne s'exécute pas. Dans l'application, pas de `blob:` non plus parmi les scripts : les moteurs
+(lecture des PDF, OCR) tournent dans des workers, autorisés à part, et un document fabriqué en
+mémoire ne peut pas servir de script à la page (`desktop/prepare-app.js` le retire en copiant la
+page ; le fichier ouvert seul dans un navigateur le garde, faute de workers pour une page ouverte
+depuis un fichier). Une erreur d'échappement dans la page reste donc un défaut d'affichage, pas
 une prise de contrôle.
 
 **La preuve, à chaque version.** Le test de fumée (`desktop/smoke-test.js`) lance la vraie
@@ -460,9 +464,13 @@ mode d'emploi (`desktop/build/LISEZMOI-portable.txt`) le dit aux personnes conce
   changé chez son auteur arrête la construction. Après une nouvelle version de Décompte DGEO, son
   empreinte se met donc à jour à la main dans la chaîne : l'embarquer est une décision ;
 - le jeton de la construction ne peut que lire le dépôt : les scripts d'installation des
-  dépendances, les tests, les programmes téléchargés n'ont aucun moyen de publier. Une tâche à
-  part, `publier`, est la seule à pouvoir écrire ; elle ne lance que l'outil de publication, et
-  vérifie qu'elle dépose bien le zip que la construction a produit et éprouvé ;
+  dépendances, les tests, les programmes téléchargés ne peuvent ni écrire dans le dépôt, ni
+  retoucher la page de téléchargement, ni modifier cette chaîne. Une tâche à part, `publier`, est
+  la seule à pouvoir écrire ; elle ne lance que l'outil de publication, et dépose le zip que la
+  construction a produit (comparé par son empreinte : c'est une garde contre un fichier abîmé ou
+  échangé en route). Ce que cela ne fait PAS : garantir le contenu du zip si un composant
+  téléchargé pendant la construction était lui-même piégé — le zip est ce que la construction
+  produit. C'est le rôle des empreintes du point précédent ;
 - rien d'un poste ni d'une caisse ne part dans le zip (contrôle avant la mise en zip) ;
 - l'empreinte du zip est inscrite sur la page de téléchargement. Elle dit que le fichier reçu est
   celui qui a été construit ; elle est écrite par la même chaîne, et ne protège donc pas d'une

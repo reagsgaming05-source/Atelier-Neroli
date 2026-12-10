@@ -7,7 +7,11 @@
      (127.0.0.1). Vaut aussi pour ce fichier ouvert seul dans un navigateur.
      Et elle n'exécute que SES scripts : build.js remplace 'EMPREINTES-DES-SCRIPTS' par l'empreinte
      de chacun. Du code arrivé autrement (un « onerror= » ou un lien « javascript: » glissé dans un
-     texte affiché) n'a pas d'empreinte, et ne s'exécute pas. -->
+     texte affiché) n'a pas d'empreinte, et ne s'exécute pas.
+     « blob: » parmi les scripts ne sert qu'à ce fichier ouvert SEUL dans un navigateur : celui-ci
+     refuse les workers à une page ouverte depuis un fichier, et le lecteur de PDF charge alors son
+     moteur comme un script. Dans l'application, les workers démarrent : desktop/prepare-app.js
+     retire « blob: » des scripts de la page qu'elle charge. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-USLidImHl3p+GPN9SDBX/m7mMIzTiQG6MYQBwkBH/54=' 'sha256-E5IO9p8urlz9oibwAPhVIUC5PH0zd2IhmHVlNddem+w=' 'sha256-pc0LmLUPKE1pf7Et+HJbWMAHGUQGEBIRGnIAdgtd4sM=' 'sha256-xNivlCXKH5r9vrm7NvMvsg9xDE0PJpOzNIGi52L1aGo=' 'sha256-82NjmYWe7jKAv9bIpZ1CSv6wmL9UABHXk05oCGM1jbw=' 'sha256-l98rq8g5r95Z9TsRgxWhvWM9V+j/tPfub5wOYPAfQeI=' 'sha256-IrFM/GcGCCIY5TCiKGgoodFiVrc/6gLbrEw134ZnjuQ=' 'sha256-m2tr9e1GrQy1u6aQ4a4hncscM7JUjTSXUGJqNP/OML4=' 'sha256-3PvTNAVqOIiNSzs7svELDkPRFf1fTp8mVNkq8XeQd5M=' 'sha256-mhpht6fTH+PQKmpjHgHUAP93Gaz0LT8qg8r5Wg37Aps=' 'sha256-Y+LV4aohBYa9Yv3D2ctagVZdvRK4/YoiGEvw2I8QwDg=' 'sha256-6NTOYl/nyjBPnCQ/2yA6rBqaMSP+w8ujJCDyOy603is=' 'sha256-EMuToTPSYJrcOL2Y3uB25W4wLP0JmZ0E9xCNj4C15GU=' 'sha256-4gmbCVaWPUuGvdL9+VOutYxDLza1fP88fGKvmBk72+c=' 'sha256-Tf1KeJO9FbresmjvCRXV2XIWrBHTVTRLe5lVqTClDCI=' 'sha256-9ReyE/ce5Q6QAuwR+C3VlRZ+CJ41c/3wW/ZZ6yz3cmk=' 'sha256-qVvKuQ7MzikgJhz2Ldrp6HU7q9DmlG6tIOUAFOlwd1w=' 'sha256-7Z/mmOA62isNkZz0dLDDrS3fG7aTu1lSM4UEosR57C8=' 'sha256-ZNQuFxpO6OwH4F9J6XZQROXxu5OazKrusHdNHVm0yNo=' 'sha256-ESEXcVyQ93Ch/XN8VFLzYwYIC9f6bJbkHm774suG/u8=' 'sha256-pjdm30vJAUwGqtlyD4WE60CPdWn7tfiHYfuQZlT20Sk=' 'sha256-bLBjhuzjRU/SjNArhHF4thRXTdkca2Clg38iWs3G5O0=' 'sha256-X15mn5MUzB6CsOsiX7gy9Tnva8sGEBhCLxgymbtxfg4=' 'sha256-arfPxFOV9cq6sg1S0ec5H1YOpXXAJoACxJFm9yMUfOU=' 'sha256-CTB/SMdKXYGRtrogHm/lfE3U2wN6XbfToVxbF5OgQdE=' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob: http://127.0.0.1:*; font-src data:; connect-src data: blob: http://127.0.0.1:*; frame-src blob: data: about:; object-src blob:; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Caisse écoles</title>

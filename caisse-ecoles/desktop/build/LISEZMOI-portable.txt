@@ -282,8 +282,9 @@ Ce texte se rouvre à tout moment dans Compta Blonay : menu Aide → « Mode d'e
   - Les composants venus d'ailleurs (le lecteur Tesseract et ses modèles, le moteur de la
     fenêtre, Décompte DGEO, les outils de fabrication) sont figés à une version précise et
     vérifiés par leur empreinte : s'ils changeaient, la fabrication s'arrêterait au lieu de
-    les embarquer. Pendant la fabrication, rien de ce qui est téléchargé ou essayé n'a le
-    droit de publier : seule la dernière étape dépose le zip, après l'avoir comparé.
+    les embarquer. Pendant la fabrication, rien de ce qui est téléchargé ou essayé ne peut
+    écrire dans le code publié ni toucher à la page de téléchargement : seule la dernière
+    étape dépose le zip.
   - La page de téléchargement affiche l'empreinte SHA-256 du zip. Pour vérifier le fichier
     reçu : clic droit dans le dossier où il se trouve → ouvrir un terminal, puis
         Get-FileHash ComptaBlonay-windows.zip

@@ -7,7 +7,11 @@
      (127.0.0.1). Vaut aussi pour ce fichier ouvert seul dans un navigateur.
      Et elle n'exécute que SES scripts : build.js remplace 'EMPREINTES-DES-SCRIPTS' par l'empreinte
      de chacun. Du code arrivé autrement (un « onerror= » ou un lien « javascript: » glissé dans un
-     texte affiché) n'a pas d'empreinte, et ne s'exécute pas. -->
+     texte affiché) n'a pas d'empreinte, et ne s'exécute pas.
+     « blob: » parmi les scripts ne sert qu'à ce fichier ouvert SEUL dans un navigateur : celui-ci
+     refuse les workers à une page ouverte depuis un fichier, et le lecteur de PDF charge alors son
+     moteur comme un script. Dans l'application, les workers démarrent : desktop/prepare-app.js
+     retire « blob: » des scripts de la page qu'elle charge. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'EMPREINTES-DES-SCRIPTS' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob: http://127.0.0.1:*; font-src data:; connect-src data: blob: http://127.0.0.1:*; frame-src blob: data: about:; object-src blob:; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Caisse écoles</title>
