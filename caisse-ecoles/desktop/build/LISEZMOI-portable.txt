@@ -206,6 +206,8 @@ Ce texte se rouvre à tout moment dans Compta Blonay : menu Aide → « Mode d'e
         du serveur : ce qui y est saisi n'ira pas sur le serveur.
 
   Dans la Boîte de réception, un dossier est marqué « réglé ailleurs » (ou « ajouté ailleurs »)
+  (un point orange le signale dans la barre de gauche, et un avis en tête de l'écran propose
+  « Voir ces dossiers »)
       → Un dossier où ranger les scans, ou un dossier du copieur, a été choisi depuis un
         autre PC ou avant cette version : chaque PC l'accepte une fois, pour lui-même. Lisez
         l'adresse affichée. C'est bien la vôtre : « Utiliser sur ce PC… » (ou « Surveiller sur

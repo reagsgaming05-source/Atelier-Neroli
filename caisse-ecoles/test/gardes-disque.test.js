@@ -70,6 +70,13 @@ test('un dossier de scans proposé : sa question dit que les PDF y seront pris ;
   assert.deepEqual(r.accepterVeille, { refus: true, accord: true, ditQueLesPdfSontPris: true, pasUnAutre: true, oubliePuisRemis: true, serveurMuetNOubliePas: true });
 });
 
+test('un dossier jumeau — presque le même nom que le dossier accepté — n\'est ni suivi ni proposé', () => {
+  // la clé sous laquelle un accord est gardé ne doit pas être plus lâche que l'adresse : une espace
+  // insécable, une lettre d'un autre alphabet, et le jumeau passait pour le vrai, sans question
+  assert.equal(Object.keys(r.jumeaux).length, 5);
+  for (const [nom, v] of Object.entries(r.jumeaux)) assert.deepEqual(v, { different: true, suivi: false, propose: false }, nom);
+});
+
 test('ranger : un PDF, dans un dossier « à faire », et rien d\'autre', () => {
   for (const k of ['programme', 'raccourci', 'desktopIni', 'autreDossier', 'cleInconnue']) assert.ok(refuse(r.ranger[k]), `${k} : ${r.ranger[k]}`);
   assert.equal(r.ranger.cheminDansLeNomDedans, true, 'un chemin glissé dans le nom ne sort pas du dossier');
@@ -98,7 +105,7 @@ test('« Ouvrir le dossier » n\'ouvre que des dossiers, et seulement ceux de la
 });
 
 test('un dossier de scans choisi sur ce PC est suivi ; la page peut l\'oublier, jamais en ajouter', () => {
-  assert.deepEqual(r.veille, { choisiIci: true, pageNAjouteRien: true, pageOublieLeSien: true, celuiDesAutresReste: true, jamaisAfficheIci: true });
+  assert.deepEqual(r.veille, { listePleine: true, adressePasNette: true, choisiIci: true, pageNAjouteRien: true, pageOublieLeSien: true, celuiDesAutresReste: true, jamaisAfficheIci: true });
 });
 
 test('joindre à une pièce : un justificatif ou une copie de sécurité, jamais un programme', () => {

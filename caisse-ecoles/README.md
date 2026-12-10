@@ -389,8 +389,12 @@ partage où d'autres écrivent (collègues, copieur). Ce qui en vient est donc t
   la question, adresse en entier, non par défaut). L'accord vaut pour un usage — ranger la caisse
   n'autorise pas à y prendre des scans — et pour cette adresse exacte ; il est gardé dans un
   fichier propre au poste (`%LOCALAPPDATA%\ComptaBlonay-poste`), jamais sur le partage, et tombe
-  dès que le dossier est remplacé ou oublié. Une adresse n'est même proposée que si elle est
-  nette : entière, sans « .. », sans caractère invisible, assez courte pour s'afficher en entier.
+  dès que le dossier est remplacé ou oublié (une panne du serveur ne fait rien oublier). Une
+  adresse n'est même proposée que si elle se vérifie « lettre pour lettre » (`cheminNet`) :
+  entière, sans « .. », sans caractère invisible ni espace spéciale, sans lettre d'un autre
+  alphabet, sans piège de Windows (flux cachés, périphériques, WebDAV, ce PC sous un autre nom),
+  240 caractères au plus. Et la clé sous laquelle un accord est gardé n'est pas plus lâche que
+  l'adresse : un dossier « jumeau » au nom presque identique n'est pas pris pour le dossier accepté.
   Sans cela, qui peut écrire ce fichier faisait lire — et déplacer — par chaque PC les PDF de
   n'importe quel dossier, et les faisait ranger où il voulait ;
 - un classeur de décompte ne s'ouvre que s'il est un `.xlsx` ordinaire, rangé dans la caisse ou

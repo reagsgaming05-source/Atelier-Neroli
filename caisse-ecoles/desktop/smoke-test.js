@@ -978,7 +978,7 @@ function verifierCopie() {
         const d = (await window.CaisseScan.rangement(null)).find((x) => x.cle === 'aFaireCourse');
         return { bouton: !!document.querySelector('[data-rg-accepter="aFaireCourse"]'), avis: !!document.querySelector('#rangementListe .rg-avis'), chemin: d.chemin, propose: d.propose || null, choisi: !!d.choisi };
       });
-      // la personne répond à la question du programme : 1 = « Ne pas l'utiliser » (par défaut), 0 = « Utiliser ce dossier »
+      // la personne répond à la question du programme : 0 = « Ne pas l'utiliser » (le premier bouton, par défaut), 1 = « Utiliser ce dossier »
       const repondre = (reponse) => app.evaluate(({ dialog }, rep) => {
         global.questionsDossier = global.questionsDossier || [];
         const vraie = dialog.showMessageBox;
@@ -986,9 +986,9 @@ function verifierCopie() {
       }, reponse);
       const cliquer = async () => { await win.evaluate(() => document.querySelector('[data-rg-accepter="aFaireCourse"]').click()); await new Promise((r) => setTimeout(r, 900)); };
       const montre = await voir();
-      await repondre(1); await cliquer();
-      const apresRefus = await voir();
       await repondre(0); await cliquer();
+      const apresRefus = await voir();
+      await repondre(1); await cliquer();
       const apresAccord = await voir();
       const questions = await app.evaluate(() => global.questionsDossier || []);
       // on rend les réglages comme on les a trouvés
@@ -1122,7 +1122,7 @@ function verifierCopie() {
     && reception.proposition.montre.chemin !== reception.proposition.ailleurs && !reception.proposition.montre.choisi
     && reception.proposition.apresRefus.bouton && reception.proposition.apresRefus.chemin !== reception.proposition.ailleurs
     && !reception.proposition.apresAccord.bouton && reception.proposition.apresAccord.chemin === reception.proposition.ailleurs && reception.proposition.apresAccord.choisi
-    && reception.proposition.questions.length === 2 && reception.proposition.questions.every((q) => q.defaultId === 1 && String(q.detail).includes(reception.proposition.ailleurs))
+    && reception.proposition.questions.length === 2 && reception.proposition.questions.every((q) => q.defaultId === 0 && String(q.detail).includes(reception.proposition.ailleurs))
     && reception.proposition.rendu.chemin !== reception.proposition.ailleurs && !reception.proposition.rendu.propose
     && reception.aFaire.avant.combien === 1 && reception.aFaire.avant.signee
     && reception.aFaire.avant.groupes.join('|') === 'Camp'

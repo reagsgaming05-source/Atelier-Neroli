@@ -257,8 +257,11 @@ function etiquetteDonnees({ partage, chemin, separee }) {
  * partagée par le serveur, mais le fichier a pu être enregistré dans les Documents d'un autre
  * poste : « déplacé ou renommé » faisait chercher un fichier que personne n'avait touché.
  */
-function messageExcelIntrouvable({ chemin, poste, ici }) {
+function messageExcelIntrouvable({ chemin, poste, ici, horsCaisse }) {
   if (!chemin) return "Aucun fichier Excel n'est connu pour ce décompte : générez-le dans Décompte DGEO.";
+  // ni dans les données de la caisse, ni dans un dossier de rangement accepté sur ce PC, ni
+  // enregistré d'ici : Compta Blonay ne l'ouvre pas lui-même, mais il dit où il est
+  if (horsCaisse) return `Compta Blonay n'ouvre de lui-même qu'un classeur rangé dans un dossier de la caisse utilisé sur ce PC, ou enregistré depuis ce PC. Celui-ci est ailleurs : ouvrez-le depuis l'Explorateur, s'il est bien le vôtre : ${String(chemin).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f]/g, ' ').slice(0, 300)}`;
   if (poste && ici && String(poste).toLowerCase() !== String(ici).toLowerCase()) {
     return `Ce fichier Excel a été enregistré sur un autre poste (${poste}) : ${chemin}. Il ne se voit pas d'ici ; ouvrez-le sur ce poste-là.`;
   }
@@ -309,15 +312,19 @@ function texteAPropos(i) {
  * Compta Blonay y PREND les PDF (ils sont déplacés), ce qui n'est pas la même chose que d'y ranger.
  * L'adresse est déjà nette (garde-fichiers.js, cheminNet) : ce qui est montré est ce qui s'ouvrira.
  */
+/** L'indice du bouton « Utiliser ce dossier » dans la boîte ci-dessous. */
+const REPONSE_UTILISER = 1;
 function boiteDossierPropose({ libelle, chemin, veille }) {
   const adresse = String(chemin == null ? '' : chemin);
   return {
     type: 'question',
     title: APP_TITLE,
     noLink: true,
-    buttons: ['Utiliser ce dossier', 'Ne pas l\'utiliser'],
-    defaultId: 1,
-    cancelId: 1,
+    // « Ne pas l'utiliser » d'abord, et par défaut : c'est la place du « OK » des autres boîtes, celle
+    // où va la main par habitude — et la touche Entrée
+    buttons: ['Ne pas l\'utiliser', 'Utiliser ce dossier'],
+    defaultId: 0,
+    cancelId: 0,
     message: 'Utiliser ce dossier sur ce PC ?',
     detail: `${propre(libelle, 60)} :\n\n${adresse}\n\n`
       + (veille
@@ -325,6 +332,26 @@ function boiteDossierPropose({ libelle, chemin, veille }) {
         : 'Compta Blonay y rangera des scans. ')
       + 'Ce dossier a été réglé depuis un autre PC. Acceptez si vous le reconnaissez, lettre pour lettre. '
       + 'Dans le doute, refusez et demandez à votre collègue : rien n\'est perdu, le dossier habituel de la caisse sert à la place.',
+  };
+}
+
+/**
+ * « Revenir aux données de ce PC » : ce PC quitte la caisse du serveur. La question est celle du
+ * programme, pas un « OK / Annuler » de plus : ses boutons disent ce qu'ils font, et « rester »
+ * est le bouton par défaut — une page qui ferait défiler des confirmations anodines avant ne peut
+ * pas la faire passer pour l'une d'elles. `reponseRevenir` : l'indice du bouton qui confirme.
+ */
+function boiteRetourAuPoste() {
+  return {
+    type: 'warning',
+    title: APP_TITLE,
+    noLink: true,
+    buttons: ['Rester sur le serveur', 'Revenir aux données de ce PC'],
+    defaultId: 0,
+    cancelId: 0,
+    reponseRevenir: 1,
+    message: 'Quitter la caisse du serveur ?',
+    detail: 'Ce PC travaillera sur ses propres données : ce qui y sera saisi n\'apparaîtra pas chez les collègues. Les données du serveur restent où elles sont. Compta Blonay redémarrera.',
   };
 }
 
@@ -361,6 +388,8 @@ function lireNoms(texte) {
 
 module.exports = {
   boiteDossierPropose,
+  REPONSE_UTILISER,
+  boiteRetourAuPoste,
   NOMS_MAX,
   lireNoms,
   APP_TITLE,

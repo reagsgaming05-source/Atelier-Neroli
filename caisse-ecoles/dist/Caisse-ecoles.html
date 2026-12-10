@@ -131,6 +131,9 @@ a { color: var(--accent); }
 /* le mot sous l'icône, quand la barre n'a plus la place des noms (voir plus bas) */
 .apptab .court, .switcher .brand .court { display: none; }
 .apptab:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+/* quelque chose attend d'être réglé dans cet espace (un dossier réglé depuis un autre PC, à accepter ici) */
+.apptab.a-regler { position: relative; }
+.apptab.a-regler::after { content: ''; position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--ochre); box-shadow: 0 0 0 2px var(--rail); }
 .apptab.active { background: var(--rail-active); color: #fff; }
 .apptab.active .ico { color: var(--ochre-clair); }
 .apptab.active .lbl small { color: var(--rail-ink); }
@@ -964,6 +967,8 @@ kbd { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(
 .rg-propose { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 0 10px 14px; }
 .rg-propose .rg-chemin { flex: 1 1 260px; min-width: 0; }
 .rg-avis { margin: 0 0 8px; }
+#receptionPropose .notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+#receptionPropose .notice button { flex: none; }
 .dligne.dpropose { background: var(--surface-2); }
 @media (max-width: 1100px) { .rg-ligne { grid-template-columns: 1fr auto auto; } .rg-chemin { grid-column: 1 / -1; grid-row: 2; } }
 /* le choix « décompte à faire » d'un document qui revient du copieur */
@@ -1428,6 +1433,7 @@ kbd { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(
     <h2><span class="left"><svg class="ico"><use href="#i-scan"/></svg> Documents scannés <span class="legend" id="receptionCompte"></span></span> <button type="button" class="small ghost" id="btnScanRegarder" title="Ne pas attendre le prochain passage : regarder le dossier du copieur tout de suite"><svg class="ico"><use href="#i-refresh"/></svg> Regarder le dossier maintenant</button></h2>
     <div id="receptionEtat" class="notice ok hidden"></div>
     <div id="receptionRevoir"></div>
+    <div id="receptionPropose"></div>
     <div id="receptionGroupe" class="toolbar top hidden" style="margin-top:12px"></div>
     <div id="receptionListe"></div>
     <div id="receptionApercu" class="hidden">
@@ -29463,6 +29469,25 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (!r || !r.ok) majBandeau(`Décompte n° ${piece.no} : ${(r && r.raison) || 'Décompte DGEO ne l\'a pas ouvert'}`, 'err');
   }
 
+  /**
+   * Des dossiers réglés depuis un autre PC attendent d'être acceptés sur celui-ci : tant que ce
+   * n'est pas fait, ce PC range ailleurs que sa collègue. Cela se dit en tête de l'écran et sur
+   * l'onglet, pas seulement dans la carte du bas — sinon personne ne le voit.
+   */
+  function majAvisProposes() {
+    const rangement = etat.proposesRangement || 0;
+    const veille = etat.proposesVeille || 0;
+    const n = rangement + veille;
+    for (const onglet of document.querySelectorAll('.apptab[data-panel="panelReception"]')) onglet.classList.toggle('a-regler', n > 0);
+    const el = $('receptionPropose');
+    if (!el) return;
+    el.innerHTML = n
+      ? `<div class="notice warn">${n > 1 ? `${n} dossiers ont été réglés` : 'Un dossier a été réglé'} pour la caisse depuis un autre PC, ou avant cette version, et ${n > 1 ? 'ne sont pas encore utilisés' : 'n\'est pas encore utilisé'} sur ce PC. ` +
+        `${rangement ? 'D\'ici là, ce PC range dans les dossiers habituels de la caisse. ' : ''}${veille ? 'Un dossier du copieur ajouté ailleurs n\'est pas lu d\'ici. ' : ''}` +
+        '<button type="button" class="small" data-voir-proposes="1">Voir ces dossiers</button></div>'
+      : '';
+  }
+
   /** La carte « Où ranger les scans » : les quatre dossiers, choisis ou encore par défaut. */
   async function majRangement() {
     const boite = $('rangementListe');
@@ -29476,6 +29501,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     // accepté ici (le programme pose alors la question, adresse en entier). On le dit en clair,
     // sinon deux collègues rangeraient chacune de son côté sans le savoir.
     const proposes = liste.filter((d) => d.propose);
+    etat.proposesRangement = proposes.length;
+    majAvisProposes();
     const avis = proposes.length
       ? `<div class="notice warn rg-avis">${proposes.length > 1 ? 'Des dossiers ont été réglés' : 'Un dossier a été réglé'} pour la caisse depuis un autre PC, ou avant cette version : ` +
         `ce PC ne ${proposes.length > 1 ? 'les ' : 'l\''}utilise pas encore, et range pour l'instant dans le dossier habituel de la caisse. ` +
@@ -29530,6 +29557,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         ? r.dossiers.map((d) => `<div class="dligne"><span class="dval">${escapeHtml(d.chemin)}</span><span class="dspacer"></span>` +
           `<button type="button" class="small ghost" data-oublier="${escapeHtml(d.chemin)}" title="Ne plus surveiller ce dossier"><svg class="ico sm"><use href="#i-x"/></svg></button></div>`).join('')
         : '<div class="dvide">Aucun autre dossier. Le dossier de l\'application ci-dessus suffit si le copieur peut y écrire.</div>';
+      etat.proposesVeille = (r && r.proposes && r.proposes.length) || 0;
+      majAvisProposes();
       // ajoutés depuis un autre PC : ce PC ne les lit pas tant qu'ils ne sont pas acceptés ici
       if (r && r.proposes && r.proposes.length) {
         box.innerHTML += r.proposes.map((d) => `<div class="dligne dpropose"><span class="chip warn">ajouté ailleurs</span><span class="dval">${escapeHtml(d.chemin)}</span><span class="dspacer"></span>` +
@@ -29626,7 +29655,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   if ($('btnScanAjouter')) {
     $('btnScanAjouter').addEventListener('click', async () => {
       let chemin = null;
-      try { chemin = await S.choisirDossier(); } catch (e) { chemin = null; }
+      try { chemin = await S.choisirDossier(); } catch (e) { majBandeau(`Dossier non retenu : ${(e && e.message) || e}`, 'err'); return; }
       if (!chemin) return;
       const actuels = (etat.reglages && etat.reglages.dossiers) || [];
       if (actuels.some((d) => d.chemin === chemin)) { majBandeau('Ce dossier est déjà surveillé.', 'warn'); return; }
@@ -29684,6 +29713,13 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       } else if (o && S && S.ouvrirRangement) {
         try { await S.ouvrirRangement(o.dataset.rgOuvrir, annee); } catch (e) { majBandeau(`Dossier introuvable : ${(e && e.message) || e}`, 'err'); }
       }
+    });
+  }
+  if ($('receptionPropose')) {
+    $('receptionPropose').addEventListener('click', (ev) => {
+      if (!ev.target.closest('[data-voir-proposes]')) return;
+      const cible = (etat.proposesRangement ? $('carteRangement') : $('receptionDossiers')) || $('carteRangement');
+      if (cible) cible.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   }
   if ($('btnDepotOuvrir')) $('btnDepotOuvrir').addEventListener('click', () => S.ouvrirDepot());

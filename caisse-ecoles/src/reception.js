@@ -733,6 +733,25 @@
     if (!r || !r.ok) majBandeau(`Décompte n° ${piece.no} : ${(r && r.raison) || 'Décompte DGEO ne l\'a pas ouvert'}`, 'err');
   }
 
+  /**
+   * Des dossiers réglés depuis un autre PC attendent d'être acceptés sur celui-ci : tant que ce
+   * n'est pas fait, ce PC range ailleurs que sa collègue. Cela se dit en tête de l'écran et sur
+   * l'onglet, pas seulement dans la carte du bas — sinon personne ne le voit.
+   */
+  function majAvisProposes() {
+    const rangement = etat.proposesRangement || 0;
+    const veille = etat.proposesVeille || 0;
+    const n = rangement + veille;
+    for (const onglet of document.querySelectorAll('.apptab[data-panel="panelReception"]')) onglet.classList.toggle('a-regler', n > 0);
+    const el = $('receptionPropose');
+    if (!el) return;
+    el.innerHTML = n
+      ? `<div class="notice warn">${n > 1 ? `${n} dossiers ont été réglés` : 'Un dossier a été réglé'} pour la caisse depuis un autre PC, ou avant cette version, et ${n > 1 ? 'ne sont pas encore utilisés' : 'n\'est pas encore utilisé'} sur ce PC. ` +
+        `${rangement ? 'D\'ici là, ce PC range dans les dossiers habituels de la caisse. ' : ''}${veille ? 'Un dossier du copieur ajouté ailleurs n\'est pas lu d\'ici. ' : ''}` +
+        '<button type="button" class="small" data-voir-proposes="1">Voir ces dossiers</button></div>'
+      : '';
+  }
+
   /** La carte « Où ranger les scans » : les quatre dossiers, choisis ou encore par défaut. */
   async function majRangement() {
     const boite = $('rangementListe');
@@ -746,6 +765,8 @@
     // accepté ici (le programme pose alors la question, adresse en entier). On le dit en clair,
     // sinon deux collègues rangeraient chacune de son côté sans le savoir.
     const proposes = liste.filter((d) => d.propose);
+    etat.proposesRangement = proposes.length;
+    majAvisProposes();
     const avis = proposes.length
       ? `<div class="notice warn rg-avis">${proposes.length > 1 ? 'Des dossiers ont été réglés' : 'Un dossier a été réglé'} pour la caisse depuis un autre PC, ou avant cette version : ` +
         `ce PC ne ${proposes.length > 1 ? 'les ' : 'l\''}utilise pas encore, et range pour l'instant dans le dossier habituel de la caisse. ` +
@@ -800,6 +821,8 @@
         ? r.dossiers.map((d) => `<div class="dligne"><span class="dval">${escapeHtml(d.chemin)}</span><span class="dspacer"></span>` +
           `<button type="button" class="small ghost" data-oublier="${escapeHtml(d.chemin)}" title="Ne plus surveiller ce dossier"><svg class="ico sm"><use href="#i-x"/></svg></button></div>`).join('')
         : '<div class="dvide">Aucun autre dossier. Le dossier de l\'application ci-dessus suffit si le copieur peut y écrire.</div>';
+      etat.proposesVeille = (r && r.proposes && r.proposes.length) || 0;
+      majAvisProposes();
       // ajoutés depuis un autre PC : ce PC ne les lit pas tant qu'ils ne sont pas acceptés ici
       if (r && r.proposes && r.proposes.length) {
         box.innerHTML += r.proposes.map((d) => `<div class="dligne dpropose"><span class="chip warn">ajouté ailleurs</span><span class="dval">${escapeHtml(d.chemin)}</span><span class="dspacer"></span>` +
@@ -896,7 +919,7 @@
   if ($('btnScanAjouter')) {
     $('btnScanAjouter').addEventListener('click', async () => {
       let chemin = null;
-      try { chemin = await S.choisirDossier(); } catch (e) { chemin = null; }
+      try { chemin = await S.choisirDossier(); } catch (e) { majBandeau(`Dossier non retenu : ${(e && e.message) || e}`, 'err'); return; }
       if (!chemin) return;
       const actuels = (etat.reglages && etat.reglages.dossiers) || [];
       if (actuels.some((d) => d.chemin === chemin)) { majBandeau('Ce dossier est déjà surveillé.', 'warn'); return; }
@@ -954,6 +977,13 @@
       } else if (o && S && S.ouvrirRangement) {
         try { await S.ouvrirRangement(o.dataset.rgOuvrir, annee); } catch (e) { majBandeau(`Dossier introuvable : ${(e && e.message) || e}`, 'err'); }
       }
+    });
+  }
+  if ($('receptionPropose')) {
+    $('receptionPropose').addEventListener('click', (ev) => {
+      if (!ev.target.closest('[data-voir-proposes]')) return;
+      const cible = (etat.proposesRangement ? $('carteRangement') : $('receptionDossiers')) || $('carteRangement');
+      if (cible) cible.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   }
   if ($('btnDepotOuvrir')) $('btnDepotOuvrir').addEventListener('click', () => S.ouvrirDepot());

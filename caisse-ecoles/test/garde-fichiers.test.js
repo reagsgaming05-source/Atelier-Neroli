@@ -47,7 +47,8 @@ test('un chemin est « dans » un dossier : sans casse sous Windows, et jamais p
 });
 
 test('une adresse de dossier venue du partage n\'est gardée que nette : entière, sans détour, sans maquillage', () => {
-  for (const x of ['C:\\Scans', 'D:\\Compta\\Caisse commune', '\\\\SRV\\commun\\Caisse commune', '\\\\srv-01.ecole.ch\\part\\Décomptes à faire']) assert.equal(G.cheminNet(x, true), x, x);
+  for (const x of ['C:\\Scans', 'D:\\Compta\\Caisse commune', '\\\\SRV\\commun\\Caisse commune', '\\\\srv-01.ecole.ch\\compta$\\Décomptes à faire', '\\\\192.168.1.10\\part\\Élèves – 2026',
+    '\\\\SRV_2\\part\\Course d\'école', 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\x', 'E:\\Œuvres & Cie (2026)']) assert.equal(G.cheminNet(x, true), x, x);
   assert.equal(G.cheminNet('C:\\', true), 'C:\\');
   assert.equal(G.cheminNet('\\\\SRV\\part\\Scans\\', true), '\\\\SRV\\part\\Scans', 'la barre finale ne compte pas');
   const long = `\\\\SRV\\part\\Compta\\Scans du copieur\\${'a'.repeat(150)}\\..\\..\\..\\Direction\\RH`;
@@ -60,35 +61,88 @@ test('une adresse de dossier venue du partage n\'est gardée que nette : entièr
   for (const x of ['/srv/../etc', 'relatif', '/srv//x', '/srv/x.', '/srv/x ']) assert.equal(G.cheminNet(x, false), null, x);
 });
 
-test('ce que ce PC a accepté : un dossier par usage, relu au lancement suivant', () => {
+test('une adresse se vérifie « lettre pour lettre » : ni espace spéciale, ni autre alphabet, ni piège de Windows', () => {
+  const refusees = {
+    'espace insécable à la fin': '\\\\SRV\\compta\\Caisse commune\u00a0',
+    'espace insécable au milieu': '\\\\SRV\\compta\\Caisse\u00a0commune',
+    'espace cadratin': '\\\\SRV\\compta\\Caisse\u2003commune',
+    'espace idéographique': '\\\\SRV\\compta\\Caisse\u3000commune',
+    'signe kelvin pour un K': 'C:\\\u212aompta',
+    'accent en deux morceaux (NFD)': 'C:\\Compta\\e\u0301cole',
+    'C cyrillique': 'C:\\\u0421ompta',
+    'C pleine largeur': 'C:\\\uff23ompta',
+    'serveur à lettre accentuée': '\\\\s\u00e9rveur\\part\\x',
+    'serveur cyrillique': '\\\\\u0455rv\\part\\x',
+    'WebDAV': '\\\\x@SSL@443\\DavWWWRoot\\a',
+    'ce PC sous un autre nom': '\\\\localhost\\c$\\Users',
+    'ce PC par son adresse': '\\\\127.0.0.1\\c$\\Users',
+    'canal nommé': '\\\\SRV\\pipe\\x',
+    'partage système': '\\\\SRV\\IPC$\\x',
+    'flux caché': 'C:\\x:y',
+    'attribut de dossier': 'C:\\Compta::$INDEX_ALLOCATION',
+    'périphérique': 'C:\\x\\CON',
+    'périphérique avec extension': 'C:\\x\\nul.txt\\y',
+    'caractère interdit': '\\\\SRV\\part\\a*b',
+  };
+  for (const [quoi, x] of Object.entries(refusees)) assert.equal(G.cheminNet(x, true), null, quoi);
+});
+
+test('la clé d\'un dossier accepté n\'est pas plus lâche que son adresse', () => {
+  assert.equal(G.cleDossier('\\\\SRV\\Compta\\Caisse commune\\', true), '\\\\srv\\compta\\caisse commune');
+  assert.equal(G.cleDossier('C:\\', true), 'c:\\', 'la racine d\'un disque reste une racine');
+  assert.equal(G.cleDossier('c:/Scans', true), 'c:\\scans');
+  // rien n'est rogné : une espace en plus, c'est un autre dossier
+  for (const fin of [' ', '\u00a0', '\u2003', '\u3000', '\t']) assert.notEqual(G.cleDossier(`\\\\SRV\\compta\\Caisse commune${fin}`, true), G.cleDossier('\\\\SRV\\compta\\Caisse commune', true), JSON.stringify(fin));
+  // seules A à Z sont repliées : le signe kelvin n'est pas un k, ẞ n'est pas ß, İ n'est pas i
+  assert.notEqual(G.cleDossier('C:\\\u212aompta', true), G.cleDossier('C:\\kompta', true));
+  assert.notEqual(G.cleDossier('C:\\Stra\u1e9ee', true), G.cleDossier('C:\\Stra\u00dfe', true));
+  assert.notEqual(G.cleDossier('C:\\\u0130ci', true), G.cleDossier('C:\\i\u0307ci', true));
+  assert.notEqual(G.cleDossier('C:\\\u00c9cole', true), G.cleDossier('C:\\\u00e9cole', true), 'hors de A–Z, la casse compte : au pire, on redemande');
+  assert.equal(G.cleDossier('/srv/Compta/', false), '/srv/Compta', 'hors Windows, la casse compte');
+});
+
+test('ce que ce PC a accepté : un dossier par usage et par caisse, relu au lancement suivant', () => {
   const disque = {};
   const neuf = () => G.creerPoste({ lire: () => disque.t || null, ecrire: (t) => { disque.t = t; }, win: true });
-  const a = neuf();
+  const SERVEUR = '\\\\SRV\\compta\\ComptaBlonay\\data';
+  const a = neuf().pour(SERVEUR);
   assert.equal(a.suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune'), false);
   a.retenir('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune\\');
   a.veilleRetenir('\\\\SRV\\commun\\Scans');
-  a.retenirFichier('D:\\Bureau\\Décompte camp.xlsx');
-  const b = neuf(); // un autre lancement
-  assert.equal(b.suit('rangement:caisseCommune', '\\\\srv\\COMMUN\\caisse commune'), true, 'sans casse, sans barre finale');
+  neuf().retenirFichier('D:\\Bureau\\Décompte camp.xlsx');
+  const p = neuf(); // un autre lancement
+  const b = p.pour('\\\\srv\\COMPTA\\comptablonay\\DATA\\');
+  assert.equal(b.suit('rangement:caisseCommune', '\\\\srv\\COMMUN\\caisse commune'), true, 'sans casse (A–Z), sans barre finale');
   assert.equal(b.suit('rangement:aFaireCamp', '\\\\SRV\\commun\\Caisse commune'), false, 'accepté pour un usage, pas pour un autre');
   assert.equal(b.suit('rangement:caisseCommune', '\\\\SRV\\commun'), false, 'ni le dossier parent');
   assert.equal(b.suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune\\2026'), false, 'ni un sous-dossier');
+  assert.equal(b.suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune\u00a0'), false, 'ni son jumeau à l\'espace insécable');
   assert.equal(b.veilleSuit('\\\\SRV\\commun\\Caisse commune'), false, 'accepté pour ranger, pas pour y prendre des scans');
   assert.equal(b.veilleSuit('\\\\srv\\commun\\scans'), true);
+  assert.equal(b.veilleSuit('\\\\srv\\commun\\scans\u00a0'), false);
   assert.equal(b.suit('rangement:caisseCommune', '\\\\SRV\\commun\\Scans'), false, 'surveillé, pas accepté pour ranger');
   // un classeur est « couvert » par un dossier de rangement accepté, pas par un dossier surveillé
   assert.equal(b.couvre('\\\\srv\\commun\\Caisse commune\\2026\\x.xlsx'), true);
   assert.equal(b.couvre('\\\\srv\\commun\\Scans\\x.xlsx'), false);
   assert.equal(b.couvre('\\\\pirate\\commun\\Caisse commune\\x.xlsx'), false);
-  assert.equal(b.fichierConnu('d:\\bureau\\décompte camp.xlsx'), true);
-  assert.equal(b.fichierConnu('d:\\bureau\\autre.xlsx'), false);
+  assert.equal(p.fichierConnu('d:\\bureau\\Décompte camp.xlsx'), true);
+  assert.equal(p.fichierConnu('d:\\bureau\\autre.xlsx'), false);
+  // une autre caisse — celle de ce PC, le jour où le serveur ne répond pas — a ses propres accords,
+  // et n'y changer rien ne défait pas ceux de la caisse du serveur
+  const local = p.pour('C:\\Users\\x\\AppData\\Local\\ComptaBlonay-profil');
+  assert.equal(local.suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune'), false);
+  assert.equal(local.veilleSuit('\\\\SRV\\commun\\Scans'), false);
+  local.oublier('rangement:caisseCommune'); local.veilleOublier('\\\\SRV\\commun\\Scans');
+  local.retenir('rangement:caisseCommune', 'D:\\Chez moi');
+  assert.equal(neuf().pour(SERVEUR).suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune'), true, 'la caisse du serveur a gardé son accord');
+  assert.equal(neuf().pour(SERVEUR).veilleSuit('\\\\SRV\\commun\\Scans'), true);
   // remplacé ou oublié ici : plus accepté
   b.retenir('rangement:caisseCommune', 'D:\\Autre');
-  assert.equal(neuf().suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune'), false);
-  assert.equal(neuf().suit('rangement:caisseCommune', 'd:\\autre'), true);
+  assert.equal(neuf().pour(SERVEUR).suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune'), false);
+  assert.equal(neuf().pour(SERVEUR).suit('rangement:caisseCommune', 'd:\\autre'), true);
   b.oublier('rangement:caisseCommune');
   b.veilleOublier('\\\\SRV\\commun\\Scans\\');
-  const c = neuf();
+  const c = neuf().pour(SERVEUR);
   assert.equal(c.suit('rangement:caisseCommune', 'D:\\Autre'), false);
   assert.equal(c.veilleSuit('\\\\SRV\\commun\\Scans'), false);
   assert.deepEqual(c.veilleListe(), []);
@@ -96,14 +150,15 @@ test('ce que ce PC a accepté : un dossier par usage, relu au lancement suivant'
 });
 
 test('un fichier du poste abîmé ou falsifié dans sa forme n\'accepte rien', () => {
-  for (const t of ['pas du json', '[]', 'null', '{"usages":"C:\\\\x"}', '{"usages":["C:\\\\x"]}', '{"usages":{"rangement:caisseCommune":12}}', '{"veille":"C:\\\\x"}', '{"veille":[12,null,{}]}', null]) {
-    const a = G.creerPoste({ lire: () => t, ecrire: () => {}, win: true });
+  for (const t of ['pas du json', '[]', 'null', '{"caisses":"C:\\\\x"}', '{"caisses":["C:\\\\x"]}', '{"caisses":{"c:\\\\d":{"usages":{"rangement:caisseCommune":12}}}}', '{"caisses":{"c:\\\\d":{"veille":"C:\\\\x"}}}',
+    '{"caisses":{"c:\\\\d":{"veille":[12,null,{}]}}}', '{"caisses":{"c:\\\\d":null}}', '{"usages":{"rangement:caisseCommune":"C:\\\\x"},"veille":["C:\\\\x"]}', null]) {
+    const a = G.creerPoste({ lire: () => t, ecrire: () => {}, win: true }).pour('C:\\d');
     assert.equal(a.suit('rangement:caisseCommune', 'C:\\x'), false, String(t));
     assert.equal(a.veilleSuit('C:\\x'), false, String(t));
     assert.equal(a.couvre('C:\\x\\y'), false, String(t));
   }
   // un disque plein au moment de retenir : pas d'erreur, la proposition restera à accepter
-  const a = G.creerPoste({ lire: () => null, ecrire: () => { throw new Error('ENOSPC'); }, win: false });
+  const a = G.creerPoste({ lire: () => null, ecrire: () => { throw new Error('ENOSPC'); }, win: false }).pour('/d');
   assert.doesNotThrow(() => a.retenir('rangement:caisseCommune', '/x'));
 });
 
@@ -144,9 +199,12 @@ test('la question d\'un dossier proposé : une seule adresse, en entier, et « n
   assert.ok(adresse.length > 200 && adresse.length <= G.CHEMIN_MAX);
   const b = D.boiteDossierPropose({ libelle: 'Caisse commune', chemin: adresse, veille: false });
   assert.equal(b.message, 'Utiliser ce dossier sur ce PC ?');
-  assert.deepEqual(b.buttons, ['Utiliser ce dossier', 'Ne pas l\'utiliser']);
-  assert.equal(b.defaultId, 1, 'Entrée donnée par réflexe ne doit rien accepter');
-  assert.equal(b.cancelId, 1);
+  // « Ne pas l'utiliser » est le premier bouton, celui où va la main (c'est la place du « OK » des
+  // autres boîtes) et celui de la touche Entrée
+  assert.deepEqual(b.buttons, ['Ne pas l\'utiliser', 'Utiliser ce dossier']);
+  assert.equal(b.defaultId, 0, 'Entrée donnée par réflexe ne doit rien accepter');
+  assert.equal(b.cancelId, 0);
+  assert.equal(b.buttons[D.REPONSE_UTILISER], 'Utiliser ce dossier');
   assert.ok(b.detail.includes(`\n\n${adresse}\n\n`), 'l\'adresse est seule sur sa ligne, jusqu\'à son dernier caractère');
   assert.match(b.detail, /y rangera des scans/);
   assert.match(b.detail, /Dans le doute, refusez/);
@@ -157,6 +215,30 @@ test('la question d\'un dossier proposé : une seule adresse, en entier, et « n
   // un libellé ne peut pas mettre en page la question
   const l = D.boiteDossierPropose({ libelle: 'Décomptes\nfausse ligne', chemin: 'D:\\x', veille: false });
   assert.ok(!l.detail.split('\n').some((ligne) => /^fausse ligne/.test(ligne)));
+});
+
+test('quitter la caisse du serveur : une question à elle, « rester » par défaut', () => {
+  const b = D.boiteRetourAuPoste();
+  assert.deepEqual(b.buttons, ['Rester sur le serveur', 'Revenir aux données de ce PC']);
+  assert.equal(b.defaultId, 0);
+  assert.equal(b.cancelId, 0);
+  assert.equal(b.buttons[b.reponseRevenir], 'Revenir aux données de ce PC');
+  // elle ne se confond pas avec le « OK / Annuler » qu'une page peut faire défiler
+  const ok = D.boiteConfirmation('Une question anodine ?');
+  assert.notDeepEqual(b.buttons, ok.buttons);
+  assert.notEqual(b.message, ok.message);
+});
+
+test('un classeur que Compta Blonay n\'ouvre pas lui-même : le message dit vrai, et où il est', () => {
+  const m = D.messageExcelIntrouvable({ chemin: '\\\\SRV\\ailleurs\\Décompte.xlsx', poste: 'PC-A', ici: 'PC-A', horsCaisse: true });
+  assert.match(m, /dossier de la caisse utilisé sur ce PC/);
+  assert.match(m, /Explorateur/);
+  assert.ok(m.includes('\\\\SRV\\ailleurs\\Décompte.xlsx'));
+  assert.doesNotMatch(m, /n'est plus à sa place|ne se voit pas d'ici/);
+  assert.ok(!/[\u202e\n]/.test(D.messageExcelIntrouvable({ chemin: 'C:\\a\u202eb\nc.xlsx', horsCaisse: true })));
+  // les deux autres cas restent ce qu'ils étaient
+  assert.match(D.messageExcelIntrouvable({ chemin: 'C:\\x.xlsx', poste: 'PC-B', ici: 'PC-A' }), /autre poste \(PC-B\)/);
+  assert.match(D.messageExcelIntrouvable({ chemin: 'C:\\x.xlsx', poste: 'PC-A', ici: 'PC-A' }), /n'est plus à sa place/);
 });
 
 test('le fichier des noms : lu comme des données, sans pouvoir figer le démarrage', () => {

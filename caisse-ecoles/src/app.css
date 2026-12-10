@@ -118,6 +118,9 @@ a { color: var(--accent); }
 /* le mot sous l'icône, quand la barre n'a plus la place des noms (voir plus bas) */
 .apptab .court, .switcher .brand .court { display: none; }
 .apptab:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+/* quelque chose attend d'être réglé dans cet espace (un dossier réglé depuis un autre PC, à accepter ici) */
+.apptab.a-regler { position: relative; }
+.apptab.a-regler::after { content: ''; position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--ochre); box-shadow: 0 0 0 2px var(--rail); }
 .apptab.active { background: var(--rail-active); color: #fff; }
 .apptab.active .ico { color: var(--ochre-clair); }
 .apptab.active .lbl small { color: var(--rail-ink); }
@@ -951,6 +954,8 @@ kbd { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(
 .rg-propose { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 0 10px 14px; }
 .rg-propose .rg-chemin { flex: 1 1 260px; min-width: 0; }
 .rg-avis { margin: 0 0 8px; }
+#receptionPropose .notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+#receptionPropose .notice button { flex: none; }
 .dligne.dpropose { background: var(--surface-2); }
 @media (max-width: 1100px) { .rg-ligne { grid-template-columns: 1fr auto auto; } .rg-chemin { grid-column: 1 / -1; grid-row: 2; } }
 /* le choix « décompte à faire » d'un document qui revient du copieur */

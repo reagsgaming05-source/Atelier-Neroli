@@ -674,6 +674,9 @@ const poste = GF.creerPoste({
   ecrire: (texte) => { fs.mkdirSync(path.dirname(FICHIER_DU_POSTE()), { recursive: true }); fs.writeFileSync(FICHIER_DU_POSTE(), texte); },
   win: WIN,
 });
+// … pour la caisse ouverte : ce qui a été accepté pour celle du serveur ne vaut pas pour celle de
+// ce PC (« travailler sur ce PC pour cette fois »), et n'est pas défait par elle
+const posteIci = () => poste.pour(DONNEES());
 /**
  * Accepter sur ce PC un dossier que les réglages partagés proposent : la personne le demande
  * (un bouton de la Boîte de réception), et répond à une boîte du programme qui montre l'adresse
@@ -683,7 +686,7 @@ const poste = GF.creerPoste({
 async function accepterDossier(question) {
   const boite = D.boiteDossierPropose(question);
   const r = mainWindow && !mainWindow.isDestroyed() ? await dialog.showMessageBox(mainWindow, boite) : await dialog.showMessageBox(boite);
-  return !!r && r.response === 0;
+  return !!r && r.response === D.REPONSE_UTILISER;
 }
 
 /* ---------------- Réglages (data/caisse/reglages.json) ---------------- */
@@ -702,10 +705,13 @@ const SETTINGS_DEFAULT = {
 // Ce fichier est sur le partage quand la caisse y est : d'autres peuvent l'écrire. On n'en garde
 // que ce que l'application y met elle-même, dans sa forme (garde-fichiers.js, reglagesPropres),
 // et un dossier qu'il désigne n'est qu'une proposition tant qu'il n'est pas accepté sur ce PC.
-let reglagesLus = false; // le fichier a-t-il pu être lu ? (absent = lu : il n'y a simplement rien)
+// Le fichier a-t-il été LU — présent, et lisible ? Un fichier absent ne compte pas : c'est aussi ce
+// que Windows répond quand le serveur ne répond plus, et « rien à lire » ne doit rien faire oublier
+// à ce PC de ce qu'il a accepté.
+let reglagesLus = false;
 function loadSettings() {
   let brut = null;
-  try { brut = JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')); reglagesLus = true; } catch (e) { brut = null; reglagesLus = !!e && e.code === 'ENOENT'; }
+  try { brut = JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')); reglagesLus = !!brut && typeof brut === 'object'; } catch (e) { brut = null; reglagesLus = false; }
   return GF.reglagesPropres(brut, SETTINGS_DEFAULT, WIN);
 }
 function saveSettings(patchObj) {
@@ -788,9 +794,9 @@ function dossiersAjoutes() {
   // si le fichier a bien été lu — un serveur muet ne fait rien oublier.
   if (reglagesLus) {
     const communs = new Set(tous.map((d) => GF.cleDossier(d.chemin, WIN)));
-    for (const k of poste.veilleListe()) if (!communs.has(k)) poste.veilleOublier(k);
+    for (const k of posteIci().veilleListe()) if (!communs.has(k)) posteIci().veilleOublier(k);
   }
-  return { suivis: tous.filter((d) => poste.veilleSuit(d.chemin)), proposes: tous.filter((d) => !poste.veilleSuit(d.chemin)) };
+  return { suivis: tous.filter((d) => posteIci().veilleSuit(d.chemin)), proposes: tous.filter((d) => !posteIci().veilleSuit(d.chemin)) };
 }
 
 function demarrerVeille() {
@@ -839,9 +845,9 @@ ipcMain.handle('scan:regler', (ev, patchObj) => {
   if (Array.isArray(p.scanDossiers)) {
     const gardes = new Set(p.scanDossiers.map((d) => GF.cleDossier(d && d.chemin, WIN)));
     propre.scanDossiers = (loadSettings().scanDossiers || []).filter((d) => {
-      if (!poste.veilleSuit(d.chemin)) return true; // pas surveillé ici : ce n'est pas à ce PC d'y toucher
+      if (!posteIci().veilleSuit(d.chemin)) return true; // pas surveillé ici : ce n'est pas à ce PC d'y toucher
       if (gardes.has(GF.cleDossier(d.chemin, WIN))) return true;
-      poste.veilleOublier(d.chemin); // oublié ici : retiré de la liste, et plus accepté sur ce PC
+      posteIci().veilleOublier(d.chemin); // oublié ici : retiré de la liste, et plus accepté sur ce PC
       return false;
     });
   }
@@ -860,10 +866,14 @@ ipcMain.handle('scan:choisir-dossier', async () => {
   if (r.canceled || !r.filePaths.length) return null;
   // choisi ici, dans la fenêtre de Windows : surveillé par ce PC, et inscrit par le programme
   const chemin = GF.cheminNet(r.filePaths[0], WIN);
-  if (!chemin) throw new Error(`ce dossier ne peut pas être retenu (adresse de plus de ${GF.CHEMIN_MAX} caractères, ou inhabituelle)`);
+  if (!chemin) throw new Error(`ce dossier ne peut pas être retenu : son adresse fait plus de ${GF.CHEMIN_MAX} caractères, ou contient un signe inhabituel (espace spéciale, lettre d'un autre alphabet…). Renommez-le, ou choisissez-en un autre`);
   const actuels = loadSettings().scanDossiers || [];
-  if (!actuels.some((d) => GF.cleDossier(d.chemin, WIN) === GF.cleDossier(chemin, WIN))) saveSettings({ scanDossiers: actuels.concat([{ chemin }]) });
-  poste.veilleRetenir(chemin);
+  if (!actuels.some((d) => GF.cleDossier(d.chemin, WIN) === GF.cleDossier(chemin, WIN))) {
+    // la liste commune est bornée : plutôt le dire que de faire croire que le dossier est surveillé
+    if (actuels.length >= GF.DOSSIERS_MAX) throw new Error(`${GF.DOSSIERS_MAX} dossiers sont déjà surveillés ou proposés : oubliez-en un d'abord`);
+    saveSettings({ scanDossiers: actuels.concat([{ chemin }]) });
+  }
+  posteIci().veilleRetenir(chemin);
   logLine(`dossier de scans ajouté : ${chemin}`);
   demarrerVeille();
   return chemin;
@@ -877,7 +887,7 @@ ipcMain.handle('scan:accepter', async (ev, chemin) => {
   if (!(await accepterDossier({ libelle: 'Scans du copieur', chemin: d.chemin, veille: true }))) return { accepte: false };
   // la liste a pu changer pendant que la question était posée : on n'accepte que ce qui a été montré
   if (!dossiersAjoutes().proposes.some((x) => x.chemin === d.chemin)) return { accepte: false };
-  poste.veilleRetenir(d.chemin);
+  posteIci().veilleRetenir(d.chemin);
   logLine(`dossier de scans accepté sur ce poste : ${d.chemin}`);
   demarrerVeille();
   return { accepte: true, chemin: d.chemin };
@@ -951,11 +961,11 @@ function dossierRangement(cle, annee) {
   const d = RG.dossier(reglageRangement(), DONNEES(), cle, annee);
   if (!d) return d;
   const usage = usageRangement(cle, annee);
-  if (d.choisi && poste.suit(usage, d.chemin)) return d;
+  if (d.choisi && posteIci().suit(usage, d.chemin)) return d;
   // Le réglage commun ne désigne plus le dossier que ce PC avait accepté pour cet usage : ce
   // dossier-là n'est plus accepté ici (s'il revient, il sera de nouveau à accepter). Seulement si
   // le fichier a bien été lu — un serveur muet ne fait rien oublier.
-  if (reglagesLus) poste.oublier(usage);
+  if (reglagesLus) posteIci().oublier(usage);
   if (!d.choisi) return d;
   // proposé par les réglages communs, pas accepté ici : le dossier habituel sert en attendant
   return Object.assign(RG.dossier({}, DONNEES(), cle, annee), { propose: d.chemin });
@@ -983,9 +993,9 @@ ipcMain.handle('rangement:choisir', async (ev, cle, annee) => {
   });
   if (r.canceled || !r.filePaths.length) return null;
   const chemin = GF.cheminNet(r.filePaths[0], WIN);
-  if (!chemin) throw new Error(`ce dossier ne peut pas être retenu (adresse de plus de ${GF.CHEMIN_MAX} caractères, ou inhabituelle)`);
+  if (!chemin) throw new Error(`ce dossier ne peut pas être retenu : son adresse fait plus de ${GF.CHEMIN_MAX} caractères, ou contient un signe inhabituel (espace spéciale, lettre d'un autre alphabet…). Renommez-le, ou choisissez-en un autre`);
   saveSettings({ rangement: RG.avecChoix(reglageRangement(), cle, anneeValide(annee), chemin) });
-  poste.retenir(usageRangement(cle, anneeValide(annee)), chemin); // choisi ici, dans la fenêtre de Windows
+  posteIci().retenir(usageRangement(cle, anneeValide(annee)), chemin); // choisi ici, dans la fenêtre de Windows
   logLine(`rangement : « ${titre} » → ${chemin}`);
   return chemin;
 });
@@ -994,13 +1004,13 @@ ipcMain.handle('rangement:choisir', async (ev, cle, annee) => {
 ipcMain.handle('rangement:accepter', async (ev, cle, annee) => {
   const an = anneeValide(annee);
   const d = RG.dossier(reglageRangement(), DONNEES(), cle, an);
-  if (!d || !d.choisi || poste.suit(usageRangement(cle, an), d.chemin)) return { accepte: false };
+  if (!d || !d.choisi || posteIci().suit(usageRangement(cle, an), d.chemin)) return { accepte: false };
   const libelle = RG.LIBELLES[cle] + (cle === 'faits' && an ? ` ${an}` : '');
   if (!(await accepterDossier({ libelle, chemin: d.chemin, veille: false }))) return { accepte: false };
   // le réglage a pu changer pendant que la question était posée : on n'accepte que ce qui a été montré
   const apres = RG.dossier(reglageRangement(), DONNEES(), cle, an);
   if (!apres || !apres.choisi || apres.chemin !== d.chemin) return { accepte: false };
-  poste.retenir(usageRangement(cle, an), d.chemin);
+  posteIci().retenir(usageRangement(cle, an), d.chemin);
   logLine(`rangement accepté sur ce poste : « ${libelle} » → ${d.chemin}`);
   return { accepte: true, chemin: d.chemin };
 });
@@ -1229,9 +1239,9 @@ ipcMain.handle('dgeo:open-excel', (ev, id) => {
   // propre au poste qui dit ce que ce PC a enregistré. Et l'adresse doit être nette : « //serveur/… »
   // passerait pour un chemin local et ferait contacter ce serveur.)
   const net = GF.cheminNet(f, WIN);
-  const connu = !!net && net === f && (GF.estDans(DONNEES(), f, WIN) || poste.couvre(f) || poste.fichierConnu(f));
+  const connu = !!net && net === f && (GF.estDans(DONNEES(), f, WIN) || posteIci().couvre(f) || poste.fichierConnu(f));
   if (connu && /\.xlsx$/i.test(f) && fichierOrdinaire(f)) { shell.openPath(f); return true; }
-  return { message: D.messageExcelIntrouvable({ chemin: d && d.excel, poste: d && d.excelPoste, ici: os.hostname() }) };
+  return { message: D.messageExcelIntrouvable({ chemin: d && d.excel, poste: d && d.excelPoste, ici: os.hostname(), horsCaisse: !!f && !connu }) };
 });
 
 // Téléchargement (si la boîte « Enregistrer sous » du navigateur n'est pas disponible) :
@@ -1502,8 +1512,10 @@ ipcMain.handle('donnees:local', async () => {
   if (await emplacementBloque()) return { change: false };
   // La question est posée ICI, par le programme : une page trompée ne peut pas faire quitter la
   // caisse du serveur à ce PC sans que la personne l'ait voulu.
-  const reponse = dialog.showMessageBoxSync(mainWindow, D.boiteConfirmation('Revenir aux données de ce PC ? Les données du serveur restent où elles sont, mais ce poste ne les verra plus.'));
-  if (reponse !== 0) return { change: false };
+  // (une boîte à elle, « rester » par défaut : elle ne ressemble pas aux « OK / Annuler » qu'une page
+  // peut faire défiler avant, et une touche Entrée donnée par réflexe ne quitte pas le serveur)
+  const { reponseRevenir, ...boite } = D.boiteRetourAuPoste();
+  if (dialog.showMessageBoxSync(mainWindow, boite) !== reponseRevenir) return { change: false };
   emplacement.ecrireEmplacement(DOSSIER_REGLAGE(), null);
   logLine(`retour aux données du poste : ${app.getPath('userData')}`);
   relancer();
