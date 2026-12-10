@@ -144,7 +144,9 @@ const PDF = Buffer.from('%PDF-1.4 essai');
   partage({ rangement: { caisseCommune: ailleurs }, scanDossiers: [{ chemin: ailleurs }] });
   const revenu = await caisseCommune();
   r.accepter.changeNonSuivi = dedans(change.chemin) && change.propose === accepte;
-  r.accepter.rappelleLAncien = String(questionChange.detail || '').includes(`Jusqu'ici, ce PC utilisait pour cela : ${ailleurs}`);
+  // (tel que ce PC l'a retenu : sous Windows, la lettre du disque ou le nom du serveur y sont en minuscules)
+  const retenu = require('../desktop/garde-fichiers.js').cleDossier(ailleurs, process.platform === 'win32');
+  r.accepter.rappelleLAncien = String(questionChange.detail || '').includes(`Jusqu'ici, ce PC utilisait pour cela : ${retenu}`);
   r.accepter.fichierVideNeFaitRienOublier = revenu.chemin === ailleurs && revenu.choisi === true;
 
   // la veille : même règle, avec sa propre question (les PDF y seront PRIS)
