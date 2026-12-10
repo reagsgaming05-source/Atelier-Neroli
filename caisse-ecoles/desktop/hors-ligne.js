@@ -35,13 +35,18 @@ const COMMUTATEURS = [
   ['disable-domain-reliability'],
   ['disable-sync'],
   ['no-pings'],
-  // HappyEyeballsV2 / V3 : avec eux, chaque connexion — même vers ce PC — commence par demander au
-  // système s'il a une route IPv6, en « visant » une adresse témoin de Google
-  // (2001:4860:4860::8888) par une prise UDP. Rien n'est envoyé (vu sur Windows : aucun octet),
-  // mais autant ne viser personne ; l'application ne se connecte qu'à 127.0.0.1 et n'a que faire
-  // d'IPv6. Le test de fumée écrit « route seulement interrogée » si cette sonde a quand même lieu.
-  ['disable-features', 'OptimizationHints,MediaRouter,NetworkTimeServiceQuerying,InterestFeedContentSuggestions,AutofillServerCommunication,CertificateTransparencyComponentUpdater,HappyEyeballsV2,HappyEyeballsV3'],
+  ['disable-features', 'OptimizationHints,MediaRouter,NetworkTimeServiceQuerying,InterestFeedContentSuggestions,AutofillServerCommunication,CertificateTransparencyComponentUpdater'],
 ];
+/*
+ * Ce qui reste, et qu'aucun réglage n'enlève : la question de la route IPv6. Avant d'ouvrir une
+ * connexion — même vers ce PC —, Chromium demande au système s'il dispose d'une route IPv6, en
+ * « connectant » une prise UDP à une adresse témoin de Google (2001:4860:4860::8888). Connecter
+ * une prise UDP n'envoie rien : c'est une question posée à Windows, pas un paquet. Essayés sur
+ * Windows, sans effet : EnableIPv6ReachabilityOverride, puis HappyEyeballsV2/V3 éteints (la sonde
+ * vient du résolveur lui-même, quelle que soit la tâche de connexion). On ne laisse donc pas de
+ * commutateur inutile ; le test de fumée, lui, vérifie à chaque version que cette prise n'a rien
+ * envoyé ni reçu (« route seulement interrogée, aucun octet envoyé ») et échoue au premier octet.
+ */
 
 // Domaine en .invalid : n'existe nulle part (RFC 2606).
 const DICTIONNAIRES_NULLE_PART = 'http://dictionnaires.compta-blonay.invalid/';

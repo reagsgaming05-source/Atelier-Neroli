@@ -229,6 +229,11 @@ Ce texte se rouvre à tout moment dans Compta Blonay : menu Aide → « Mode d'e
     indépendantes l'imposent au moteur de la fenêtre, et à chaque version un essai automatique
     relit le journal réseau de ce moteur : il échoue à la moindre tentative de joindre autre
     chose que le PC lui-même.
+    Par exactitude : sous Windows, avant d'ouvrir une connexion (même vers le PC lui-même),
+    le moteur demande à Windows s'il dispose d'une route IPv6, en désignant une adresse
+    publique de Google. Il ne lui envoie rien : c'est une question posée à Windows, pas un
+    message. Aucun réglage ne l'enlève ; l'essai vérifie à chaque version qu'aucun octet ne
+    part.
   - Vos données ne vont qu'à un endroit : le dossier que vous avez choisi, sur le PC ou sur le
     serveur de l'école (et les quatre dossiers de rangement des scans, si vous les avez placés
     ailleurs).

@@ -362,6 +362,15 @@ il échoue si une seule adresse autre que ce poste y figure — même une tentat
 barrière. Il vérifie aussi, de l'intérieur de la page, qu'une requête et une image vers
 l'extérieur sont refusées. La chaîne de construction Windows le joue sur l'exécutable livré.
 
+Une seule chose y apparaît, sous Windows, et elle est dite plutôt que tue : la question de la
+route IPv6. Avant d'ouvrir une connexion — même vers `127.0.0.1` — Chromium demande au système
+s'il dispose d'une route IPv6 en « connectant » une prise UDP à une adresse témoin de Google
+(`2001:4860:4860::8888`). Connecter une prise UDP n'envoie aucun paquet. Deux commutateurs ont été
+essayés sans effet (`EnableIPv6ReachabilityOverride`, `HappyEyeballsV2/V3`) : la sonde vient du
+résolveur lui-même. Le test lit donc le journal source par source et distingue cette prise — ni
+octet envoyé, ni octet reçu : « route seulement interrogée » — de toute autre mention d'une
+adresse extérieure, qui reste un échec, comme le serait le premier octet envoyé par cette prise.
+
 **Un fichier piégé ne peut rien faire exécuter.** Le dossier des données peut être sur un
 partage où d'autres écrivent (collègues, copieur). Ce qui en vient est donc traité comme
 étranger :
