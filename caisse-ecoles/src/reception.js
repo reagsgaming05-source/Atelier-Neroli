@@ -48,9 +48,6 @@
 
   /* ---------------- Le journal fait foi, pas la fiche d'un document en attente ---------------- */
 
-  /** Les états qu'un document en attente peut avoir. Tout autre vaut « sans code ». */
-  const ETATS = ['trouvee', 'doublon', 'inconnue', 'code-illisible', 'sans-marque'];
-  const marqueOk = (m) => !!m && typeof m === 'object' && Number.isInteger(m.annee) && typeof m.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(m.id);
   // un journal qui n'est pas celui de l'année ouverte : relu, puis gardé quelques secondes (la
   // liste se rafraîchit toutes les cinq secondes — pas une lecture du serveur à chaque fois)
   const journaux = new Map();
@@ -70,37 +67,18 @@
    * n'y est pas), ou null si le journal de cette année manque. `frais` : relire le journal maintenant.
    */
   async function pieceDuJournal(marque, frais) {
-    if (!marqueOk(marque)) return null;
+    if (!L.marqueOk(marque)) return null;
     const reg = await journalDe(marque.annee, frais);
     if (!reg) return null;
     return { piece: (reg.pieces || []).find((p) => p.id === marque.id) || null };
   }
   /**
-   * Un document en attente tel qu'il sera montré. Sa fiche (fiche.json, dans les données partagées)
-   * garde une copie de la pièce prise à l'arrivée du scan : n°, libellé, montant. Cette copie peut
-   * avoir vieilli — pièce renumérotée, corrigée ou supprimée depuis — ou avoir été modifiée par
-   * quelqu'un sur le partage. Or « Joindre » range le scan sous la pièce que la MARQUE désigne :
-   * l'écran affichait le n° 12 et le scan partait sous le n° 7. On montre donc la pièce du journal,
-   * et un document dont la pièce n'y est plus redevient « pièce introuvable ».
+   * Un document en attente tel qu'il sera montré : sa fiche mise au clair (pile.js, auClair), la
+   * pièce étant celle que le journal donne pour sa marque — jamais la copie gardée dans la fiche.
    */
   async function auClair(d) {
-    const v = Object.assign({}, d);
-    v.etat = ETATS.includes(d.etat) ? d.etat : 'sans-marque';
-    v.pages = Math.max(1, Math.floor(Number(d.pages)) || 1);
-    v.marque = marqueOk(d.marque) ? { annee: d.marque.annee, id: d.marque.id } : null;
-    v.piece = null;
-    v.registreAbsent = d.registreAbsent === true;
-    if (v.etat === 'trouvee' || v.etat === 'doublon') {
-      const vu = await pieceDuJournal(v.marque);
-      if (!v.marque) v.etat = 'sans-marque';
-      else if (!vu) { v.etat = 'inconnue'; v.registreAbsent = true; }
-      else if (!vu.piece) { v.etat = 'inconnue'; v.registreAbsent = false; }
-      else {
-        const p = vu.piece;
-        v.piece = { no: p.no, date: p.date, libelle: p.libelle, montant: p.montant, compte: p.compte, type: p.type, objet: p.objet, decompteAFaire: !!p.decompteAFaire, decompteGenre: p.decompteGenre || '' };
-      }
-    } else if (v.etat !== 'inconnue') v.marque = null;
-    return v;
+    const reconnue = (d.etat === 'trouvee' || d.etat === 'doublon') && L.marqueOk(d.marque);
+    return L.auClair(d, reconnue ? await pieceDuJournal(d.marque) : null);
   }
 
   /* ---------------- Lire une pile ---------------- */
@@ -376,33 +354,13 @@
     el.classList.remove('hidden');
   }
 
-  const ETIQUETTE = {
-    trouvee: () => ({ texte: 'pièce reconnue', classe: 'ok' }),
-    doublon: () => ({ texte: 'deux fois dans cette pile', classe: 'warn' }),
-    // La marque a bien été lue : c'est la pièce qui manque. « marque illisible » faisait rescanner
-    // une feuille parfaitement lisible.
-    inconnue: (d) => ({ texte: `pièce introuvable (${(d.marque && d.marque.annee) || '?'})`, classe: 'warn' }),
-    'code-illisible': () => ({ texte: 'code illisible', classe: 'warn' }),
-    'sans-marque': () => ({ texte: 'sans code', classe: 'warn' }),
-  };
   /** Documents sans pièce désignée : la personne peut dire à laquelle ils vont. */
   const RATTACHABLES = ['sans-marque', 'code-illisible', 'inconnue'];
   /** Nombre de petites vignettes de pages en plus de la première. */
   const PAGES_VUES = 5;
 
-  /**
-   * L'étiquette d'un document. La table n'est lue que par ses propres clés : « constructor » ou
-   * « __proto__ », écrits dans une fiche, désignaient autre chose qu'une étiquette — et ce qui en
-   * sortait était écrit tel quel dans la page. La classe est l'une des deux connues, rien d'autre.
-   */
-  function etiquetteDe(d) {
-    const f = Object.prototype.hasOwnProperty.call(ETIQUETTE, d.etat) ? ETIQUETTE[d.etat] : ETIQUETTE['sans-marque'];
-    const e = f(d) || {};
-    return { texte: String(e.texte == null ? '' : e.texte), classe: e.classe === 'ok' ? 'ok' : 'warn' };
-  }
-
   function ligne(d) {
-    const e = etiquetteDe(d);
+    const e = L.etiquette(d); // { texte, classe : 'ok' ou 'warn' } — voir pile.js
     const p = d.piece;
     const id = escapeHtml(d.id);
     const annee = escapeHtml((d.marque && d.marque.annee) || '?');

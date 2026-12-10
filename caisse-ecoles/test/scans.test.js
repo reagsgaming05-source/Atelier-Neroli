@@ -325,3 +325,56 @@ test('un PDF tronqué est nommé « à revoir » avec la raison du copieur inter
     assert.match(e.aRevoir[0].raison, /incomplet|tronqué/);
   } finally { d.jeter(); }
 });
+
+/* ---- Un document en attente tel qu'il est montré : la fiche ne fait pas foi ---- */
+
+test('l\'étiquette d\'un document : une clé de la table, jamais ce qu\'une fiche falsifiée désigne', () => {
+  assert.deepEqual(Pile.etiquette({ etat: 'trouvee' }), { texte: 'pièce reconnue', classe: 'ok' });
+  assert.deepEqual(Pile.etiquette({ etat: 'doublon' }), { texte: 'deux fois dans cette pile', classe: 'warn' });
+  assert.deepEqual(Pile.etiquette({ etat: 'inconnue', marque: { annee: 2025, id: 'p1' } }), { texte: 'pièce introuvable (2025)', classe: 'warn' });
+  assert.deepEqual(Pile.etiquette({ etat: 'code-illisible' }), { texte: 'code illisible', classe: 'warn' });
+  // « constructor » désignait la fabrique d'objets de JavaScript, qui rendait la fiche elle-même :
+  // sa « classe » et son « texte » partaient tels quels dans la page
+  const piege = '"><img src=x onerror=alert(1)>';
+  for (const etat of ['constructor', '__proto__', 'valueOf', 'toString', 'hasOwnProperty', 'isPrototypeOf', '', 'TROUVEE', null, undefined, 12, {}, ['trouvee'], { toString: () => 'trouvee' }]) {
+    const e = Pile.etiquette({ etat, classe: piege, texte: piege });
+    assert.deepEqual(e, { texte: 'sans code', classe: 'warn' }, String(etat));
+  }
+  assert.deepEqual(Pile.etiquette(null), { texte: 'sans code', classe: 'warn' });
+  // quoi qu'il arrive, la classe est l'une des deux connues
+  for (const etat of Pile.ETATS) assert.ok(['ok', 'warn'].includes(Pile.etiquette({ etat, marque: { annee: '<b>', id: 'x' } }).classe));
+});
+
+test('un document « reconnu » montre la pièce du journal, pas la copie gardée dans sa fiche', () => {
+  const fiche = { id: 'r1', etat: 'trouvee', marque: { annee: 2026, id: 'p7' }, pages: 3, source: 'pile.pdf', piece: { no: 12, libelle: 'Piles', montant: 29.7 } };
+  const duJournal = { id: 'p7', no: 7, date: '2026-05-02', libelle: 'Car du camp', montant: 4825.55, compte: '51000.3185.00', type: 'FRAIS', objet: 'Camp', decompteAFaire: true, decompteGenre: 'Camp', justificatifs: [{ name: 'x.pdf' }] };
+  const v = Pile.auClair(fiche, { piece: duJournal });
+  assert.equal(v.etat, 'trouvee');
+  assert.deepEqual(v.piece, { no: 7, date: '2026-05-02', libelle: 'Car du camp', montant: 4825.55, compte: '51000.3185.00', type: 'FRAIS', objet: 'Camp', decompteAFaire: true, decompteGenre: 'Camp' });
+  assert.deepEqual(v.marque, { annee: 2026, id: 'p7' });
+  assert.equal(fiche.piece.no, 12, 'la fiche reçue n\'est pas modifiée');
+  // la pièce n'est plus dans le journal : « introuvable », plus rien à joindre d'un clic
+  const absente = Pile.auClair(fiche, { piece: null });
+  assert.equal(absente.etat, 'inconnue'); assert.equal(absente.piece, null); assert.equal(absente.registreAbsent, false);
+  // le journal de cette année manque sur ce poste
+  const sansJournal = Pile.auClair(fiche, null);
+  assert.equal(sansJournal.etat, 'inconnue'); assert.equal(sansJournal.piece, null); assert.equal(sansJournal.registreAbsent, true);
+  // un doublon suit la même règle
+  assert.equal(Pile.auClair(Object.assign({}, fiche, { etat: 'doublon' }), { piece: duJournal }).piece.no, 7);
+});
+
+test('une fiche falsifiée dans sa forme est ramenée à un document sans pièce', () => {
+  // un état inconnu, une marque qui n'en est pas une, des pages qui ne sont pas un nombre
+  const v = Pile.auClair({ id: 'r2', etat: 'constructor', marque: { annee: '2026', id: '../x' }, pages: '<i>', piece: { no: 1, libelle: '<b>' }, registreAbsent: 'oui' }, { piece: { no: 1 } });
+  assert.equal(v.etat, 'sans-marque'); assert.equal(v.marque, null); assert.equal(v.piece, null); assert.equal(v.pages, 1); assert.equal(v.registreAbsent, false);
+  // « reconnue » sans marque valable : il n'y a pas de pièce à montrer
+  assert.equal(Pile.auClair({ id: 'r3', etat: 'trouvee', marque: null, piece: { no: 5 } }, { piece: { no: 5 } }).etat, 'sans-marque');
+  for (const marque of [{ annee: 2026.5, id: 'p1' }, { annee: 2026, id: 'a/b' }, { annee: 2026, id: 'x'.repeat(41) }, { annee: 2026 }, 'p1', [2026, 'p1']]) assert.equal(Pile.marqueOk(marque), false, JSON.stringify(marque));
+  assert.equal(Pile.marqueOk({ annee: 2026, id: 'p_1-A' }), true);
+  // un document sans code ne garde ni marque ni pièce, quoi que dise sa fiche
+  const sans = Pile.auClair({ id: 'r4', etat: 'sans-marque', marque: { annee: 2026, id: 'p1' }, piece: { no: 1 } }, null);
+  assert.equal(sans.marque, null); assert.equal(sans.piece, null);
+  // « introuvable » garde sa marque (pour dire de quelle année), jamais une pièce
+  const inc = Pile.auClair({ id: 'r5', etat: 'inconnue', marque: { annee: 2025, id: 'p1' }, piece: { no: 1 } }, null);
+  assert.deepEqual(inc.marque, { annee: 2025, id: 'p1' }); assert.equal(inc.piece, null);
+});
