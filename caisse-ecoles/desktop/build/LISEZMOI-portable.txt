@@ -202,5 +202,73 @@ Ce texte se rouvre à tout moment dans Compta Blonay : menu Aide → « Mode d'e
         « Travailler sur ce PC pour cette fois… » ouvre la caisse de ce PC, séparée de celle
         du serveur : ce qui y est saisi n'ira pas sur le serveur.
 
+  L'application demande « Utiliser ces dossiers sur ce PC ? »
+      → Les dossiers où ranger les scans (ou un dossier du copieur) ont été choisis depuis un
+        autre PC, ou avant cette version : chaque PC les confirme une fois. Lisez les adresses
+        affichées. Ce sont bien les vôtres : « Utiliser ces dossiers ». Vous ne les
+        reconnaissez pas : « Ne pas les utiliser », et prévenez votre collègue — les dossiers
+        habituels de la caisse servent à la place, rien n'est perdu, et le choix se refait
+        dans la Boîte de réception.
+
   Restent sur chaque PC, pas sur le serveur : le fichier de suivi technique (data\caisse.log,
-  menu Aide), les réglages de la fenêtre et les décomptes DGEO commencés.
+  menu Aide), les réglages de la fenêtre, les dossiers acceptés sur ce PC et les décomptes
+  DGEO commencés.
+
+
+5. CONFIDENTIALITÉ : RIEN NE SORT, ET QUI PEUT LIRE LA CAISSE
+-------------------------------------------------------------
+  Ce que Compta Blonay garantit lui-même :
+
+  - Il n'ouvre aucune connexion, ni vers Internet ni vers un autre ordinateur : pas de mise à
+    jour automatique, pas de statistiques, pas d'IA en ligne, pas de police ni de dictionnaire
+    téléchargés. La lecture des scans et Décompte DGEO tournent sur le PC. Trois barrières
+    indépendantes l'imposent au moteur de la fenêtre, et à chaque version un essai automatique
+    relit le journal réseau de ce moteur : il échoue à la moindre tentative de joindre autre
+    chose que le PC lui-même.
+  - Vos données ne vont qu'à un endroit : le dossier que vous avez choisi, sur le PC ou sur le
+    serveur de l'école (et les quatre dossiers de rangement des scans, si vous les avez placés
+    ailleurs).
+  - Un fichier abîmé ou piégé déposé dans ces dossiers (un scan, le journal, la liste des
+    noms) est lu comme une donnée : il ne peut rien faire exécuter et rien envoyer. Les pages
+    tournent dans le bac à sable de Chromium et n'accèdent au disque que par le programme, qui
+    vérifie chaque demande : il n'écrit que des PDF, des images et des copies de sécurité,
+    dans les dossiers de la caisse, et n'ouvre dans l'Explorateur que des dossiers.
+  - Les réglages de la caisse sont sur le serveur, donc modifiables par qui peut y écrire. Un
+    dossier qu'ils désignent hors de la caisse n'est utilisé sur un PC qu'après y avoir été
+    choisi ou accepté (« Utiliser ces dossiers sur ce PC ? ») : personne ne peut, en modifiant
+    un fichier du partage, faire lire à vos PC les documents d'un autre dossier ni les faire
+    ranger ailleurs.
+  - Décompte DGEO n'écoute que le PC lui-même (127.0.0.1), et sa passerelle ne répond qu'à
+    Compta Blonay : un autre programme du PC est refusé.
+
+  Ce qui dépend du serveur de l'école (à régler une fois avec le service informatique) :
+
+  - Sur le serveur, les données ne sont pas chiffrées par Compta Blonay : peut les lire qui a
+    le droit d'ouvrir le dossier. Ne donnez ce droit qu'aux personnes qui tiennent la caisse.
+  - Le dossier du programme (ComptaBlonay.exe et ce qui l'entoure) doit être en lecture seule
+    pour les utilisateurs, et modifiable par le seul service informatique : qui peut y écrire
+    peut remplacer le programme que chacun lance. Seul le dossier des données a besoin du droit
+    de modification (le sous-dossier data dans la façon A, ComptaBlonay-donnees dans la B).
+  - Le copieur n'a besoin d'écrire que dans le dossier Scans : son compte ne doit voir que
+    celui-là, pas le reste de la caisse.
+  - Les sauvegardes du serveur contiennent la caisse : elles se protègent comme elle.
+  - Un PC partagé : chaque personne ouvre sa propre session Windows. Le fichier de suivi
+    (data\caisse.log) et la copie du programme restent dans la session de chacun.
+
+  D'où vient le programme, et comment vérifier un zip téléchargé :
+
+  - Le zip est fabriqué automatiquement sur GitHub à partir du code publié. Tout le monde peut
+    lire ce code ; seul le compte propriétaire peut le modifier ou publier un zip. Ce compte se
+    protège par une double authentification (2FA) : c'est lui, et non l'application, qu'un
+    second facteur protège vraiment.
+  - Les composants venus d'ailleurs (le lecteur Tesseract, ses modèles, les outils de
+    fabrication) sont figés à une version précise et vérifiés par leur empreinte : s'ils
+    changeaient chez leur auteur, la fabrication s'arrêterait au lieu de les embarquer.
+  - La page de téléchargement affiche l'empreinte SHA-256 du zip. Pour vérifier le fichier
+    reçu : clic droit dans le dossier où il se trouve → ouvrir un terminal, puis
+        Get-FileHash ComptaBlonay-windows.zip
+    La suite de lettres et de chiffres affichée doit être la même que sur la page (majuscules
+    ou minuscules, peu importe). Différente : ne l'installez pas, retéléchargez-le.
+  - Les PC de l'école ne vont jamais chercher une mise à jour d'eux-mêmes : ils lancent la
+    copie posée sur votre serveur. Gardez le zip précédent tant que le nouveau n'a pas fait
+    ses preuves.

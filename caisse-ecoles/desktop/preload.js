@@ -3,12 +3,26 @@
  *  - window.CaisseVocabNoms : les noms de personnes lus dans le fichier vocabulaire-noms.js posé
  *    à côté de l'exécutable (facultatif, données personnelles jamais publiées) ;
  *  - window.CaisseDesktop  : informations sur l'application fenêtrée ;
- *  - confirm() et alert() en français (boites-preload.js).
+ *  - confirm() et alert() en français.
+ *
+ * La page tourne dans le bac à sable de Chromium : ce script ne lit aucun fichier et ne charge
+ * aucun autre module que celui d'Electron. Tout ce qui touche au disque est demandé au programme
+ * (main.js), qui vérifie chaque demande.
  */
-const { contextBridge, ipcRenderer } = require('electron');
-const fs = require('fs');
-const D = require('./dialogues.js');
-require('./boites-preload.js');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
+
+// Boîtes « OK / Annuler » en français : le même pont que boites-preload.js (Décompte DGEO), repris
+// ici parce qu'un script du bac à sable ne peut pas en charger un autre.
+contextBridge.exposeInMainWorld('CaisseBoites', {
+  confirmer: (texte) => ipcRenderer.sendSync('boite:confirmer', String(texte)) === true,
+  avertir: (texte) => { ipcRenderer.sendSync('boite:avertir', String(texte)); },
+});
+webFrame.executeJavaScript(`(function () {
+  var B = window.CaisseBoites;
+  if (!B) return;
+  window.confirm = function (m) { return B.confirmer(m == null ? '' : String(m)); };
+  window.alert = function (m) { B.avertir(m == null ? '' : String(m)); };
+})();`);
 
 /**
  * Un appel au programme dont l'erreur est dite en français. Sans cela, la page affichait telle
@@ -18,35 +32,22 @@ require('./boites-preload.js');
  */
 function invoke(canal, ...args) {
   return ipcRenderer.invoke(canal, ...args).catch((e) => {
-    const x = D.expliquerErreur(e);
-    ipcRenderer.send('journal:erreur', `${canal} : ${x.technique}`);
-    const err = new Error(x.texte);
+    // le programme l'explique (dialogues.js) et la note dans le fichier de suivi
+    const x = ipcRenderer.sendSync('erreur:expliquer', canal, String((e && e.message) || e)) || {};
+    const err = new Error(x.texte || 'erreur inconnue');
     err.code = x.code;
     err.technique = x.technique;
     throw err;
   });
 }
 
-const arg = process.argv.find((a) => a.startsWith('--caisse-names='));
-const namesPath = arg ? arg.slice('--caisse-names='.length) : '';
+// Les noms de personnes : le programme lit le fichier (comme des données, jamais comme du code —
+// voir dialogues.js, lireNoms) et n'en donne que le contenu ; null s'il n'y en a pas.
 let names = null;
-if (namesPath) {
-  try {
-    // module UMD : on l'évalue dans un bac à sable minimal
-    const src = fs.readFileSync(namesPath, 'utf8');
-    const sandbox = { module: { exports: {} } };
-    sandbox.exports = sandbox.module.exports;
-    // eslint-disable-next-line no-new-func
-    new Function('module', 'exports', 'self', src)(sandbox.module, sandbox.exports, {});
-    const v = sandbox.module.exports;
-    if (v && Array.isArray(v.persons)) names = v;
-  } catch (e) {
-    console.warn('vocabulaire-noms.js illisible :', e && e.message);
-  }
-}
+try { names = ipcRenderer.sendSync('noms:lire') || null; } catch (e) { names = null; }
 if (names) contextBridge.exposeInMainWorld('CaisseVocabNoms', names);
 const verArg = process.argv.find((a) => a.startsWith('--caisse-version='));
-contextBridge.exposeInMainWorld('CaisseDesktop', { version: verArg ? verArg.slice('--caisse-version='.length) : '', electron: process.versions.electron, namesLoaded: !!names });
+contextBridge.exposeInMainWorld('CaisseDesktop', { version: verArg ? verArg.slice('--caisse-version='.length) : '', electron: process.versions.electron, namesLoaded: !!names, bacASable: process.sandboxed === true });
 
 // Troisième lecteur : Tesseract natif, via le processus principal
 contextBridge.exposeInMainWorld('CaisseNative', {
@@ -98,11 +99,9 @@ contextBridge.exposeInMainWorld('CaisseScan', {
   lire: (id) => invoke('reception:lire', id).then((b) => (b ? new Uint8Array(b) : null)),
   retirer: (id) => invoke('reception:retirer', id),
   ouvrirDossier: () => invoke('reception:ouvrir-dossier'),
-  // bac à courrier des décomptes : Décomptes\À faire\Camp, etc.
-  poser: (sousDossier, nom, octets) => invoke('classement:poser', sousDossier, nom, octets),
+  // le dossier « à revoir » des scans (ou, sans argument, celui des décomptes) : les deux seuls
+  // que la page fait ouvrir par leur nom
   ouvrirClassement: (sousDossier) => invoke('classement:ouvrir', sousDossier),
-  racineClassement: () => invoke('classement:racine'),
-  deplacer: (deSous, versSous, nom) => invoke('classement:deplacer', deSous, versSous, nom),
   // les quatre dossiers où ranger (voir rangement.js) : Caisse commune, décomptes à faire
   // (camps, courses d'école), décomptes faits de l'année
   rangement: (annee) => invoke('rangement:etat', annee),

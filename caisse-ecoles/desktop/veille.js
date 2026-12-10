@@ -356,7 +356,8 @@ function creerVeille(opts) {
       if (!/\.pdf$/i.test(nom)) continue; // le reste du dossier n'est pas à nous
       const chemin = path.join(racine, nom);
       let st = null;
-      try { st = await fsp.stat(chemin); } catch (e) { continue; }
+      // lstat : un lien nommé « x.pdf » ferait lire, puis déplacer, un fichier d'ailleurs
+      try { st = await fsp.lstat(chemin); } catch (e) { continue; }
       if (!st.isFile()) continue;
 
       const t = maintenant();

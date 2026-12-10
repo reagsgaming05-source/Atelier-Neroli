@@ -302,7 +302,65 @@ function texteAPropos(i) {
   return { message: titre, detail: lignes.join('\n') };
 }
 
+/**
+ * Un dossier écrit dans les réglages partagés de la caisse, que ce PC n'a jamais utilisé. La
+ * caisse y rangera des scans, ou y prendra ceux du copieur : on ne le suit qu'avec l'accord de
+ * la personne, donné une fois sur ce PC (voir garde-fichiers.js). « Non » par défaut.
+ * `dossiers` : [{ libelle, chemin }].
+ */
+function boiteDossiersPartages(dossiers) {
+  const liste = (Array.isArray(dossiers) ? dossiers : []).slice(0, 12);
+  const un = liste.length === 1;
+  const lignes = liste.map((d) => `•  ${propre(d.libelle, 60)} :\n     ${String(d.chemin == null ? '' : d.chemin).replace(/[\u0000-\u001f]/g, ' ').slice(0, 260)}`);
+  return {
+    type: 'question',
+    title: APP_TITLE,
+    noLink: true,
+    buttons: [un ? 'Utiliser ce dossier' : 'Utiliser ces dossiers', un ? 'Ne pas l\'utiliser' : 'Ne pas les utiliser'],
+    defaultId: 1,
+    cancelId: 1,
+    message: un ? 'Utiliser ce dossier sur ce PC ?' : 'Utiliser ces dossiers sur ce PC ?',
+    detail: `Les réglages de la caisse, communs à tous les PC, désignent ${un ? 'un dossier que ce PC n\'a encore jamais utilisé' : 'des dossiers que ce PC n\'a encore jamais utilisés'} :\n\n${lignes.join('\n')}\n\n`
+      + 'Compta Blonay y rangera des scans, ou y prendra ceux que le copieur dépose. '
+      + `Acceptez si c'est vous ou votre collègue qui ${un ? 'l\'avez choisi' : 'les avez choisis'}. `
+      + `Dans le doute, refusez : rien n'est perdu, ${un ? 'le dossier habituel de la caisse sert' : 'les dossiers habituels de la caisse servent'} à la place, et le choix se refait dans la Boîte de réception.`,
+  };
+}
+
+/**
+ * Les noms de personnes de vocabulaire-noms.js, lus comme des données. Le fichier est un module
+ * écrit par tools/build-vocab.js : un en-tête, puis « return { … }; » où l'objet est du JSON pur.
+ * On extrait cet objet et on le lit avec JSON.parse — aucun code du fichier n'est exécuté. Un
+ * fichier JSON seul est accepté aussi. Rend { persons: [...], … } ou null si la forme n'y est pas.
+ */
+const NOMS_MAX = 4 * 1024 * 1024;
+function lireNoms(texte) {
+  const src = String(texte || '').replace(/^\uFEFF/, '');
+  // Le fichier peut être dans le dossier partagé : sa lecture ne doit pas pouvoir figer le
+  // démarrage. Taille bornée, et l'objet est repéré par position (son premier « return { » et la
+  // fin du module), sans expression à retours arrière sur tout le texte.
+  if (src.length > NOMS_MAX) return null;
+  const essais = [];
+  const debut = /\breturn\s*\{/.exec(src);
+  const fin = /\}\s*;?\s*\}\s*\)\s*;?\s*$/.exec(src.slice(-200));
+  if (debut && fin) {
+    const de = debut.index + debut[0].length - 1;
+    const a = src.length - Math.min(200, src.length) + fin.index + 1;
+    if (a > de) essais.push(src.slice(de, a));
+  }
+  essais.push(src);
+  for (const e of essais) {
+    try {
+      const v = JSON.parse(e);
+      if (v && typeof v === 'object' && Array.isArray(v.persons) && v.persons.every((x) => typeof x === 'string')) return v;
+    } catch (err) { /* essai suivant */ }
+  }
+  return null;
+}
+
 module.exports = {
+  boiteDossiersPartages,
+  lireNoms,
   APP_TITLE,
   titreFenetre,
   placementFenetre,

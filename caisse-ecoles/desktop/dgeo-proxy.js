@@ -112,6 +112,21 @@ function startProxy(opts) {
     try { opts.onSaved(summarizeAnalysis(d, d.filename || '')); } catch (e) { log(`décompte DGEO illisible : ${e.message}`); }
   };
   const server = http.createServer((req, res) => {
+    // Qui parle ? La passerelle n'écoute que ce poste, mais tout programme du poste — ou une page
+    // ouverte dans un navigateur, par un détour de nom de domaine — pourrait s'y adresser et lire
+    // les dossiers analysés. Avec un jeton (opts.jeton, tiré au hasard par Compta Blonay à chaque
+    // lancement), seules ses fenêtres passent ; et l'hôte demandé doit être cette passerelle.
+    if (opts.jeton) {
+      const hote = String(req.headers.host || '');
+      const ici = `127.0.0.1:${server.address().port}`;
+      if (hote !== ici || req.headers['x-compta-jeton'] !== opts.jeton) {
+        log(`passerelle : requête refusée (${hote !== ici ? 'hôte inattendu' : 'sans jeton'}) ${String(req.url || '').slice(0, 60)}`);
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(JSON.stringify({ detail: 'Accès refusé : cette adresse ne répond qu\'à Compta Blonay.' }));
+        req.resume();
+        return;
+      }
+    }
     // Les décomptes signés du bac « Décomptes\À faire » de la caisse (opts.signes, voir
     // decomptes-signes.js) : la liste, et le scan lui-même, pour la page de Décompte DGEO
     // (dgeo-signes.js). Seulement en lecture, et seulement ce que le module accepte de désigner.
@@ -128,7 +143,9 @@ function startProxy(opts) {
       const headers = Object.assign({}, req.headers, { host: target.host });
       if (body) { headers['content-length'] = String(body.length); delete headers['transfer-encoding']; }
       const up = http.request({ host: target.hostname, port: target.port, method: req.method, path: req.url, headers }, (r) => {
-        res.writeHead(r.statusCode || 502, r.headers);
+        // les pages scannées d'un dossier ne restent pas dans le cache du moteur (profil du poste)
+        const entetes = /^\/api\//.test(req.url || '') ? Object.assign({}, r.headers, { 'cache-control': 'no-store' }) : r.headers;
+        res.writeHead(r.statusCode || 502, entetes);
         r.pipe(res);
       });
       up.on('error', (e) => {

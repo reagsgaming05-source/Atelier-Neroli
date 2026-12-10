@@ -41,6 +41,7 @@
       "native-ocr.js",
       "dgeo-proxy.js",
       "hors-ligne.js",
+      "garde-fichiers.js",
       "veille.js",
       "emplacement.js",
       "rangement.js",

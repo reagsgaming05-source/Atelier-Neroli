@@ -19,7 +19,9 @@ function candidates(portableDir) {
   const list = [];
   if (portableDir) list.push({ cmd: path.join(portableDir, 'tesseract', exe), tessdata: path.join(portableDir, 'tesseract', 'tessdata') });
   if (process.env.TESSERACT_CMD) list.push({ cmd: process.env.TESSERACT_CMD, tessdata: process.env.TESSDATA_PREFIX || null });
-  list.push({ cmd: exe, tessdata: process.env.TESSDATA_PREFIX || null });
+  // Le Tesseract du système, par son seul nom : pas sous Windows, où un « tesseract.exe » posé dans
+  // le dossier courant passerait devant — et où celui de l'application est toujours livré avec elle.
+  if (process.platform !== 'win32') list.push({ cmd: exe, tessdata: process.env.TESSDATA_PREFIX || null });
   return list;
 }
 
@@ -65,6 +67,21 @@ function tessEnv() {
 }
 
 /** Arguments communs : lecture sur l'entrée standard, sortie TSV (mots, positions, confiances). */
+/**
+ * Les options venues de la page, ramenées à ce que Tesseract a réellement : une langue installée
+ * (« -l ../ailleurs/x » lui ferait charger un modèle posé n'importe où), des entiers dans leurs
+ * bornes. Tout le reste retombe sur la valeur habituelle.
+ */
+function optsPropres(c, opts) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const entier = (v, min, max, defaut) => { const n = Number(v); return v != null && v !== '' && Number.isInteger(n) && n >= min && n <= max ? n : defaut; };
+  const langues = (c && Array.isArray(c.langs) && c.langs.length ? c.langs : ['fra']).filter((l) => /^[a-z_]{2,20}$/.test(l));
+  const propre = { psm: entier(o.psm, 0, 13, 6), oem: entier(o.oem, 0, 3, 1), lang: typeof o.lang === 'string' && langues.includes(o.lang) ? o.lang : 'fra' };
+  const dpi = entier(o.dpi, 50, 2400, 0);
+  if (dpi) propre.dpi = dpi;
+  return propre;
+}
+
 function tessArgs(c, opts) {
   const args = ['stdin', 'stdout', '--psm', String(opts.psm || 6), '--oem', String(opts.oem == null ? 1 : opts.oem), '-l', opts.lang || 'fra',
     '-c', 'preserve_interword_spaces=1', '-c', 'tessedit_create_tsv=1', '-c', 'tessedit_create_txt=0'];
@@ -104,7 +121,8 @@ function next() {
 function recognize(png, opts, portableDir) {
   const t = detect(portableDir);
   if (!t) return Promise.reject(new Error('Tesseract natif non disponible'));
-  opts = opts || {};
+  // ce qui vient de la page est ramené à ce que ce Tesseract a réellement (voir optsPropres)
+  opts = optsPropres(t, opts);
   return new Promise((resolve, reject) => {
     queue.push(() => new Promise((done) => {
       const p = spawn(t.cmd, tessArgs(t, opts), { windowsHide: true, env: tessEnv() });
@@ -124,4 +142,4 @@ function recognize(png, opts, portableDir) {
   });
 }
 
-module.exports = { detect, recognize, parseTsv };
+module.exports = { detect, recognize, parseTsv, optsPropres };

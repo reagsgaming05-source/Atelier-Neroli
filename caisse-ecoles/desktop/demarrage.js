@@ -24,7 +24,8 @@ function surLeReseau() {
   const lettre = C.lecteurADemander(DOSSIER, process.env.SystemDrive);
   if (!lettre) return false;
   try {
-    execFileSync('net', ['use', `${lettre}:`], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], timeout: 4000 });
+    // par son chemin complet : un « net » posé dans le dossier courant ne doit pas passer devant
+    execFileSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'net.exe'), ['use', `${lettre}:`], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], timeout: 4000 });
     return true;
   } catch (e) { return false; }
 }

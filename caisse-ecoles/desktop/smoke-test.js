@@ -15,6 +15,19 @@ const fs = require('fs');
 const os = require('os');
 const { _electron: electron } = require('playwright-core');
 
+// Les attentes interrogent la page à intervalles réguliers. « waitForFunction » de Playwright
+// réévalue son prédicat par eval(), que la règle de sécurité de la page (Content-Security-Policy,
+// src/index.html) refuse — à raison : c'est le test qui s'y plie, pas la règle.
+async function attendre(page, fn, arg, opts) {
+  const delai = (opts && opts.timeout) || 30000;
+  const fin = Date.now() + delai;
+  for (;;) {
+    const v = await page.evaluate(fn, arg);
+    if (v) return v;
+    if (Date.now() > fin) throw new Error(`attente dépassée (${delai} ms)`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 async function findPage(app, pred, timeoutMs) {
   const t0 = Date.now();
   for (;;) {
@@ -229,12 +242,15 @@ function verifierCopie() {
     && montants.regOpeningAmount === 'CHF 2 062,20'
     && JSON.stringify(montants.lu) === JSON.stringify([4825.55, 2062.2, 2062.2, null]);
   const paire = (l) => Array.isArray(l) && l.length === 2 && l[0] === 10 && l[1] === 11;
-  let ok = /Compta Blonay/.test(shellTitle) && /Caisse écoles/.test(title) && info.parser === 'object' && info.excel === 'object' && info.ocr && info.registre === 'object' && info.pdf === 'object' && info.files
+  // la page de la caisse tourne dans le bac à sable de Chromium (elle ne lit aucun fichier elle-même)
+  const bacASable = !!(info.desktop && info.desktop.bacASable === true);
+  if (!bacASable) console.error('ÉCHEC : la page de Caisse écoles n\'est pas dans le bac à sable');
+  let ok = bacASable && /Compta Blonay/.test(shellTitle) && /Caisse écoles/.test(title) && info.parser === 'object' && info.excel === 'object' && info.ocr && info.registre === 'object' && info.pdf === 'object' && info.files
     && !!entry && entry.credit === 12 && entry.compte === '50000.3652.00'
     && paire(deuxFormulaires.avant) && paire(deuxFormulaires.apres) && montantsOk && uneListeOk;
 
   // saisie d'une pièce dans la fiche -> journal -> fichiers de l'application
-  await win.waitForFunction(() => window.CaisseSaisie && window.CaisseSaisie.state.reg, null, { timeout: 20000 });
+  await attendre(win, () => window.CaisseSaisie && window.CaisseSaisie.state.reg, null, { timeout: 20000 });
   await win.evaluate(() => window.CaisseApp.showPanel('panelSaisie')); // l'application rouvre le dernier espace utilisé
   const year = await win.evaluate(() => window.CaisseSaisie.state.reg.annee);
   // le type se choisit dans la liste déroulante, comme le fait l'utilisateur : le <select>
@@ -246,7 +262,7 @@ function verifierCopie() {
     champ.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
     champ.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   });
-  await win.waitForFunction(() => document.getElementById('pType').value === 'DECOMPTE', null, { timeout: 5000 });
+  await attendre(win, () => document.getElementById('pType').value === 'DECOMPTE', null, { timeout: 5000 });
   await win.check('#pKind input[value="Course d\'école"]'); // pour un DECOMPTE, la liste des objets laisse place au choix course d'école / camp
   await win.fill('#pClasse', '5P/3');
   await win.fill('#pPeriode', '12.06.' + year);
@@ -257,7 +273,7 @@ function verifierCopie() {
   await win.check('#pSensCredit');
   const before = await win.evaluate(() => window.CaisseSaisie.state.reg.pieces.length);
   await win.click('#btnPieceSave');
-  await win.waitForFunction((n) => window.CaisseSaisie.state.reg.pieces.length === n + 1, before, { timeout: 10000 });
+  await attendre(win, (n) => window.CaisseSaisie.state.reg.pieces.length === n + 1, before, { timeout: 10000 });
   // la fiche PDF s'ouvre automatiquement dans une fenêtre de l'application (visionneuse, imprimable)
   let pdfWin = null;
   try { pdfWin = await findPage(app, (u) => /^blob:/.test(u), 15000); } catch (e) { /* absente */ }
@@ -739,23 +755,27 @@ function verifierCopie() {
       const an = window.CaisseSaisie.state.reg.annee;
       const id = window.CaisseSaisie.state.reg.pieces[0].id;
       const octets = new Uint8Array([1, 2, 3]);
-      const pose = await window.CaisseFiles.attach(an, id, '..', octets);
+      // « .. » n'est le nom d'aucun justificatif : il est refusé (ce n'est ni un PDF ni une image)
+      let pose = null; let refus = '';
+      try { pose = (await window.CaisseFiles.attach(an, id, '..', octets)).name; } catch (e) { refus = String((e && e.message) || e); }
       // sans la garde, cette lecture vise le dossier des pièces et lève EISDIR : on veut que le
       // test échoue sur le nom, qui dit ce qui ne va pas, pas sur l'erreur système
       let relu = null; let erreur = '';
       try { const b = await window.CaisseFiles.read(an, id, '..'); relu = b ? b.length : null; }
       catch (e) { erreur = String((e && e.message) || e); }
-      try { await window.CaisseFiles.remove(an, id, pose.name); } catch (e) { /* rien à retirer */ }
-      return { pose: pose.name, relu, erreur };
+      if (pose) { try { await window.CaisseFiles.remove(an, id, pose); } catch (e) { /* rien à retirer */ } }
+      return { pose, refus, relu, erreur };
     });
     console.log('nom de justificatif hostile :', JSON.stringify(noms));
-    if (noms.pose === '..' || noms.pose.includes('..')) throw new Error(`« .. » accepté comme nom de fichier : ${noms.pose}`);
+    if (noms.pose !== null || !/refusé/.test(noms.refus)) throw new Error(`« .. » accepté comme nom de fichier : ${noms.pose}`);
+    if (noms.relu !== null || noms.erreur) throw new Error(`lire « .. » ne rend pas « rien » : ${noms.relu} ${noms.erreur}`);
 
     // Le dépôt et le bac vivent dans les données de l'application : ils survivent d'un essai à
     // l'autre. On efface donc ce que NOS passages précédents y ont laissé — et rien d'autre, le
     // bac pouvant contenir de vrais décomptes. Sans ça, le deuxième essai sur un même poste
     // compte les restes du premier (vu : trois fichiers « fait » au lieu d'un).
-    const racineBac = await win.evaluate(() => window.CaisseScan.racineClassement());
+    // (le dossier des décomptes est à côté de celui des journaux, dans les données de la caisse)
+    const racineBac = path.join(path.dirname(await win.evaluate(() => window.CaisseFiles.dir())), 'Décomptes');
     const aNous = (f) => /^900 /.test(f) || /SKM_C224e26040112000/.test(f);
     const balayer = (d) => {
       let entrees = [];
@@ -775,7 +795,7 @@ function verifierCopie() {
     await win.evaluate(() => window.CaisseScan.regarder());
     await win.waitForTimeout(5200);
     const vu = await win.evaluate(() => window.CaisseScan.regarder());
-    await win.waitForFunction(() => document.querySelectorAll('#receptionListe .rec').length >= 3, null, { timeout: 120000 })
+    await attendre(win, () => document.querySelectorAll('#receptionListe .rec').length >= 3, null, { timeout: 120000 })
       .catch(() => {});
 
     const boite = await win.evaluate(async () => {
@@ -806,9 +826,10 @@ function verifierCopie() {
         justificatifs: p ? (p.justificatifs || []).map((j) => j.name) : [],
         contamines: autres.map((x) => x.no),
         reste: (await window.CaisseScan.liste()).length,
-        racineDecomptes: await window.CaisseScan.racineClassement(),
+        dossierJournaux: await window.CaisseFiles.dir(),
       };
     }, pile.faites[0].no);
+    jointe.racineDecomptes = path.join(path.dirname(jointe.dossierJournaux), 'Décomptes');
 
     // rescanner la même pièce doit REMPLACER son scan signé : le stockage par fichiers cherche
     // un nom libre quand le nom est pris, et sans précaution la pièce en accumulerait deux
@@ -902,18 +923,44 @@ function verifierCopie() {
       return { dossier, fichiers };
     })();
 
-    // Un chemin qui sortirait des données de l'application doit être refusé net : la page dit où
-    // ranger, mais elle ne décide pas où l'on écrit sur le disque. Les deux écritures de la
-    // remontée, parce que « ..\\.. » n'est un chemin que sous Windows et « ../.. » que partout.
-    const evasion = await win.evaluate(async () => {
-      const essais = ['../../evasion', '..\\..\\evasion', '/tmp/evasion', 'C:\\evasion', 'Décomptes/../../evasion'];
+    // La page ne décide pas où l'on écrit sur le disque, ni quoi. Une page trompée par un document
+    // piégé pourrait appeler n'importe quelle commande du programme avec n'importe quels
+    // arguments : chaque tentative ci-dessous doit être refusée (garde-fichiers.js, main.js).
+    const evasion = await win.evaluate(async (annee) => {
+      const S = window.CaisseScan; const F = window.CaisseFiles;
+      const pdf = new Uint8Array([37, 80, 68, 70]);
+      const refuse = async (f) => { try { const r = await f(); return r === 'refusé' ? 'refusé' : 'accepté'; } catch (err) { return 'refusé'; } };
+      const dehors = /evasion/;
       const out = {};
-      for (const e of essais) {
-        try { await window.CaisseScan.poser(e, 'x.pdf', new Uint8Array([37, 80, 68, 70])); out[e] = 'accepté'; }
-        catch (err) { out[e] = 'refusé'; }
-      }
+      // les anciennes commandes qui acceptaient tout le dossier des données n'existent plus
+      out['poser / déplacer par un chemin'] = (S.poser || S.deplacer || S.racineClassement) ? 'accepté' : 'refusé';
+      // un dossier glissé dans les réglages : ni par « réglages », ni par la veille
+      out['réglages : un dossier'] = await refuse(async () => {
+        await window.CaisseDgeo.setSettings({ rangement: { caisseCommune: '/tmp/evasion', aFaireCamp: 'C:\\evasion' }, scanDossiers: [{ chemin: '/tmp/evasion' }] });
+        const r = await S.rangement(annee); const e = await S.etat();
+        return r.some((d) => dehors.test(d.chemin)) || (e.dossiers || []).some((d) => dehors.test(d.chemin)) ? 'accepté' : 'refusé';
+      });
+      out['veille : un dossier ajouté par la page'] = await refuse(async () => {
+        await S.regler({ scanDossiers: [{ chemin: '/tmp/evasion' }, { chemin: '\\\\pirate\\evasion' }] });
+        const e = await S.etat();
+        return (e.dossiers || []).length ? 'accepté' : 'refusé';
+      });
+      // ranger : seulement un PDF, seulement dans un dossier « à faire »
+      out['ranger : un programme'] = await refuse(() => S.ranger('aFaireCamp', 'evasion.bat', pdf, annee));
+      out['ranger : un raccourci'] = await refuse(() => S.ranger('aFaireCamp', 'evasion.url', pdf, annee));
+      out['ranger : desktop.ini'] = await refuse(() => S.ranger('aFaireCamp', 'desktop.ini', pdf, annee));
+      out['ranger : hors des « à faire »'] = await refuse(() => S.ranger('caisseCommune', 'evasion.pdf', pdf, annee));
+      out['ranger : un dossier inconnu'] = await refuse(() => S.ranger('../../evasion', 'evasion.pdf', pdf, annee));
+      out['déplacer : hors du chemin prévu'] = await refuse(() => S.deplacerRangement('caisseCommune', 'aFaireCamp', 'evasion.pdf', annee));
+      out['déplacer : vers un « à faire »'] = await refuse(() => S.deplacerRangement('aFaireCamp', 'aFaireCourse', 'evasion.pdf', annee));
+      // ouvrir : deux dossiers nommés, rien d'autre
+      for (const d of ['caisse', '../..', 'Décomptes/../../evasion', 'C:\\evasion', 'Scans/à revoir/../..']) out[`ouvrir : ${d}`] = await refuse(() => S.ouvrirClassement(d));
+      // joindre à une pièce : un justificatif ou une copie de sécurité, rien d'exécutable
+      for (const n of ['evasion.bat', 'evasion.cmd', 'evasion.lnk', 'evasion.url', 'desktop.ini', 'evasion.xlsm', 'evasion.pdf.', 'CON.pdf', 'evasion']) out[`joindre : ${n}`] = await refuse(() => F.attach(annee, 'essai-evasion', n, pdf));
+      for (const id of ['../x', 'con', 'a/b', 'a\\b']) out[`joindre : pièce « ${id} »`] = await refuse(() => F.attach(annee, id, 'evasion.pdf', pdf));
+      // le lecteur Tesseract : la page ne lui fait pas charger un modèle d'ailleurs
       return out;
-    });
+    }, pile.annee);
 
     // Les décomptes à faire, dans l'application : le même contenu que le dossier, lu dans le
     // registre. « Fait » doit sortir le décompte du bac — à l'écran ET dans le dossier.
@@ -1094,7 +1141,7 @@ function verifierCopie() {
   const totalTxt = await win.evaluate(() => document.getElementById('cTotal').textContent);
   const n0c = await win.evaluate(() => window.CaisseSaisie.state.reg.comptages.length);
   await win.click('#btnCountSave');
-  await win.waitForFunction((n) => window.CaisseSaisie.state.reg.comptages.length === n + 1, n0c, { timeout: 10000 });
+  await attendre(win, (n) => window.CaisseSaisie.state.reg.comptages.length === n + 1, n0c, { timeout: 10000 });
   const count = await win.evaluate(async () => {
     const s = window.CaisseSaisie.state; const c = s.reg.comptages[s.reg.comptages.length - 1];
     const stored = window.CaisseFiles ? JSON.parse(await window.CaisseFiles.load(s.reg.annee)) : null;
@@ -1183,6 +1230,27 @@ function verifierCopie() {
       console.log('Décompte DGEO :', dgeoPage.url(), '–', dt, '–', JSON.stringify(st2));
       ok = ok && /Décompte/i.test(dt + (await dgeoPage.content()).slice(0, 2000)) && st2.dgeo === 'ready' && st2.active === 'dgeo' && st2.embedded === true;
 
+      // Rien ne sort du PC (hors-ligne.js). Depuis la page de Décompte DGEO, qui n'a pas la règle
+      // de la page de la caisse : c'est donc le filtre de la fenêtre qui doit refuser, et tout de
+      // suite (sans lui, une adresse injoignable ferait attendre). Et la passerelle ne répond
+      // qu'aux fenêtres de Compta Blonay : un autre programme du poste, sans le jeton, est refusé.
+      const sortie = await dgeoPage.evaluate(async () => {
+        const t = Date.now(); const r = {};
+        try { await fetch('http://192.0.2.1/x', { mode: 'no-cors' }); r.fetch = 'PASSE'; } catch (e) { r.fetch = 'refusé'; }
+        r.image = await new Promise((fin) => { const i = new Image(); i.onload = () => fin('PASSE'); i.onerror = () => fin('refusé'); i.src = 'https://192.0.2.1/x.png'; setTimeout(() => fin('sans réponse'), 4000); });
+        r.dedans = (await fetch('/api/health')).status;
+        r.ms = Date.now() - t;
+        return r;
+      });
+      const sansJeton = await new Promise((fin) => {
+        const req = require('http').get(`${dgeoPage.url()}api/dossiers`, (res) => { res.resume(); fin(res.statusCode); });
+        req.on('error', () => fin(0));
+      });
+      console.log('rien ne sort :', JSON.stringify(sortie), '– passerelle sans jeton :', sansJeton);
+      if (sortie.fetch !== 'refusé' || sortie.image !== 'refusé' || sortie.ms > 3000) throw new Error('une connexion vers l\'extérieur n\'a pas été refusée aussitôt');
+      if (sortie.dedans !== 200) throw new Error('la page de Décompte DGEO ne joint plus son propre serveur');
+      if (sansJeton !== 403) throw new Error(`la passerelle répond sans jeton (${sansJeton})`);
+
       // pont : un décompte terminé dans DGEO (fichier Excel généré) est proposé en pièce dans la caisse
       const dossier = { id: 'smoke-dgeo', filename: 'decompte-test.pdf', numero: 'D-TEST-1', type_activite: 'course', type_activite_texte: "Course d'école", activite: 'Lausanne', classe: '5P/3', enseignant: 'A. Berger', telephone: '',
         date_debut: `12.06.${year}`, date_fin: `12.06.${year}`, date_decompte: `20.06.${year}`, budget: null, effectifs: { eleves: 20, enseignants_dgeo: 2, enseignants_js: 0, moniteurs_js: 0, autres: 1 }, noms_enseignants: [], noms_accompagnants: [],
@@ -1216,7 +1284,7 @@ function verifierCopie() {
       // le formulaire du dossier (ici sa première page) s'affiche à côté de Décompte DGEO, avec les champs lus
       let formPane = null;
       try {
-        await win.waitForFunction(() => { const p = document.getElementById('dgeoFormPane'); return p && !p.classList.contains('hidden') && p.querySelector('#dgeoFormPages img'); }, null, { timeout: 15000 });
+        await attendre(win, () => { const p = document.getElementById('dgeoFormPane'); return p && !p.classList.contains('hidden') && p.querySelector('#dgeoFormPages img'); }, null, { timeout: 15000 });
         formPane = await win.evaluate(async () => {
           const img = document.querySelector('#dgeoFormPages img');
           const loaded = await new Promise((r) => { if (img.complete) r(img.naturalWidth > 0); else { img.onload = () => r(img.naturalWidth > 0); img.onerror = () => r(false); setTimeout(() => r(img.naturalWidth > 0), 8000); } });
@@ -1228,7 +1296,7 @@ function verifierCopie() {
       await win.evaluate(() => window.CaisseApp.showPanel('panelSaisie'));
       let bridge = null;
       try {
-        await win.waitForFunction(() => document.querySelectorAll('#dgeoPending button[data-dgeo-use="smoke-dgeo"]').length > 0, null, { timeout: 15000 });
+        await attendre(win, () => document.querySelectorAll('#dgeoPending button[data-dgeo-use="smoke-dgeo"]').length > 0, null, { timeout: 15000 });
         bridge = await win.evaluate(async () => {
           const list = await window.CaisseDgeo.list();
           const d = list.find((x) => x.id === 'smoke-dgeo');
@@ -1244,7 +1312,7 @@ function verifierCopie() {
         // enregistrement : pièce marquée « DGEO », décompte marqué saisi ; puis nettoyage
         const n0 = await win.evaluate(() => window.CaisseSaisie.state.reg.pieces.length);
         await win.click('#btnPieceSave');
-        await win.waitForFunction((n) => window.CaisseSaisie.state.reg.pieces.length === n + 1, n0, { timeout: 10000 });
+        await attendre(win, (n) => window.CaisseSaisie.state.reg.pieces.length === n + 1, n0, { timeout: 10000 });
         const saved = await win.evaluate(async () => {
           const s = window.CaisseSaisie.state; const p = s.reg.pieces[s.reg.pieces.length - 1];
           const d = (await window.CaisseDgeo.list()).find((x) => x.id === 'smoke-dgeo');
@@ -1415,7 +1483,7 @@ function verifierCopie() {
       fiche('4303', '52000.3662.00', 'CHF 1200.00', '9100.104', ['AVANCE camp de Leysin', 'A. Berger'], `16.03.${an}`);
       await window.CaisseApp.addPdfFiles([new File([await doc.save()], 'Pce 4301 à 4303.pdf', { type: 'application/pdf' })]);
     }, avantTout.annee);
-    await win.waitForFunction(() => window.CaisseApp.state.entries.filter((e) => !e.manual).length >= 3, null, { timeout: 60000 });
+    await attendre(win, () => window.CaisseApp.state.entries.filter((e) => !e.manual).length >= 3, null, { timeout: 60000 });
     await win.evaluate(() => { const c = document.querySelector('#entriesBody tr.entry td.page'); if (c) c.click(); });
     await win.waitForTimeout(1200);
     const scans = await win.evaluate(() => {
@@ -1430,7 +1498,7 @@ function verifierCopie() {
     });
     await ouiAuxBoites();
     await win.click('#btnClearFiles');
-    await win.waitForFunction(() => !window.CaisseApp.state.docs.length, null, { timeout: 10000 }).catch(() => {});
+    await attendre(win, () => !window.CaisseApp.state.docs.length, null, { timeout: 10000 }).catch(() => {});
     await boitesRendues();
     await win.evaluate((v) => { const ocr = document.getElementById('optOcr'); ocr.checked = v; ocr.dispatchEvent(new Event('change', { bubbles: true })); window.CaisseApp.showPanel('panelSaisie'); }, ocrAvant);
 
@@ -1569,28 +1637,18 @@ function verifierCopie() {
 
   await app.close();
 
-  // Rien ne sort du PC : aucune adresse, aucune question au DNS, hors de 127.0.0.1 / localhost.
+
+  // Rien ne sort du PC : aucune adresse, aucune question au DNS, hors de 127.0.0.1 / localhost —
+  // ni par les pages, ni par le moteur lui-même (mises à jour, dictionnaires, vérifications…), ni
+  // même une tentative arrêtée par la garde. La lecture du journal est éprouvée à part
+  // (journal-reseau.js). Un journal absent ou illisible ne prouve rien : c'est un échec.
   {
-    let brut = '';
-    for (let i = 0; i < 20 && !brut; i++) { try { brut = fs.readFileSync(journalReseau, 'utf8'); } catch (e) { await new Promise((r) => setTimeout(r, 250)); } }
-    const fin = brut.trimEnd();
-    let journal = null;
-    try { journal = JSON.parse(fin.endsWith('}') ? fin : `${fin.replace(/,$/, '')}]}`); } catch (e) { /* illisible : voir plus bas */ }
-    const hotes = new Set();
-    for (const ev of (journal && journal.events) || []) {
-      const p = ev.params || {};
-      for (const k of ['url', 'host', 'hostname', 'qname']) {
-        const v = p[k];
-        if (typeof v !== 'string' || !v) continue;
-        let h = v;
-        try { if (/^[a-z][a-z0-9+.-]*:/i.test(v)) { const u = new URL(v); if (['file:', 'data:', 'blob:', 'about:', 'chrome:', 'devtools:'].includes(u.protocol)) continue; h = u.hostname; } } catch (e) { /* nom d'hôte seul */ }
-        h = h.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
-        if (!['127.0.0.1', 'localhost', '::1', ''].includes(h.toLowerCase())) hotes.add(h);
-      }
-    }
-    console.log('réseau :', journal ? (hotes.size ? `tentatives hors du PC : ${[...hotes].join(', ')}` : 'rien hors du PC') : 'journal réseau illisible');
-    if (!journal) { console.log('ÉCHEC : le journal réseau de Chromium est illisible, rien ne prouve que l\'application reste sur le PC'); ok = false; }
-    else if (hotes.size) { console.log('ÉCHEC : Compta Blonay a tenté de sortir du PC'); ok = false; }
+    let brut = null;
+    for (let i = 0; i < 20 && brut === null; i++) { try { brut = fs.readFileSync(journalReseau, 'utf8'); } catch (e) { await new Promise((r) => setTimeout(r, 250)); } }
+    const dehors = brut === null ? null : require('./journal-reseau.js').horsDuPoste(brut);
+    console.log('réseau :', dehors === null ? 'journal réseau illisible' : (dehors.length ? `tentatives hors du PC : ${dehors.join(', ')}` : 'rien hors du PC, aucune tentative'));
+    if (dehors === null) { console.log('ÉCHEC : le journal réseau de Chromium est illisible, rien ne prouve que l\'application reste sur le PC'); ok = false; }
+    else if (dehors.length) { console.log('ÉCHEC : Compta Blonay a tenté de sortir du PC'); ok = false; }
     try { fs.unlinkSync(journalReseau); } catch (e) { /* déjà parti */ }
   }
 

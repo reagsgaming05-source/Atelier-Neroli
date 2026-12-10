@@ -35,6 +35,20 @@
     return `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
   }
 
+  /*
+   * Ce qui est relu d'un registre (le fichier est sur le serveur, où d'autres peuvent écrire, ou
+   * vient d'une sauvegarde restaurée) est affiché ensuite par la page : un identifiant, une date
+   * ou un genre de fichier qui n'en a pas la forme ne doit jamais y entrer tel quel. Un texte
+   * glissé là se serait retrouvé dans le HTML du journal.
+   */
+  /** Un identifiant comme l'application en fabrique (et comme main.js les accepte) ; sinon un neuf. */
+  const idPropre = (v) => (/^[A-Za-z0-9_-]{1,40}$/.test(String(v == null ? '' : v)) ? String(v) : newId());
+  /** Une date AAAA-MM-JJ, ou null. */
+  const dateIso = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  /** Un horodatage ISO, ou maintenant. */
+  const quandIso = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T[0-9:.]{5,12}Z?$/.test(v) ? v : new Date().toISOString());
+  const GENRES_FICHIER = ['pdf', 'jpeg', 'png', 'autre'];
+
   /** Registre vide d'une année. */
   function emptyRegister(annee, opts) {
     opts = opts || {};
@@ -43,7 +57,7 @@
       version: VERSION,
       annee: y,
       caisse: opts.caisse || P.DEFAULT_CAISSE,
-      opening: { date: opts.openingDate || `${y}-01-01`, amount: soldeOk(opts.openingAmount) },
+      opening: { date: dateIso(opts.openingDate) || `${y}-01-01`, amount: soldeOk(opts.openingAmount) },
       // Signataires du relevé de caisse. Vides par défaut : le relevé écrit alors « Visa du
       // responsable » / « Visa du boursier », comme le formulaire vierge. Les vrais noms sont
       // saisis dans l'application et restent dans les données locales.
@@ -100,9 +114,9 @@
     if (!p || typeof p !== 'object') return null;
     const montant = montantOk(p.montant);
     return {
-      id: String(p.id || newId()),
+      id: idPropre(p.id),
       no: p.no == null || p.no === '' || !Number.isFinite(Number(p.no)) ? null : Number(p.no),
-      date: p.date || null,
+      date: dateIso(p.date),
       type: p.type || '',
       objet: p.objet || 'Autre',
       classe: p.classe || '',
@@ -113,7 +127,7 @@
       compte: p.compte || '',
       montant,
       sens: p.sens === 'debit' || p.sens === 'credit' ? p.sens : null,
-      justificatifs: Array.isArray(p.justificatifs) ? p.justificatifs.filter((j) => j && j.name).map((j) => ({ name: String(j.name), size: Number(j.size) || 0, kind: j.kind || kindOf(j.name) })) : [],
+      justificatifs: Array.isArray(p.justificatifs) ? p.justificatifs.filter((j) => j && j.name).map((j) => ({ name: String(j.name), size: Number(j.size) || 0, kind: GENRES_FICHIER.includes(j.kind) ? j.kind : kindOf(String(j.name)) })) : [],
       // Décompte dont le décompte DGEO reste à établir. Coché sur la fiche, il ne change rien à
       // la comptabilité : il dit seulement dans quel bac le scan signé ira se poser (voir pile.js).
       decompteAFaire: !!p.decompteAFaire,
@@ -128,8 +142,8 @@
       scanKey: p.scanKey ? String(p.scanKey) : '',
       aVerifier: !!p.aVerifier,
       doutes: Array.isArray(p.doutes) ? p.doutes.map(String).slice(0, 12) : [],
-      createdAt: p.createdAt || new Date().toISOString(),
-      updatedAt: p.updatedAt || new Date().toISOString(),
+      createdAt: quandIso(p.createdAt),
+      updatedAt: quandIso(p.updatedAt),
     };
   }
 
@@ -234,7 +248,7 @@
       if (n) counts[denomKey(d)] = n;
     }
     const t = countTotal(counts);
-    return { id: String(c.id || newId()), date: c.date || today(), counts, billets: t.billets, pieces: t.pieces, total: t.total, note: String(c.note || ''), createdAt: c.createdAt || new Date().toISOString() };
+    return { id: idPropre(c.id), date: dateIso(c.date) || today(), counts, billets: t.billets, pieces: t.pieces, total: t.total, note: String(c.note || ''), createdAt: quandIso(c.createdAt) };
   }
 
   function sortCounts(reg) {

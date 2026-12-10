@@ -2,6 +2,10 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<!-- Rien ne se charge ni ne part hors de ce poste : la page n'accepte que ce qu'elle embarque
+     (scripts, styles et polices en ligne, moteurs en blob:) et le serveur local de Décompte DGEO
+     (127.0.0.1). Vaut aussi pour ce fichier ouvert seul dans un navigateur. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob: http://127.0.0.1:*; font-src data:; connect-src data: blob: http://127.0.0.1:*; frame-src blob: data: about:; object-src blob:; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Caisse écoles</title>
 <!-- IBM Plex Sans et IBM Plex Mono (SIL Open Font License 1.1) -->
@@ -6188,6 +6192,20 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
     return `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
   }
 
+  /*
+   * Ce qui est relu d'un registre (le fichier est sur le serveur, où d'autres peuvent écrire, ou
+   * vient d'une sauvegarde restaurée) est affiché ensuite par la page : un identifiant, une date
+   * ou un genre de fichier qui n'en a pas la forme ne doit jamais y entrer tel quel. Un texte
+   * glissé là se serait retrouvé dans le HTML du journal.
+   */
+  /** Un identifiant comme l'application en fabrique (et comme main.js les accepte) ; sinon un neuf. */
+  const idPropre = (v) => (/^[A-Za-z0-9_-]{1,40}$/.test(String(v == null ? '' : v)) ? String(v) : newId());
+  /** Une date AAAA-MM-JJ, ou null. */
+  const dateIso = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  /** Un horodatage ISO, ou maintenant. */
+  const quandIso = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T[0-9:.]{5,12}Z?$/.test(v) ? v : new Date().toISOString());
+  const GENRES_FICHIER = ['pdf', 'jpeg', 'png', 'autre'];
+
   /** Registre vide d'une année. */
   function emptyRegister(annee, opts) {
     opts = opts || {};
@@ -6196,7 +6214,7 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
       version: VERSION,
       annee: y,
       caisse: opts.caisse || P.DEFAULT_CAISSE,
-      opening: { date: opts.openingDate || `${y}-01-01`, amount: soldeOk(opts.openingAmount) },
+      opening: { date: dateIso(opts.openingDate) || `${y}-01-01`, amount: soldeOk(opts.openingAmount) },
       // Signataires du relevé de caisse. Vides par défaut : le relevé écrit alors « Visa du
       // responsable » / « Visa du boursier », comme le formulaire vierge. Les vrais noms sont
       // saisis dans l'application et restent dans les données locales.
@@ -6253,9 +6271,9 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
     if (!p || typeof p !== 'object') return null;
     const montant = montantOk(p.montant);
     return {
-      id: String(p.id || newId()),
+      id: idPropre(p.id),
       no: p.no == null || p.no === '' || !Number.isFinite(Number(p.no)) ? null : Number(p.no),
-      date: p.date || null,
+      date: dateIso(p.date),
       type: p.type || '',
       objet: p.objet || 'Autre',
       classe: p.classe || '',
@@ -6266,7 +6284,7 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
       compte: p.compte || '',
       montant,
       sens: p.sens === 'debit' || p.sens === 'credit' ? p.sens : null,
-      justificatifs: Array.isArray(p.justificatifs) ? p.justificatifs.filter((j) => j && j.name).map((j) => ({ name: String(j.name), size: Number(j.size) || 0, kind: j.kind || kindOf(j.name) })) : [],
+      justificatifs: Array.isArray(p.justificatifs) ? p.justificatifs.filter((j) => j && j.name).map((j) => ({ name: String(j.name), size: Number(j.size) || 0, kind: GENRES_FICHIER.includes(j.kind) ? j.kind : kindOf(String(j.name)) })) : [],
       // Décompte dont le décompte DGEO reste à établir. Coché sur la fiche, il ne change rien à
       // la comptabilité : il dit seulement dans quel bac le scan signé ira se poser (voir pile.js).
       decompteAFaire: !!p.decompteAFaire,
@@ -6281,8 +6299,8 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
       scanKey: p.scanKey ? String(p.scanKey) : '',
       aVerifier: !!p.aVerifier,
       doutes: Array.isArray(p.doutes) ? p.doutes.map(String).slice(0, 12) : [],
-      createdAt: p.createdAt || new Date().toISOString(),
-      updatedAt: p.updatedAt || new Date().toISOString(),
+      createdAt: quandIso(p.createdAt),
+      updatedAt: quandIso(p.updatedAt),
     };
   }
 
@@ -6387,7 +6405,7 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
       if (n) counts[denomKey(d)] = n;
     }
     const t = countTotal(counts);
-    return { id: String(c.id || newId()), date: c.date || today(), counts, billets: t.billets, pieces: t.pieces, total: t.total, note: String(c.note || ''), createdAt: c.createdAt || new Date().toISOString() };
+    return { id: idPropre(c.id), date: dateIso(c.date) || today(), counts, billets: t.billets, pieces: t.pieces, total: t.total, note: String(c.note || ''), createdAt: quandIso(c.createdAt) };
   }
 
   function sortCounts(reg) {
@@ -24778,8 +24796,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       // que pour un autre dossier (sinon le volet sautait pendant qu'on le lit)
       const clePages = `${d.base || ''}|${pages.map((p) => p.url).join('|')}|${hasForm}`;
       if (formPages.dataset.cle !== clePages) formPages.innerHTML = pages.length
-        ? pages.map((p) => `<img src="${esc((d.base || '') + String(p.url || '').replace(/^\//, ''))}" alt="Page ${p.number}" data-page="${p.number}" title="Cliquer pour agrandir">`).join('') +
-          `<div class="legend">${hasForm ? `Page${pages.length > 1 ? 's' : ''} ${pages.map((p) => p.number).join(', ')} du dossier (formulaire reconnu par Décompte DGEO)` : 'Première page du dossier (formulaire non reconnu par Décompte DGEO : vérifiez).'}</div>`
+        ? pages.map((p) => `<img src="${esc((d.base || '') + String(p.url || '').replace(/^\//, ''))}" alt="Page ${esc(p.number)}" data-page="${esc(p.number)}" title="Cliquer pour agrandir">`).join('') +
+          `<div class="legend">${hasForm ? `Page${pages.length > 1 ? 's' : ''} ${esc(pages.map((p) => p.number).join(', '))} du dossier (formulaire reconnu par Décompte DGEO)` : 'Première page du dossier (formulaire non reconnu par Décompte DGEO : vérifiez).'}</div>`
         : '<div class="empty">Aucune page dans ce dossier.</div>';
       formPages.dataset.cle = clePages;
       const e = d.effectifs || {};
@@ -24795,7 +24813,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         '<h4>Repris dans le décompte</h4>' +
         `<dl><dt>Type</dt><dd>${esc(typeTxt)}</dd><dt>Activité</dt><dd>${esc(d.activite || '–')}</dd><dt>Classe(s)</dt><dd>${esc(d.classe || '–')}</dd><dt>Dates</dt><dd>${esc(dates)}</dd>` +
         `<dt>Responsable</dt><dd>${esc(d.enseignant || '–')}${d.telephone ? ` · ${esc(d.telephone)}` : ''}</dd><dt>Budget</dt><dd>${d.budget != null ? `CHF ${chf(d.budget)}` : '–'}</dd>` +
-        `<dt>Effectifs</dt><dd>${e.eleves || 0} élèves · ${e.enseignants_dgeo || 0} ens. DGEO · ${e.enseignants_js || 0} ens. J+S · ${e.moniteurs_js || 0} moniteurs J+S · ${e.autres || 0} autres</dd>` +
+        `<dt>Effectifs</dt><dd>${esc(e.eleves || 0)} élèves · ${esc(e.enseignants_dgeo || 0)} ens. DGEO · ${esc(e.enseignants_js || 0)} ens. J+S · ${esc(e.moniteurs_js || 0)} moniteurs J+S · ${esc(e.autres || 0)} autres</dd>` +
         `${d.noms_enseignants && d.noms_enseignants.length ? `<dt>Enseignant-e-s</dt><dd>${esc(d.noms_enseignants.join(', '))}</dd>` : ''}${d.noms_accompagnants && d.noms_accompagnants.length ? `<dt>Accompagnants</dt><dd>${esc(d.noms_accompagnants.join(', '))}</dd>` : ''}</dl>` +
         (rows ? `<h4>Dépenses du formulaire</h4><div class="defile"><table><thead><tr><th>Catégorie</th><th>Descriptif</th><th>N° pièce</th><th class="num">Payé ens.</th><th class="num">Payé commune</th><th class="num">Coût total</th></tr></thead><tbody>${rows}` +
           `<tr class="total"><td colspan="5">Total des dépenses</td><td class="num">${chf(d.form_total)}</td></tr></tbody></table></div>` : '<h4>Dépenses du formulaire</h4><div class="legend">Aucune ligne de dépense lue.</div>') +

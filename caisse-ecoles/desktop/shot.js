@@ -7,6 +7,19 @@
  */
 const path = require('path');
 const { _electron: electron } = require('playwright-core');
+// Les attentes interrogent la page à intervalles réguliers. « waitForFunction » de Playwright
+// réévalue son prédicat par eval(), que la règle de sécurité de la page (Content-Security-Policy,
+// src/index.html) refuse — à raison : c'est le test qui s'y plie, pas la règle.
+async function attendre(page, fn, arg, opts) {
+  const delai = (opts && opts.timeout) || 30000;
+  const fin = Date.now() + delai;
+  for (;;) {
+    const v = await page.evaluate(fn, arg);
+    if (v) return v;
+    if (Date.now() > fin) throw new Error(`attente dépassée (${delai} ms)`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 async function findPage(app, pred, t) { const t0 = Date.now(); for (;;) { for (const p of app.windows()) { try { if (pred(p.url())) return p; } catch (e) {} } if (Date.now() - t0 > (t || 30000)) throw new Error('page introuvable'); await new Promise((r) => setTimeout(r, 200)); } }
 // Electron charge desktop/app/Caisse-ecoles.html, une copie produite par prepare-app.js. Si on
 // oublie de la refaire après une modification de src/, le test passe sur l'ancienne application
@@ -29,7 +42,7 @@ function verifierCopie() {
   const app = await electron.launch({ args: [path.join(__dirname)] });
   const win = await findPage(app, (u) => /Caisse-ecoles\.html/.test(u));
   await win.setViewportSize({ width: 1440, height: 940 });
-  await win.waitForFunction(() => window.CaisseSaisie && window.CaisseSaisie.state.reg, null, { timeout: 30000 });
+  await attendre(win, () => window.CaisseSaisie && window.CaisseSaisie.state.reg, null, { timeout: 30000 });
   // un peu de matière pour que ce soit réaliste
   await win.evaluate(async () => {
     const R = window.CaisseRegistre; const S = window.CaisseSaisie;

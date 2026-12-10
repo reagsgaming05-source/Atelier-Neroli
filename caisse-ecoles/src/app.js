@@ -2662,8 +2662,8 @@
       // que pour un autre dossier (sinon le volet sautait pendant qu'on le lit)
       const clePages = `${d.base || ''}|${pages.map((p) => p.url).join('|')}|${hasForm}`;
       if (formPages.dataset.cle !== clePages) formPages.innerHTML = pages.length
-        ? pages.map((p) => `<img src="${esc((d.base || '') + String(p.url || '').replace(/^\//, ''))}" alt="Page ${p.number}" data-page="${p.number}" title="Cliquer pour agrandir">`).join('') +
-          `<div class="legend">${hasForm ? `Page${pages.length > 1 ? 's' : ''} ${pages.map((p) => p.number).join(', ')} du dossier (formulaire reconnu par Décompte DGEO)` : 'Première page du dossier (formulaire non reconnu par Décompte DGEO : vérifiez).'}</div>`
+        ? pages.map((p) => `<img src="${esc((d.base || '') + String(p.url || '').replace(/^\//, ''))}" alt="Page ${esc(p.number)}" data-page="${esc(p.number)}" title="Cliquer pour agrandir">`).join('') +
+          `<div class="legend">${hasForm ? `Page${pages.length > 1 ? 's' : ''} ${esc(pages.map((p) => p.number).join(', '))} du dossier (formulaire reconnu par Décompte DGEO)` : 'Première page du dossier (formulaire non reconnu par Décompte DGEO : vérifiez).'}</div>`
         : '<div class="empty">Aucune page dans ce dossier.</div>';
       formPages.dataset.cle = clePages;
       const e = d.effectifs || {};
@@ -2679,7 +2679,7 @@
         '<h4>Repris dans le décompte</h4>' +
         `<dl><dt>Type</dt><dd>${esc(typeTxt)}</dd><dt>Activité</dt><dd>${esc(d.activite || '–')}</dd><dt>Classe(s)</dt><dd>${esc(d.classe || '–')}</dd><dt>Dates</dt><dd>${esc(dates)}</dd>` +
         `<dt>Responsable</dt><dd>${esc(d.enseignant || '–')}${d.telephone ? ` · ${esc(d.telephone)}` : ''}</dd><dt>Budget</dt><dd>${d.budget != null ? `CHF ${chf(d.budget)}` : '–'}</dd>` +
-        `<dt>Effectifs</dt><dd>${e.eleves || 0} élèves · ${e.enseignants_dgeo || 0} ens. DGEO · ${e.enseignants_js || 0} ens. J+S · ${e.moniteurs_js || 0} moniteurs J+S · ${e.autres || 0} autres</dd>` +
+        `<dt>Effectifs</dt><dd>${esc(e.eleves || 0)} élèves · ${esc(e.enseignants_dgeo || 0)} ens. DGEO · ${esc(e.enseignants_js || 0)} ens. J+S · ${esc(e.moniteurs_js || 0)} moniteurs J+S · ${esc(e.autres || 0)} autres</dd>` +
         `${d.noms_enseignants && d.noms_enseignants.length ? `<dt>Enseignant-e-s</dt><dd>${esc(d.noms_enseignants.join(', '))}</dd>` : ''}${d.noms_accompagnants && d.noms_accompagnants.length ? `<dt>Accompagnants</dt><dd>${esc(d.noms_accompagnants.join(', '))}</dd>` : ''}</dl>` +
         (rows ? `<h4>Dépenses du formulaire</h4><div class="defile"><table><thead><tr><th>Catégorie</th><th>Descriptif</th><th>N° pièce</th><th class="num">Payé ens.</th><th class="num">Payé commune</th><th class="num">Coût total</th></tr></thead><tbody>${rows}` +
           `<tr class="total"><td colspan="5">Total des dépenses</td><td class="num">${chf(d.form_total)}</td></tr></tbody></table></div>` : '<h4>Dépenses du formulaire</h4><div class="legend">Aucune ligne de dépense lue.</div>') +

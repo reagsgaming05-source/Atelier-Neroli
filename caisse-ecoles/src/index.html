@@ -2,6 +2,10 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<!-- Rien ne se charge ni ne part hors de ce poste : la page n'accepte que ce qu'elle embarque
+     (scripts, styles et polices en ligne, moteurs en blob:) et le serveur local de Décompte DGEO
+     (127.0.0.1). Vaut aussi pour ce fichier ouvert seul dans un navigateur. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob: http://127.0.0.1:*; font-src data:; connect-src data: blob: http://127.0.0.1:*; frame-src blob: data: about:; object-src blob:; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Caisse écoles</title>
 <!--INLINE_FONTS-->

@@ -33,7 +33,8 @@ function lister(dossiers) {
     for (const nom of noms) {
       if (!nomPropre(nom)) continue;
       let st;
-      try { st = fs.statSync(path.join(dir, nom)); } catch (e) { continue; }
+      // lstat : un lien nommé « x.pdf » ferait lire un fichier d'ailleurs
+      try { st = fs.lstatSync(path.join(dir, nom)); } catch (e) { continue; }
       if (!st.isFile()) continue;
       out.push({ genre, type: GENRES[genre], nom, taille: st.size, modifie: st.mtime.toISOString() });
     }
@@ -47,7 +48,7 @@ function chemin(dossiers, genre, nom) {
   const dir = path.resolve(dossiers[genre]);
   const f = path.join(dir, nom);
   if (path.dirname(f) !== dir) return null;
-  try { return fs.statSync(f).isFile() ? f : null; } catch (e) { return null; }
+  try { return fs.lstatSync(f).isFile() ? f : null; } catch (e) { return null; }
 }
 
 module.exports = { GENRES, lister, chemin };

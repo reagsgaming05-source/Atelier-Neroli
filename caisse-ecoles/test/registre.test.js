@@ -286,3 +286,27 @@ test('un montant tapé à la main accepte les formats affichés par l\'applicati
     assert.equal(R.parseAmountInput(texte), null, `« ${texte} » ne doit pas être lu comme un montant`);
   }
 });
+
+test('un registre trafiqué ne fait entrer ni identifiant, ni date, ni genre de fichier qui n\'en ait la forme', () => {
+  // Le fichier est sur le serveur : ce qu'on y relit est ensuite affiché par la page. Un texte
+  // glissé dans un identifiant ou une date se retrouvait tel quel dans le HTML du journal.
+  const piege = '"><img src=x onerror=alert(1)>';
+  const reg = R.normalizeRegister({
+    annee: 2026, opening: { date: piege, amount: 10 },
+    pieces: [{ id: piege, no: 1, date: piege, type: 'FRAIS', montant: 5, sens: 'credit', createdAt: piege, updatedAt: piege,
+      justificatifs: [{ name: 'ticket.pdf', kind: piege }, { name: 'photo.jpg', kind: 'jpeg' }] }],
+    comptages: [{ id: piege, date: piege, counts: { 10: 1 }, createdAt: piege }],
+  });
+  const tout = JSON.stringify(reg);
+  assert.ok(!tout.includes('onerror'), 'le texte piégé est encore dans le registre');
+  assert.match(reg.pieces[0].id, /^[A-Za-z0-9_-]{1,40}$/);
+  assert.equal(reg.pieces[0].date, null);
+  assert.deepEqual(reg.pieces[0].justificatifs.map((j) => j.kind), ['pdf', 'jpeg']);
+  assert.match(reg.comptages[0].date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(reg.opening.date, '2026-01-01');
+  // ce qui a la bonne forme est gardé tel quel
+  const sain = R.normalizeRegister({ annee: 2026, pieces: [{ id: 'pabc123', no: 2, date: '2026-03-04', type: 'FRAIS', montant: 5, sens: 'credit', createdAt: '2026-03-04T10:11:12.000Z' }] });
+  assert.equal(sain.pieces[0].id, 'pabc123');
+  assert.equal(sain.pieces[0].date, '2026-03-04');
+  assert.equal(sain.pieces[0].createdAt, '2026-03-04T10:11:12.000Z');
+});

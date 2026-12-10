@@ -110,8 +110,9 @@ et position de la fenêtre) vont dans le sous-dossier `data/` à côté de l'ex�
   est éteint dans toutes les fenêtres, sans aucune langue, et toute adresse hors de ce PC
   (autre que `127.0.0.1` / `localhost`) est refusée et notée dans le fichier de suivi
   (`desktop/hors-ligne.js`). Le test de fumée lit le journal réseau de Chromium
-  (`--log-net-log`) et échoue à la moindre tentative, question au DNS comprise. Un lien ouvert
-  exprès s'ouvre, lui, dans le navigateur de la personne.
+  (`--log-net-log`) et échoue à la moindre tentative, question au DNS comprise. Aucun lien n'est
+  confié au navigateur du poste : aucune page n'en a, seul un document piégé s'en servirait.
+  Le détail : « Rien ne sort du poste — ce qui est garanti, et comment c'est vérifié », plus bas.
 
 ### Plusieurs postes, une seule caisse
 
@@ -330,6 +331,89 @@ empaquetage Electron (`desktop/`), Tesseract et Décompte DGEO ajoutés au dossi
 lanceur éprouvés, test de fumée de l'exécutable (fenêtre et barre latérale, saisie d'une pièce
 jusqu'au journal et aux fichiers, moteur de lecture, OCR embarqué, Tesseract natif, Décompte DGEO
 démarré avec l'application, pont décompte → pièce), puis publication du zip.
+
+## Rien ne sort du poste — ce qui est garanti, et comment c'est vérifié
+
+L'application ne parle qu'à elle-même. Ce n'est pas une promesse d'usage (« on n'appelle aucun
+service ») mais une contrainte posée sur le moteur, vérifiée à chaque version.
+
+**Aucune connexion sortante.** Trois gardes indépendantes (`desktop/hors-ligne.js`, appliquées
+dans `desktop/main.js`), chacune suffisante si une autre cédait :
+
+1. les commutateurs de Chromium : tout ce qui n'est pas `127.0.0.1` part vers un mandataire qui
+   n'existe pas, aucun nom ne se résout, les services de fond (mises à jour de composants,
+   synchronisation, vérifications) sont éteints ;
+2. posés avant la première fenêtre : le correcteur d'orthographe éteint, sans aucune langue (il
+   allait chercher son dictionnaire chez Google au premier lancement), et un filtre sur chaque
+   requête des fenêtres — seuls passent les fichiers de ce poste, les données en mémoire et les
+   serveurs locaux (Décompte DGEO et sa passerelle). `file://serveur/partage/…` est refusé aussi :
+   il ferait ouvrir à Windows une session sur un serveur choisi par un document ;
+3. aucun lien n'est confié au navigateur du poste, aucune navigation ne quitte les deux pages,
+   aucune permission (caméra, micro, position, notifications…) n'est accordée.
+
+La page porte en plus une politique de contenu (`Content-Security-Policy` dans `src/index.html`) :
+`default-src 'none'`, aucune adresse hors `127.0.0.1`, pas d'`eval`. Elle vaut aussi pour le
+fichier HTML seul ouvert dans un navigateur.
+
+**La preuve, à chaque version.** Le test de fumée (`desktop/smoke-test.js`) lance la vraie
+application avec `--log-net-log`, s'en sert de bout en bout (saisie, scans, OCR, Décompte DGEO,
+Excel), puis relit le journal réseau que Chromium tient lui-même (`desktop/journal-reseau.js`) :
+il échoue si une seule adresse autre que ce poste y figure — même une tentative arrêtée par la
+barrière. Il vérifie aussi, de l'intérieur de la page, qu'une requête et une image vers
+l'extérieur sont refusées. La chaîne de construction Windows le joue sur l'exécutable livré.
+
+**Un fichier piégé ne peut rien faire exécuter.** Le dossier des données peut être sur un
+partage où d'autres écrivent (collègues, copieur). Ce qui en vient est donc traité comme
+étranger :
+
+- toutes les fenêtres tournent dans le bac à sable de Chromium, sans Node ; les scripts qui font
+  le pont (`preload.js`…) ne chargent que le module d'Electron et ne lisent aucun fichier ;
+- chaque demande de la page au programme est vérifiée (`desktop/garde-fichiers.js`) : année,
+  identifiant, nom de fichier — jamais un chemin — et genre du fichier. La page n'écrit que des
+  PDF, des images et des copies de sécurité, dans les dossiers de la caisse ; elle ne règle aucun
+  dossier, ne déplace qu'un PDF d'un dossier « à faire » vers les décomptes faits, et ne fait
+  ouvrir dans l'Explorateur que des dossiers (jamais un fichier : Windows l'exécuterait) ;
+- `reglages.json` est sur le partage : il est ramené à sa forme, et un dossier qu'il désigne hors
+  des données de la caisse n'est suivi sur un PC qu'après y avoir été choisi dans la fenêtre de
+  Windows ou accepté par la personne (« Utiliser ces dossiers sur ce PC ? », non par défaut ; la
+  réponse est gardée dans le profil du poste, pas sur le partage). Sans cela, qui peut écrire ce
+  fichier faisait lire — et déplacer — par chaque PC les PDF de n'importe quel dossier, et les
+  faisait ranger où il voulait ;
+- un classeur de décompte ne s'ouvre que s'il est un `.xlsx` ordinaire, rangé dans la caisse ou
+  enregistré depuis ce PC ; le lecteur Tesseract ne reçoit de la page qu'une langue installée ;
+- `registre.json` est normalisé à la lecture (identifiants, dates, genres de fichier) : ce qu'il
+  contient n'arrive jamais tel quel dans la page ;
+- `vocabulaire-noms.js` est lu comme des données (`JSON.parse` sur l'objet qu'il contient),
+  jamais exécuté ;
+- les PDF sont ouverts avec `isEvalSupported: false` (pdf.js 3.11, CVE-2024-4367), et la
+  politique de contenu interdit `eval` de toute façon ;
+- ces règles sont rejouées contre le vrai programme à chaque version : `test/gardes-disque.test.js`
+  charge `desktop/main.js` avec un faux module Electron et tente ce qu'une page trompée ou un
+  fichier falsifié sur le partage tenteraient (réglages, programme à la place d'un PDF, script à
+  la place d'un dossier, lien, classeur à macros) ; le test de fumée refait les mêmes tentatives
+  depuis la page de l'application lancée.
+
+**Les autres programmes du poste.** Décompte DGEO n'écoute que `127.0.0.1`. Sa passerelle
+(`desktop/dgeo-proxy.js`) exige un jeton tiré au hasard à chaque lancement et refuse tout autre
+nom d'hôte que le sien : une page web ouverte dans le navigateur du poste ne peut pas l'atteindre.
+
+**Ce que l'application ne fait pas à votre place.** Sur le serveur, les données ne sont pas
+chiffrées : les droits du partage décident de qui les lit. Dossier du programme en lecture seule
+pour les utilisateurs (qui peut y écrire peut remplacer le programme que chacun lance), droit de
+modification sur le seul dossier des données, compte du copieur limité à `Scans`. La partie 5 du
+mode d'emploi (`desktop/build/LISEZMOI-portable.txt`) le dit aux personnes concernées.
+
+**D'où vient le programme.** Le zip est construit par GitHub Actions depuis ce dépôt. Les
+actions sont figées à un commit, le Tesseract embarqué à une version précise dont l'installateur
+et les modèles sont vérifiés par leur empreinte SHA-256 (un fichier changé chez son auteur arrête
+la construction), et l'empreinte du zip est inscrite sur la page de téléchargement. Reste le
+compte GitHub lui-même : qui le tient peut publier — c'est lui que la double authentification
+protège.
+
+**Dépendances.** `npm audit` signale des paquets de la chaîne de construction et de test
+(`tar`, `canvas`, les dépendances Node d'`exceljs`, celles d'`electron-builder`) : aucun n'est
+dans l'application livrée, qui n'embarque que les versions navigateur de pdf.js, ExcelJS,
+pdf-lib, tesseract.js, jsQR et qrcode-generator. Electron suit une version encore corrigée.
 
 ## Saisie des pièces (espace principal)
 

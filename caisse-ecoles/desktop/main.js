@@ -20,7 +20,8 @@ const net = require('net');
 const os = require('os');
 const nativeOcr = require('./native-ocr.js');
 const dgeoProxy = require('./dgeo-proxy.js');
-const { couperInternet } = require('./hors-ligne.js');
+const horsLigne = require('./hors-ligne.js');
+const GF = require('./garde-fichiers.js');
 const { creerVeille } = require('./veille.js');
 const emplacement = require('./emplacement.js');
 const RG = require('./rangement.js');
@@ -50,6 +51,15 @@ const SOURCE_PROGRAMME_SERVEUR = 'programme-serveur';
 // (Le bouton des champs « fichier » reste « Choose File » : ce texte-là ne suit pas le réglage.)
 // Le commutateur doit être posé avant que l'application ne soit prête.
 app.commandLine.appendSwitch('lang', 'fr-CH');
+
+// Rien ne sort du PC (voir hors-ligne.js) : première garde, les commutateurs de Chromium.
+for (const [nom, valeur] of horsLigne.COMMUTATEURS) app.commandLine.appendSwitch(nom, valeur);
+// Le serveur local de Décompte DGEO et sa passerelle n'écoutent que ce poste, mais tout programme
+// du poste pourrait leur parler : seules les fenêtres de Compta Blonay connaissent ce jeton, tiré
+// au hasard à chaque lancement, et la passerelle refuse qui ne le présente pas.
+const nouveauJeton = () => require('crypto').randomBytes(24).toString('hex');
+// (retiré à chaque démarrage de Décompte DGEO : un jeton vu par un imposteur ne sert plus ensuite)
+let JETON = nouveauJeton();
 
 // Dossier de données à côté de l'exécutable (version portable) ; sinon, dossier utilisateur.
 let raisonDonneesAilleurs = '';
@@ -108,9 +118,17 @@ function versionConstruite() {
 // lecteur natif. Comme decompte.log de Décompte DGEO, pour comprendre un problème sur un poste.
 // (Pas un « journal » pour la personne : le journal, c'est celui de la caisse.)
 const FICHIER_SUIVI = () => path.join(app.getPath('userData'), 'caisse.log');
+const SUIVI_MAX = 5 * 1024 * 1024;
 function logLine(msg) {
-  const line = `${new Date().toISOString()} ${msg}\n`;
-  try { fs.appendFileSync(FICHIER_SUIVI(), line); } catch (e) { /* ignore */ }
+  // une ligne par événement, sans caractère de contrôle : un texte venu d'une page ou d'un nom de
+  // fichier ne peut pas y écrire de fausses lignes
+  const line = `${new Date().toISOString()} ${GF.ligneDeSuivi(msg)}\n`;
+  try {
+    const f = FICHIER_SUIVI();
+    // le fichier ne grossit pas sans fin : passé 5 Mo, il devient caisse.log.1 (un seul gardé)
+    try { if (fs.statSync(f).size > SUIVI_MAX) fs.renameSync(f, `${f}.1`); } catch (e) { /* pas encore de fichier */ }
+    fs.appendFileSync(f, line);
+  } catch (e) { /* ignore */ }
   if (!app.isPackaged) process.stdout.write(line);
 }
 process.on('uncaughtException', (e) => { logLine(`ERREUR ${e && e.stack ? e.stack : e}`); });
@@ -169,9 +187,11 @@ function caissePreferences() {
     preload: path.join(__dirname, 'preload.js'),
     contextIsolation: true,
     nodeIntegration: false,
-    sandbox: false, // le preload lit le fichier des noms
+    // dans le bac à sable de Chromium, comme les autres fenêtres : le script qui fait le pont
+    // (preload.js) ne lit aucun fichier, il demande tout au programme
+    sandbox: true,
     spellcheck: false,
-    additionalArguments: [`--caisse-names=${namesFile() || ''}`, `--caisse-version=${app.getVersion()}`],
+    additionalArguments: [`--caisse-version=${app.getVersion()}`],
   };
 }
 
@@ -238,8 +258,16 @@ function createWindow() {
       // Ctrl+Entrée de la suivante partait sinon dans la fenêtre du PDF.
       return { action: 'allow', overrideBrowserWindowOptions: { width: 1000, height: 860, title: `${APP_TITLE} – document`, autoHideMenuBar: true, webPreferences: { contextIsolation: true, nodeIntegration: false, plugins: true, spellcheck: false } } };
     }
-    shell.openExternal(url);
+    logLine(`fenêtre refusée (rien ne sort du poste) : ${horsLigne.origineDe(url)}`);
     return { action: 'deny' };
+  });
+  // La page ne quitte jamais son fichier : un PDF lâché sur la fenêtre, ou un lien glissé dans
+  // un document, l'aurait remplacée par autre chose.
+  caisseView.webContents.on('will-navigate', (ev, url) => {
+    const ici = caisseView.webContents.getURL().split('#')[0];
+    if (String(url).split('#')[0] === ici) return;
+    ev.preventDefault();
+    logLine(`navigation refusée : ${horsLigne.origineDe(url)}`);
   });
   caisseView.webContents.once('did-finish-load', () => { if (montrer()) logLine('interface démarrée'); });
 
@@ -261,13 +289,20 @@ function createWindow() {
   // qu'une chose : des boîtes « OK / Annuler » en français (voir boites-preload.js).
   dgeoView = new WebContentsView({ webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false, preload: path.join(__dirname, 'boites-preload.js') } });
   mainWindow.contentView.addChildView(dgeoView);
-  dgeoView.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  dgeoView.webContents.setWindowOpenHandler(({ url }) => { logLine(`fenêtre refusée (rien ne sort du poste) : ${horsLigne.origineDe(url)}`); return { action: 'deny' }; });
   // Le bouton « Relancer » des pages d'attente (dgeoPlaceholder) : une adresse qui ne mène nulle
   // part, interceptée ici. Le texte disait « Cliquez sur l'onglet », alors qu'il n'y a plus d'onglet.
   dgeoView.webContents.on('will-navigate', (ev, url) => {
-    if (!String(url).startsWith(RELANCE_DGEO)) return;
+    const u = String(url);
+    if (u.startsWith(RELANCE_DGEO)) {
+      ev.preventDefault();
+      launchDgeo().catch((e) => logLine(`Décompte DGEO : ${(e && e.message) || e}`));
+      return;
+    }
+    // la page de Décompte DGEO ne mène qu'à elle-même
+    if ((dgeo.url && u.startsWith(dgeo.url)) || (dgeo.target && u.startsWith(dgeo.target))) return;
     ev.preventDefault();
-    launchDgeo().catch((e) => logLine(`Décompte DGEO : ${(e && e.message) || e}`));
+    logLine(`navigation refusée : ${horsLigne.origineDe(u)}`);
   });
   // même aspect que Caisse écoles : thème (police, couleurs, arrondis) injecté dans la page de Décompte DGEO
   dgeoView.webContents.on('did-finish-load', () => {
@@ -412,7 +447,7 @@ function freePort() {
 
 function httpOk(url) {
   return new Promise((resolve) => {
-    const req = http.get(url, (res) => { res.resume(); resolve(res.statusCode === 200); });
+    const req = http.get(url, { headers: { 'X-Compta-Jeton': JETON } }, (res) => { res.resume(); resolve(res.statusCode === 200); });
     req.on('error', () => resolve(false));
     req.setTimeout(2000, () => { req.destroy(); resolve(false); });
   });
@@ -425,11 +460,12 @@ async function startDgeo() {
     const c = dgeoCommand();
     if (!c) { dgeo.status = 'missing'; return null; }
     const port = await freePort();
+    JETON = nouveauJeton();
     const dataDir = path.join(app.getPath('userData'), 'decompte');
     fs.mkdirSync(dataDir, { recursive: true });
     const args = c.args.concat(['--web', '--no-browser', '--host', '127.0.0.1', '--port', String(port)]);
     logLine(`Décompte DGEO : ${c.cmd} ${args.join(' ')}`);
-    const env = Object.assign({}, process.env, { DECOMPTE_DATA: dataDir, PYTHONUNBUFFERED: '1' });
+    const env = Object.assign({}, process.env, { DECOMPTE_DATA: dataDir, PYTHONUNBUFFERED: '1', DECOMPTE_JETON: JETON });
     // Tesseract de Caisse écoles partagé si Décompte DGEO n'a pas le sien
     if (!env.TESSERACT_CMD && !fs.existsSync(path.join(path.dirname(c.cmd), 'tesseract'))) {
       const t = nativeOcr.detect(PORTABLE_DIR);
@@ -465,7 +501,7 @@ async function startDgeo() {
         // passerelle devant Décompte DGEO : le dossier PDF est nettoyé (pièce comptable retirée) avant l'analyse
         dgeo.target = url;
         try {
-          dgeo.proxy = await dgeoProxy.startProxy({ target: url, signes: signesPourLaPasserelle, clean: cleanDossierViaPage, onCleaned: (info) => notifyCaisse('dgeo:cleaned', info), onAnalysed: recordDossier, onSaved: (info) => recordDossier(info, true), log: logLine });
+          dgeo.proxy = await dgeoProxy.startProxy({ target: url, jeton: JETON, signes: signesPourLaPasserelle, clean: cleanDossierViaPage, onCleaned: (info) => notifyCaisse('dgeo:cleaned', info), onAnalysed: recordDossier, onSaved: (info) => recordDossier(info, true), log: logLine });
           dgeo.url = dgeo.proxy.url;
         } catch (e) { logLine(`passerelle Décompte DGEO indisponible (${e.message}) : accès direct`); dgeo.url = url; }
         dgeo.status = 'ready';
@@ -486,7 +522,8 @@ function stopDgeo() {
   if (dgeo.proxy) { try { dgeo.proxy.close(); } catch (e) { /* ignore */ } dgeo.proxy = null; }
   if (!dgeo.proc) return;
   try {
-    if (process.platform === 'win32') spawn('taskkill', ['/pid', String(dgeo.proc.pid), '/T', '/F'], { windowsHide: true });
+    // par son chemin complet : un « taskkill » posé dans le dossier courant ne doit pas passer devant
+    if (process.platform === 'win32') spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(dgeo.proc.pid), '/T', '/F'], { windowsHide: true });
     else dgeo.proc.kill('SIGTERM');
   } catch (e) { /* ignore */ }
   dgeo.proc = null;
@@ -543,6 +580,27 @@ ipcMain.on('app:espace', (ev, info) => {
 });
 // le détail technique d'une erreur que la page a reçue en français (voir preload.js)
 ipcMain.on('journal:erreur', (ev, texte) => { logLine(`erreur montrée à la page — ${String(texte).slice(0, 2000)}`); });
+// La page est dans le bac à sable : c'est ici qu'une erreur est mise en français pour elle
+// (« le serveur ne répond pas… »), et notée avec son détail technique.
+ipcMain.on('erreur:expliquer', (ev, canal, message) => {
+  let x;
+  try { x = D.expliquerErreur(new Error(String(message == null ? '' : message).slice(0, 4000))); } catch (e) { x = { code: '', texte: 'erreur inconnue', technique: String(message || '') }; }
+  logLine(`erreur montrée à la page — ${String(canal).slice(0, 60)} : ${String(x.technique).slice(0, 2000)}`);
+  ev.returnValue = x;
+});
+// Les noms de personnes (vocabulaire-noms.js, à côté du programme ou dans les données) : lus ici
+// comme des données, et donnés à la seule page de Caisse écoles.
+ipcMain.on('noms:lire', (ev) => {
+  let noms = null;
+  try {
+    const f = vivante(caisseView) && ev.sender.id === caisseView.webContents.id ? namesFile() : null;
+    if (f) {
+      noms = D.lireNoms(fs.readFileSync(f, 'utf8'));
+      if (!noms) logLine('vocabulaire-noms.js : format non reconnu, fichier ignoré');
+    }
+  } catch (e) { logLine(`vocabulaire-noms.js illisible : ${e.message}`); noms = null; }
+  ev.returnValue = noms;
+});
 // raccourcis de la barre latérale vers les sections de la page Décompte DGEO (ids de sa page)
 ipcMain.on('dgeo:scroll', (ev, sectionId) => {
   if (!dgeoView || dgeo.status !== 'ready' || !/^[a-z-]{1,40}$/.test(String(sectionId))) return;
@@ -581,6 +639,64 @@ function repondreBoite(ev, options, valeur) {
 ipcMain.on('boite:confirmer', (ev, texte) => repondreBoite(ev, D.boiteConfirmation(texte), (r) => r === 0));
 ipcMain.on('boite:avertir', (ev, texte) => repondreBoite(ev, D.boiteAlerte(texte), () => true));
 
+/* ---------------- Gardes sur le disque (voir garde-fichiers.js) ---------------- */
+const WIN = process.platform === 'win32';
+/**
+ * Ouvre un DOSSIER dans l'Explorateur — jamais un fichier : Windows l'exécuterait (un « .cmd »
+ * glissé à la place d'un dossier, ou à côté d'un dossier qui n'existe pas encore). Rend '' si
+ * c'est fait, sinon ce qui cloche.
+ */
+function ouvrirDossier(chemin) {
+  const p = String(chemin || '');
+  try { fs.mkdirSync(p, { recursive: true }); } catch (e) { /* vu juste après */ }
+  let st = null;
+  try { st = fs.statSync(p); } catch (e) { st = null; }
+  if (!p || !st || !st.isDirectory()) { logLine(`dossier non ouvert (introuvable, ou ce n'est pas un dossier) : ${p}`); return Promise.resolve('Ce dossier est introuvable.'); }
+  return shell.openPath(p.endsWith(path.sep) ? p : p + path.sep);
+}
+/** Un fichier ordinaire : ni dossier, ni lien (un lien ferait lire ou déplacer autre chose). */
+const fichierOrdinaire = (f) => { try { return fs.lstatSync(f).isFile(); } catch (e) { return false; } };
+/** Écrit un fichier ; s'il en remplace un, ce n'est qu'un fichier ordinaire. */
+function ecrireOrdinaire(f, octets, options) {
+  let st = null;
+  try { st = fs.lstatSync(f); } catch (e) { st = null; }
+  if (st && !st.isFile()) throw new Error(`« ${path.basename(f)} » existe déjà et n'est pas un fichier ordinaire`);
+  fs.writeFileSync(f, octets, options);
+}
+// Les dossiers acceptés sur CE PC, gardés dans le profil du poste (jamais sur le partage).
+const FICHIER_DOSSIERS_DU_POSTE = () => path.join(app.getPath('userData'), 'dossiers-de-ce-poste.json');
+const approbations = GF.creerApprobations({
+  lire: () => { try { return fs.readFileSync(FICHIER_DOSSIERS_DU_POSTE(), 'utf8'); } catch (e) { return null; } },
+  ecrire: (texte) => { fs.mkdirSync(path.dirname(FICHIER_DOSSIERS_DU_POSTE()), { recursive: true }); fs.writeFileSync(FICHIER_DOSSIERS_DU_POSTE(), texte); },
+  win: WIN,
+});
+/**
+ * Un dossier écrit dans les réglages partagés est-il suivi sur ce PC ? Oui s'il est dans les
+ * données de la caisse, ou s'il a été choisi ou accepté ici. Sinon il est proposé une fois à la
+ * personne (confirmerDossiers) et, en attendant, ignoré.
+ */
+const dossierAdmis = (chemin) => GF.estDans(DONNEES(), chemin, WIN) || approbations.approuve(chemin);
+const aConfirmer = new Map(); // chemin -> à quoi il sert
+let confirmationEnCours = false;
+async function confirmerDossiers() {
+  if (confirmationEnCours || !aConfirmer.size || !mainWindow || mainWindow.isDestroyed() || !caissePrete) return;
+  confirmationEnCours = true;
+  try {
+    const liste = [...aConfirmer].slice(0, 12).map(([chemin, libelle]) => ({ chemin, libelle }));
+    const r = await dialog.showMessageBox(mainWindow, D.boiteDossiersPartages(liste));
+    const oui = r.response === 0;
+    for (const d of liste) { if (oui) approbations.approuver(d.chemin); else approbations.refuser(d.chemin); aConfirmer.delete(d.chemin); }
+    logLine(`dossiers des réglages partagés ${oui ? 'acceptés' : 'refusés'} sur ce poste : ${liste.map((d) => `${d.libelle} = ${d.chemin}`).join(' ; ')}`);
+    if (oui) demarrerVeille();
+  } finally { confirmationEnCours = false; }
+}
+function proposerDossier(libelle, chemin) {
+  if (approbations.refuse(chemin)) return;
+  if (!aConfirmer.has(chemin)) logLine(`dossier des réglages partagés jamais utilisé sur ce poste, à confirmer : ${libelle} = ${chemin}`);
+  aConfirmer.set(chemin, libelle);
+  setTimeout(() => { confirmerDossiers().catch((e) => logLine(`dossiers à confirmer : ${(e && e.message) || e}`)); }, 0);
+}
+
 /* ---------------- Réglages (data/caisse/reglages.json) ---------------- */
 const SETTINGS_FILE = () => path.join(REG_ROOT(), 'reglages.json');
 const SETTINGS_DEFAULT = {
@@ -594,17 +710,23 @@ const SETTINGS_DEFAULT = {
   // fois sur dix coûte plus cher que pas de classement du tout.
   scanAuto: false,
 };
+// Ce fichier est sur le partage quand la caisse y est : d'autres peuvent l'écrire. On n'en garde
+// que ce que l'application y met elle-même, dans sa forme (garde-fichiers.js, reglagesPropres),
+// et un dossier qu'il désigne n'est suivi que s'il est admis sur ce PC (dossierAdmis).
 function loadSettings() {
-  try { return Object.assign({}, SETTINGS_DEFAULT, JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8'))); } catch (e) { return Object.assign({}, SETTINGS_DEFAULT); }
+  let brut = null;
+  try { brut = JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')); } catch (e) { brut = null; }
+  return GF.reglagesPropres(brut, SETTINGS_DEFAULT);
 }
 function saveSettings(patchObj) {
-  const s = Object.assign(loadSettings(), patchObj || {});
+  const s = GF.reglagesPropres(Object.assign(loadSettings(), patchObj || {}), SETTINGS_DEFAULT);
   fs.mkdirSync(REG_ROOT(), { recursive: true });
   fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(s, null, 1));
   return s;
 }
 ipcMain.handle('settings:get', () => loadSettings());
-ipcMain.handle('settings:set', (ev, patchObj) => saveSettings(patchObj && typeof patchObj === 'object' ? patchObj : {}));
+// La page ne règle qu'une chose ici : la case « retirer la première page ». Aucun dossier.
+ipcMain.handle('settings:set', (ev, patchObj) => saveSettings(patchObj && typeof patchObj === 'object' && typeof patchObj.dgeoSkipFirst === 'boolean' ? { dgeoSkipFirst: patchObj.dgeoSkipFirst } : {}));
 
 /* ---------------- Veille du dossier scanné ---------------- */
 /*
@@ -660,9 +782,22 @@ ipcMain.on('scan:resultat', (ev, r) => {
 function dossiersSurveilles() {
   const depot = DEPOT();
   try { fs.mkdirSync(depot, { recursive: true }); } catch (e) { /* signalé par la veille */ }
-  const ajoutes = (loadSettings().scanDossiers || [])
-    .filter((d) => d && d.chemin && path.resolve(d.chemin) !== path.resolve(depot));
-  return [{ chemin: depot, depot: true }].concat(ajoutes);
+  return [{ chemin: depot, depot: true }].concat(dossiersAjoutes(true));
+}
+/**
+ * Les dossiers ajoutés à la main ET admis sur ce PC. Celui qu'un autre poste a ajouté — ou que
+ * quelqu'un a écrit dans le fichier partagé — n'est pas lu tant qu'il n'a pas été accepté ici :
+ * la veille DÉPLACE les PDF qu'elle trouve, et la page les range ensuite ailleurs.
+ */
+function dossiersAjoutes(proposer) {
+  const depot = DEPOT();
+  return (loadSettings().scanDossiers || [])
+    .filter((d) => d && d.chemin && path.resolve(d.chemin) !== path.resolve(depot))
+    .filter((d) => {
+      if (dossierAdmis(d.chemin)) return true;
+      if (proposer) proposerDossier('Scans du copieur', d.chemin);
+      return false;
+    });
 }
 
 function demarrerVeille() {
@@ -686,7 +821,7 @@ ipcMain.handle('scan:etat', () => {
   return Object.assign({
     depot,
     depotReseau: estReseau(depot),
-    dossiers: (s.scanDossiers || []).filter((d) => d && d.chemin && path.resolve(d.chemin) !== path.resolve(depot)),
+    dossiers: dossiersAjoutes(true),
     actif: s.scanActif !== false,
     auto: s.scanAuto === true,
     intervalle: s.scanIntervalle || 5000,
@@ -698,14 +833,16 @@ ipcMain.handle('scan:etat', () => {
     veilleEnMarche: !!(veille && veille.etat().actif),
   });
 });
-ipcMain.handle('scan:ouvrir-depot', () => { try { fs.mkdirSync(DEPOT(), { recursive: true }); } catch (e) { /* ignore */ } return shell.openPath(DEPOT()); });
+ipcMain.handle('scan:ouvrir-depot', () => ouvrirDossier(DEPOT()));
 ipcMain.handle('scan:regler', (ev, patchObj) => {
   const p = patchObj && typeof patchObj === 'object' ? patchObj : {};
   const propre = {};
+  // La page ne peut qu'OUBLIER un dossier qu'elle affiche : un dossier ne s'ajoute que par la
+  // fenêtre de Windows (scan:choisir-dossier). Ceux qui ne sont pas admis sur ce PC, et qu'elle
+  // ne voit donc pas, restent tels quels pour les autres postes.
   if (Array.isArray(p.scanDossiers)) {
-    propre.scanDossiers = p.scanDossiers
-      .map((d) => ({ chemin: String((d && d.chemin) || '').trim() }))
-      .filter((d) => d.chemin).slice(0, 10);
+    const gardes = new Set(p.scanDossiers.map((d) => GF.cleDossier(d && d.chemin, WIN)));
+    propre.scanDossiers = (loadSettings().scanDossiers || []).filter((d) => !dossierAdmis(d.chemin) || gardes.has(GF.cleDossier(d.chemin, WIN)));
   }
   if (typeof p.scanActif === 'boolean') propre.scanActif = p.scanActif;
   if (typeof p.scanAuto === 'boolean') propre.scanAuto = p.scanAuto;
@@ -719,7 +856,15 @@ ipcMain.handle('scan:choisir-dossier', async () => {
     properties: ['openDirectory'],
     buttonLabel: 'Surveiller ce dossier',
   });
-  return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
+  if (r.canceled || !r.filePaths.length) return null;
+  // choisi ici, dans la fenêtre de Windows : admis sur ce PC, et inscrit par le programme lui-même
+  const chemin = r.filePaths[0];
+  approbations.approuver(chemin);
+  const actuels = loadSettings().scanDossiers || [];
+  if (!actuels.some((d) => GF.cleDossier(d.chemin, WIN) === GF.cleDossier(chemin, WIN))) saveSettings({ scanDossiers: actuels.concat([{ chemin }]) });
+  logLine(`dossier de scans ajouté : ${chemin}`);
+  demarrerVeille();
+  return chemin;
 });
 /** Un tour tout de suite, sans attendre le minuteur (bouton « Regarder maintenant »). */
 ipcMain.handle('scan:regarder', async () => {
@@ -730,7 +875,7 @@ ipcMain.handle('scan:regarder', async () => {
 });
 
 /* La réception : les documents découpés, en attente de validation. */
-const recOk = (id) => /^[A-Za-z0-9_-]{1,60}$/.test(String(id));
+const recOk = (id) => /^[A-Za-z0-9_-]{1,60}$/.test(String(id)) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(String(id));
 ipcMain.handle('reception:deposer', (ev, id, fiche, octets) => {
   if (!recOk(id)) throw new Error('identifiant invalide');
   const dir = path.join(RECEPTION(), String(id));
@@ -744,7 +889,8 @@ ipcMain.handle('reception:liste', () => {
     return fs.readdirSync(RECEPTION()).filter(recOk).map((id) => {
       try {
         const fiche = JSON.parse(fs.readFileSync(path.join(RECEPTION(), id, 'fiche.json'), 'utf8'));
-        return Object.assign({ id }, fiche);
+        // l'identifiant est celui du dossier, pas celui qu'une fiche prétendrait
+        return Object.assign({}, fiche && typeof fiche === 'object' && !Array.isArray(fiche) ? fiche : {}, { id });
       } catch (e) { return { id, abime: true }; }
     });
   } catch (e) { return []; }
@@ -759,7 +905,7 @@ ipcMain.handle('reception:retirer', (ev, id) => {
   fs.rmSync(path.join(RECEPTION(), String(id)), { recursive: true, force: true });
   return true;
 });
-ipcMain.handle('reception:ouvrir-dossier', () => shell.openPath(RECEPTION()));
+ipcMain.handle('reception:ouvrir-dossier', () => ouvrirDossier(RECEPTION()));
 
 /*
  * Le bac à courrier des décomptes : en plus d'être attaché à sa ligne du journal, un décompte
@@ -768,51 +914,28 @@ ipcMain.handle('reception:ouvrir-dossier', () => shell.openPath(RECEPTION()));
  * venu de la page ne décide pas où l'on écrit sur le disque.
  */
 const DECOMPTES = () => path.join(DONNEES(), 'Décomptes');
-/**
- * Le dossier désigné par la page, ramené à un chemin sous les données de l'application.
- *
- * On valide segment par segment plutôt que de s'en remettre à `path.resolve` : sous Linux,
- * « ..\..\x » n'est qu'un nom de fichier et resolve le laisse passer ; sous Windows c'est une
- * remontée de deux crans. Un garde-fou dont la justesse dépend du système qui lit la chaîne n'est
- * pas un garde-fou. Nos propres chemins (voir pile.js) ne sont faits que de segments simples
- * séparés par « / » — tout le reste est refusé, et la résolution le revérifie ensuite.
- */
-const SEGMENT_INTERDIT = /[<>:"\\|?*]|[\u0000-\u001f]/;
-function sousDossierSur(relatif) {
-  const racine = DONNEES();
-  const brut = String(relatif || '').trim();
-  if (!brut) return racine;
-  const segments = brut.split('/');
-  for (const seg of segments) {
-    if (!seg || seg === '.' || seg === '..' || SEGMENT_INTERDIT.test(seg) || /^[. ]+$|[. ]$/.test(seg)) {
-      throw new Error(`dossier refusé : « ${seg} »`);
-    }
-  }
-  const cible = path.resolve(racine, segments.join(path.sep));
-  if (cible !== racine && !cible.startsWith(racine + path.sep)) throw new Error('dossier hors des données de l\'application');
-  return cible;
-}
-ipcMain.handle('classement:poser', (ev, sousDossier, nom, octets) => {
-  const dir = sousDossierSur(sousDossier);
-  const fichier = path.join(dir, safeName(nom));
-  if (!fichier.startsWith(dir + path.sep)) throw new Error('nom de fichier invalide');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(fichier, Buffer.from(octets));
-  return fichier;
-});
+// La page ne désigne plus aucun dossier par son chemin : elle n'en fait ouvrir que deux, nommés
+// ici. (Les anciennes commandes « poser » et « déplacer » acceptaient tout le dossier des données,
+// réglages et journaux compris : elles ne servaient plus, elles sont retirées.)
 ipcMain.handle('classement:ouvrir', (ev, sousDossier) => {
-  const dir = sousDossier ? sousDossierSur(sousDossier) : DECOMPTES();
-  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* ignore */ }
-  return shell.openPath(dir);
+  if (sousDossier === 'Scans/à revoir') return ouvrirDossier(path.join(DEPOT(), 'à revoir'));
+  if (!sousDossier) return ouvrirDossier(DECOMPTES());
+  throw new Error('dossier refusé');
 });
-ipcMain.handle('classement:racine', () => DECOMPTES());
 
 /* ---------------- Les quatre dossiers où ranger (rangement.js) ---------------- */
 // Réglés une fois, dans reglages.json de la caisse (sur le serveur quand elle y est) : les mêmes
 // pour tous les postes. Ce sont des dossiers que la personne a choisis dans la fenêtre de Windows,
-// jamais un chemin venu de la page : la page ne désigne qu'une clé.
+// jamais un chemin venu de la page : la page ne désigne qu'une clé. Et un dossier choisi sur un
+// AUTRE poste (ou écrit dans le fichier partagé) n'est suivi ici qu'une fois accepté sur ce PC :
+// d'ici là, c'est le dossier habituel, dans les données de la caisse, qui sert.
 const reglageRangement = () => loadSettings().rangement || {};
-const dossierRangement = (cle, annee) => RG.dossier(reglageRangement(), DONNEES(), cle, annee);
+function dossierRangement(cle, annee) {
+  const d = RG.dossier(reglageRangement(), DONNEES(), cle, annee);
+  if (!d || !d.choisi || dossierAdmis(d.chemin)) return d;
+  proposerDossier(RG.LIBELLES[cle] + (cle === 'faits' && annee ? ` ${annee}` : ''), d.chemin);
+  return Object.assign(RG.dossier({}, DONNEES(), cle, annee), { propose: d.chemin });
+}
 const anneeValide = (annee) => (Number.isInteger(Number(annee)) && Number(annee) > 1900 ? Number(annee) : null);
 function dossierExige(cle, annee) {
   const d = dossierRangement(cle, anneeValide(annee));
@@ -835,21 +958,21 @@ ipcMain.handle('rangement:choisir', async (ev, cle, annee) => {
     buttonLabel: 'Ranger ici',
   });
   if (r.canceled || !r.filePaths.length) return null;
+  approbations.approuver(r.filePaths[0]); // choisi ici, dans la fenêtre de Windows
   saveSettings({ rangement: RG.avecChoix(reglageRangement(), cle, anneeValide(annee), r.filePaths[0]) });
   logLine(`rangement : « ${titre} » → ${r.filePaths[0]}`);
   return r.filePaths[0];
 });
-ipcMain.handle('rangement:ouvrir', (ev, cle, annee) => {
-  const d = dossierExige(cle, annee);
-  try { fs.mkdirSync(d.chemin, { recursive: true }); } catch (e) { /* l'explorateur le dira */ }
-  return shell.openPath(d.chemin);
-});
-// Le scan d'une pièce dans son dossier « à faire » : un second scan de la même pièce remplace le premier.
+ipcMain.handle('rangement:ouvrir', (ev, cle, annee) => ouvrirDossier(dossierExige(cle, annee).chemin));
+const A_FAIRE = ['aFaireCamp', 'aFaireCourse'];
+// Le scan d'une pièce dans son dossier « à faire » : un second scan de la même pièce remplace le
+// premier. Un PDF, dans l'un des deux dossiers « à faire », et rien d'autre.
 ipcMain.handle('rangement:poser', (ev, cle, nom, octets, annee) => {
+  if (!A_FAIRE.includes(cle)) throw new Error(`dossier refusé : « ${cle} »`);
   const d = dossierExige(cle, annee);
   fs.mkdirSync(d.chemin, { recursive: true });
-  const f = path.join(d.chemin, safeName(nom));
-  fs.writeFileSync(f, Buffer.from(octets));
+  const f = path.join(d.chemin, GF.nomAdmis(nom, GF.PDF));
+  ecrireOrdinaire(f, Buffer.from(octets));
   return f;
 });
 // La pile entière dans « Caisse commune », sous « PCE premier-dernier.pdf » : jamais par-dessus un autre fichier.
@@ -857,7 +980,7 @@ ipcMain.handle('rangement:pce', (ev, octets, nos) => {
   const d = dossierExige('caisseCommune');
   fs.mkdirSync(d.chemin, { recursive: true });
   const quand = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', 'h');
-  const base = safeName(RG.nomPce(nos) || `PCE sans n° ${quand}.pdf`);
+  const base = GF.nomAdmis(RG.nomPce(nos) || `PCE sans n° ${quand}.pdf`, GF.PDF);
   const nom = RG.nomLibre(d.chemin, base, fs.existsSync);
   const f = path.join(d.chemin, nom);
   fs.writeFileSync(f, Buffer.from(octets), { flag: 'wx' });
@@ -866,16 +989,19 @@ ipcMain.handle('rangement:pce', (ev, octets, nos) => {
 });
 // « Fait » : le décompte passe de son dossier « à faire » à celui des décomptes faits de l'année.
 ipcMain.handle('rangement:deplacer', (ev, deCle, versCle, nom, annee) => {
+  // un seul chemin existe : d'un dossier « à faire » vers les décomptes faits ; un PDF, et un
+  // fichier ordinaire (un dossier ou un lien du même nom ne se déplace pas)
+  if (!A_FAIRE.includes(deCle) || versCle !== 'faits') throw new Error('déplacement refusé');
   const de = dossierExige(deCle, annee);
   const vers = dossierExige(versCle, annee);
-  const propre = safeName(nom);
+  const propre = GF.nomAdmis(nom, GF.PDF);
   const source = path.join(de.chemin, propre);
-  if (!fs.existsSync(source)) return { deplace: false, raison: 'absent' };
+  if (!fichierOrdinaire(source)) return { deplace: false, raison: 'absent' };
   fs.mkdirSync(vers.chemin, { recursive: true });
   const cible = path.join(vers.chemin, RG.nomLibre(vers.chemin, propre, fs.existsSync));
   try { fs.renameSync(source, cible); } catch (e) {
-    if (e.code !== 'EXDEV') throw e; // deux partages différents : copier, puis retirer
-    fs.copyFileSync(source, cible);
+    if (e.code !== 'EXDEV') throw e; // deux partages différents : copier (jamais par-dessus), puis retirer
+    fs.copyFileSync(source, cible, fs.constants.COPYFILE_EXCL);
     fs.unlinkSync(source);
   }
   return { deplace: true, chemin: cible, dossier: vers.chemin };
@@ -896,26 +1022,6 @@ ipcMain.handle('dgeo:analyser-signe', async (ev, genre, nom) => {
   }
   return { ok: false, raison: 'La page de Décompte DGEO ne répond pas.' };
 });
-/**
- * Déplace un scan d'un bac à l'autre : « à faire » -> « fait », quand la personne coche dans
- * l'application. Sans cela l'écran et le dossier se contrediraient, et c'est le dossier qu'on
- * ouvre quand on est pressé. Un fichier absent (déplacé à la main, jamais scanné) n'est pas une
- * erreur : il n'y a simplement rien à déplacer.
- */
-ipcMain.handle('classement:deplacer', (ev, deSous, versSous, nom) => {
-  const propre = safeName(nom);
-  const source = path.join(sousDossierSur(deSous), propre);
-  if (!fs.existsSync(source)) return { deplace: false, raison: 'absent' };
-  const dest = sousDossierSur(versSous);
-  fs.mkdirSync(dest, { recursive: true });
-  let cible = path.join(dest, propre);
-  const ext = path.extname(propre); const stem = propre.slice(0, propre.length - ext.length);
-  let k = 1;
-  while (fs.existsSync(cible)) cible = path.join(dest, `${stem} (${k++})${ext}`);
-  fs.renameSync(source, cible);
-  return { deplace: true, chemin: cible };
-});
-
 /* ---------------- Nettoyage du dossier DGEO par la page Caisse écoles ---------------- */
 // La page a déjà pdf.js, pdf-lib et l'analyseur des pièces : la passerelle lui confie le dossier,
 // elle retire les pages « PIÈCE COMPTABLE » et renvoie le PDF (src/dossier.js).
@@ -1017,16 +1123,30 @@ function recordDecompte(d) {
  */
 let passerelleDgeo = null;
 function gardeHorsLigne() {
-  const refuserSiSortante = couperInternet(session.defaultSession, logLine);
-  session.defaultSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, cb) => {
+  const refuserSiSortante = horsLigne.couperInternet(session.defaultSession, logLine);
+  // sans filtre d'adresses : « <all_urls> » laisserait de côté les schémas qu'il ne connaît pas
+  session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
     if (refuserSiSortante(details)) { cb({ cancel: true }); return; }
     if (passerelleDgeo) passerelleDgeo(details);
     cb({});
   });
+  // Aucune permission (caméra, micro, position, notifications…), sauf les deux dont la page de
+  // Caisse écoles a besoin.
+  const estLaCaisse = (wc) => !!wc && vivante(caisseView) && wc.id === caisseView.webContents.id;
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(horsLigne.permissionAccordee(permission, estLaCaisse(wc))));
+  session.defaultSession.setPermissionCheckHandler((wc, permission) => horsLigne.permissionAccordee(permission, estLaCaisse(wc)));
 }
 function setupDgeoBridge() {
   const bodies = new Map();
   const filter = { urls: ['http://127.0.0.1/*'] };
+  // Le jeton accompagne les requêtes vers Décompte DGEO et sa passerelle, et elles seules :
+  // même poste ET même port (« 127.0.0.1:4212 » n'est pas « 127.0.0.1:42121 »).
+  const origine = (x) => { try { return new URL(String(x)).origin; } catch (e) { return ''; } };
+  session.defaultSession.webRequest.onBeforeSendHeaders(filter, (details, cb) => {
+    const o = origine(details.url);
+    if (o && ((dgeo.url && o === origine(dgeo.url)) || (dgeo.target && o === origine(dgeo.target)))) details.requestHeaders['X-Compta-Jeton'] = JETON;
+    cb({ requestHeaders: details.requestHeaders });
+  });
   const isExcel = (details) => vivante(dgeoView) && details.webContentsId === dgeoView.webContents.id && details.method === 'POST' && /\/api\/excel(\?|$)/.test(details.url);
   // appelé par le seul onBeforeRequest de la session (voir gardeHorsLigne)
   passerelleDgeo = (details) => {
@@ -1058,7 +1178,16 @@ ipcMain.handle('dgeo:forget', (ev, id) => { saveDecomptes(loadDecomptes().filter
 // fichier a pu être enregistré sur un autre poste
 ipcMain.handle('dgeo:open-excel', (ev, id) => {
   const d = loadDecomptes().find((x) => x.id === String(id));
-  if (d && d.excel && fs.existsSync(d.excel)) { shell.openPath(d.excel); return true; }
+  // Le chemin vient de la liste PARTAGÉE des décomptes, que d'autres peuvent écrire. On n'ouvre
+  // qu'un classeur sans macros (.xlsx), fichier ordinaire, et seulement s'il a été enregistré
+  // depuis ce PC ou s'il est dans un dossier de la caisse admis ici : un chemin glissé dans la
+  // liste ne fait ni lancer un programme, ni contacter un serveur inconnu.
+  const f = d && typeof d.excel === 'string' ? d.excel : '';
+  // (« enregistré depuis ce poste » est écrit dans la liste, donc falsifiable : il ne vaut que pour
+  // un chemin de ce PC, jamais pour un partage ; le profil du poste, lui, retient ce qu'il a enregistré)
+  const connu = f && (GF.estDans(DONNEES(), f, WIN) || approbations.couvre(f) || approbations.fichierConnu(f)
+    || (d.excelPoste && d.excelPoste === os.hostname() && !estReseau(f)));
+  if (connu && /\.xlsx$/i.test(f) && fichierOrdinaire(f)) { shell.openPath(f); return true; }
   return { message: D.messageExcelIntrouvable({ chemin: d && d.excel, poste: d && d.excelPoste, ici: os.hostname() }) };
 });
 
@@ -1097,7 +1226,7 @@ function setupDownloads() {
         // emplacement sur le plus récent
         const fresh = dgeo.lastExcelId && Date.now() - (dgeo.lastExcelAt || 0) < 5 * 60 * 1000 ? list.find((x) => x.id === dgeo.lastExcelId) : null;
         const d = fresh || list.slice().reverse().find((x) => !x.saisi);
-        if (d) { d.excel = item.getSavePath(); d.excelPoste = os.hostname(); saveDecomptes(list); notifyCaisse('dgeo:new', d); }
+        if (d) { d.excel = item.getSavePath(); d.excelPoste = os.hostname(); approbations.retenirFichier(d.excel); saveDecomptes(list); notifyCaisse('dgeo:new', d); }
       });
     }
   });
@@ -1147,7 +1276,7 @@ function buildMenu() {
       label: 'Fichier',
       submenu: [
         // « journaux » : ceux de la caisse, un par année (le fichier de suivi technique est dans le menu Aide)
-        { label: 'Ouvrir le dossier des données (journaux, justificatifs, scans)', click: () => shell.openPath(DONNEES()) },
+        { label: 'Ouvrir le dossier des données (journaux, justificatifs, scans)', click: () => ouvrirDossier(DONNEES()) },
         { type: 'separator' },
         { label: 'Quitter', accelerator: 'Alt+F4', role: 'quit' },
       ],
@@ -1205,14 +1334,10 @@ app.on('second-instance', () => {
 // data/caisse/<année>/registre.json et data/caisse/<année>/pieces/<id>/<justificatif>
 const REG_ROOT = () => path.join(DONNEES(), 'caisse');
 const yearOk = (y) => /^\d{4}$/.test(String(y));
-const idOk = (id) => /^[A-Za-z0-9_-]{1,40}$/.test(String(id));
-function safeName(name) {
-  // pas de chemin, pas de caractères interdits sous Windows, pas de caractères de contrôle
-  const base = path.basename(String(name || 'fichier')).replace(/[<>:"/\\|?*]/g, '_').replace(/[^\x20-\x7e -￿]/g, '_').trim();
-  // « . » et « .. » survivaient à basename() et désignaient le dossier parent, jamais un fichier
-  if (!base || base === '.' || base === '..') return 'fichier';
-  return base;
-}
+const idOk = (id) => /^[A-Za-z0-9_-]{1,40}$/.test(String(id)) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(String(id));
+// Un nom de fichier venu de la page n'est qu'un nom, jamais un chemin (garde-fichiers.js). Pour
+// ÉCRIRE, il faut en plus qu'il soit d'un genre que l'application produit (GF.nomAdmis).
+const safeName = GF.nomPropre;
 function regDir(y) { return path.join(REG_ROOT(), String(y)); }
 ipcMain.handle('files:dir', () => REG_ROOT());
 
@@ -1328,7 +1453,7 @@ ipcMain.handle('donnees:choisir', async () => {
   relancer();
   return { change: true, chemin: cible, dejaUneCaisse, copie };
 });
-ipcMain.handle('donnees:ouvrir', () => { try { fs.mkdirSync(DONNEES(), { recursive: true }); } catch (e) { /* signalé par l'explorateur */ } return shell.openPath(DONNEES()); });
+ipcMain.handle('donnees:ouvrir', () => ouvrirDossier(DONNEES()));
 ipcMain.handle('donnees:local', async () => {
   if (!donneesPartagees || donneesPartagees.source !== emplacement.FICHIER) return { change: false };
   if (await emplacementBloque()) return { change: false };
@@ -1362,43 +1487,52 @@ ipcMain.handle('files:save', (ev, y, text, attendu) => {
   fs.mkdirSync(dir, { recursive: true });
   const f = path.join(dir, 'registre.json');
   const tmp = `${f}.${os.hostname().replace(/[^A-Za-z0-9_-]/g, '_')}.${process.pid}.tmp`; // un fichier de travail par poste
-  fs.writeFileSync(tmp, String(text));
-  if (attendu !== undefined) {
-    const actuel = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null;
-    if (actuel !== null && actuel !== attendu) {
-      try { fs.unlinkSync(tmp); } catch (e) { /* ignore */ }
-      logLine(`registre ${y} : modifié par un autre poste depuis sa lecture — fusion`);
-      return { conflit: true, disque: actuel };
+  try {
+    fs.writeFileSync(tmp, String(text));
+    if (attendu !== undefined) {
+      const actuel = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null;
+      if (actuel !== null && actuel !== attendu) {
+        logLine(`registre ${y} : modifié par un autre poste depuis sa lecture — fusion`);
+        return { conflit: true, disque: actuel };
+      }
     }
+    if (fs.existsSync(f)) fs.copyFileSync(f, f.replace(/\.json$/, '.bak.json'));
+    fs.renameSync(tmp, f);
+    return true;
+  } finally {
+    // le fichier de travail contient tout le registre : il ne reste pas derrière une erreur
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (e) { /* ignore */ }
   }
-  if (fs.existsSync(f)) fs.copyFileSync(f, f.replace(/\.json$/, '.bak.json'));
-  fs.renameSync(tmp, f);
-  return true;
 });
 ipcMain.handle('files:attach', (ev, y, id, name, bytes) => {
   if (!yearOk(y) || !idOk(id)) throw new Error('identifiant invalide');
   const dir = path.join(regDir(y), 'pieces', String(id));
   fs.mkdirSync(dir, { recursive: true });
-  let n = safeName(name);
+  // un justificatif (PDF, JPG, PNG) ou une copie de sécurité : rien d'autre ne s'écrit ici
+  let n = GF.nomAdmis(name, GF.JUSTIFICATIFS);
   const ext = path.extname(n); const stem = n.slice(0, n.length - ext.length);
-  let k = 1;
-  while (fs.existsSync(path.join(dir, n))) n = `${stem} (${k++})${ext}`;
   const buf = Buffer.from(bytes);
-  fs.writeFileSync(path.join(dir, n), buf);
+  // jamais par-dessus un fichier : si un autre poste vient de prendre ce nom, on prend le suivant
+  for (let k = 1; ; k++) {
+    try { fs.writeFileSync(path.join(dir, n), buf, { flag: 'wx' }); break; } catch (e) {
+      if (e.code !== 'EEXIST' || k > 500) throw e;
+      n = `${stem} (${k})${ext}`;
+    }
+  }
   return { name: n, size: buf.length };
 });
 ipcMain.handle('files:read', (ev, y, id, name) => {
   if (!yearOk(y) || !idOk(id)) throw new Error('identifiant invalide');
   const f = path.join(regDir(y), 'pieces', String(id), safeName(name));
-  return fs.existsSync(f) ? fs.readFileSync(f) : null;
+  return fichierOrdinaire(f) ? fs.readFileSync(f) : null;
 });
 ipcMain.handle('files:remove', (ev, y, id, name) => {
   if (!yearOk(y) || !idOk(id)) throw new Error('identifiant invalide');
   const f = path.join(regDir(y), 'pieces', String(id), safeName(name));
-  if (fs.existsSync(f)) fs.unlinkSync(f);
+  if (fichierOrdinaire(f)) fs.unlinkSync(f);
   return true;
 });
-ipcMain.handle('files:open-dir', () => shell.openPath(REG_ROOT()));
+ipcMain.handle('files:open-dir', () => ouvrirDossier(REG_ROOT()));
 
 // Carnet des données (espace « Données ») : les listes tenues à la main — comptes, classes, noms,
 // objets, types. Un seul fichier à côté des registres, qui ne dépend d'aucune année et que la
@@ -1411,11 +1545,15 @@ ipcMain.handle('files:save-carnet', (ev, text) => {
   fs.mkdirSync(REG_ROOT(), { recursive: true });
   const f = CARNET();
   const tmp = f + '.tmp';
-  fs.writeFileSync(tmp, String(text));
-  // la copie de la veille reste : un carnet écrasé par erreur se rattrape
-  if (fs.existsSync(f)) fs.copyFileSync(f, f.replace(/\.json$/, '.bak.json'));
-  fs.renameSync(tmp, f);
-  return true;
+  try {
+    fs.writeFileSync(tmp, String(text));
+    // la copie de la veille reste : un carnet écrasé par erreur se rattrape
+    if (fs.existsSync(f)) fs.copyFileSync(f, f.replace(/\.json$/, '.bak.json'));
+    fs.renameSync(tmp, f);
+    return true;
+  } finally {
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (e) { /* ignore */ }
+  }
 });
 
 // Troisième lecteur (Tesseract natif) au service de la page
