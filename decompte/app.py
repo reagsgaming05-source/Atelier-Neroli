@@ -1,7 +1,9 @@
 """Serveur local (FastAPI) : interface web + API JSON. Aucune donnée ne quitte le poste."""
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
+import gc
 import hmac
 import json
 import logging
@@ -197,7 +199,15 @@ async def analyse(file: UploadFile = File(...), type_activite: str | None = Form
     except Exception as exc:  # noqa: BLE001 — on veut remonter le message à l'écran
         log.exception("analyse impossible")
         # rien de ce dossier ne reste sur le PC : ni le scan, ni les pages déjà rendues
-        shutil.rmtree(work, ignore_errors=True)
+        # (Windows peut tenir un fichier un instant après l'échec : on insiste un peu)
+        for _ in range(5):
+            shutil.rmtree(work, ignore_errors=True)
+            if not work.exists():
+                break
+            gc.collect()
+            await asyncio.sleep(0.2)
+        else:
+            log.warning("dossier de travail non retiré après l'échec : %s", work.name)
         raise HTTPException(500, message_lecture(exc)) from exc
     finally:
         if cle:

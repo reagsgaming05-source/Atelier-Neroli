@@ -391,9 +391,12 @@ def load_pages(
     engine = f"tesseract ({langs})" if use_tess else "couche texte du PDF (Tesseract absent)"
     pages: list[PageData] = []
     scale = dpi / 72.0
-    # « with » : sans lui le fichier restait ouvert (mmap) à chaque dossier analysé et, sous
-    # Windows, le dossier de travail restait verrouillé dès qu'un rendu de page échouait.
-    with pymupdf.open(str(pdf_path)) as doc:
+    # Le PDF est lu d'un bloc, puis ouvert DEPUIS LA MÉMOIRE : le lecteur ne tient ainsi aucun
+    # fichier ouvert. Ouvert par son chemin, le fichier restait verrouillé sous Windows — à chaque
+    # dossier analysé sans « with », et, même avec lui, quand l'ouverture d'un PDF illisible
+    # échouait : le scan refusé ne pouvait alors plus être retiré du PC.
+    contenu = Path(pdf_path).read_bytes()
+    with pymupdf.open(stream=contenu, filetype="pdf") as doc:
         # le lecteur ouvre aussi d'autres formats (pages web, images, livres) : ici, des PDF seulement
         if not doc.is_pdf:
             raise ValueError("ce fichier n'est pas un PDF")
