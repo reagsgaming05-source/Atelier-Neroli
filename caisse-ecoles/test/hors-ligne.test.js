@@ -194,7 +194,9 @@ test('journal réseau : coupé net à la fermeture, il se lit quand même ; illi
 });
 
 // ---- ce qui ne doit plus jamais se relâcher sans que quelqu'un le voie ----
-const lireSource = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+// (fins de ligne ramenées à « \n » : sous Windows, git rend les fichiers en « \r\n » — le navigateur
+// fait de même en lisant une page, ses empreintes de scripts sont donc celles du texte en « \n »)
+const lireSource = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8').replace(/\r\n?/g, '\n');
 
 test('toutes les fenêtres sont dans le bac à sable de Chromium, sans Node dans la page', () => {
   const main = lireSource('desktop', 'main.js');
@@ -328,7 +330,6 @@ test('la page construite n\'exécute que ses propres scripts : chacun a son empr
   const empreintes = new Set(scripts.filter((x) => x.startsWith("'sha256-")));
   assert.ok(empreintes.size >= 20, `seulement ${empreintes.size} empreintes`);
   assert.ok(html.indexOf('http-equiv="Content-Security-Policy"') < html.indexOf('<script'), 'la règle doit précéder le premier script');
-  assert.ok(!html.includes('\r'), 'un retour chariot fausserait les empreintes (le navigateur les ramène à \\n)');
   let executes = 0;
   for (const m of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
     if (/type="text\/plain"/.test(m[1])) continue; // une donnée (le code d'un worker), pas un script de la page

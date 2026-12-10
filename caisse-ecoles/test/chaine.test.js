@@ -9,7 +9,8 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const flux = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'build-caisse-windows.yml'), 'utf8');
+// (fins de ligne ramenées à « \n » : sous Windows, git rend les fichiers en « \r\n »)
+const flux = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'build-caisse-windows.yml'), 'utf8').replace(/\r\n?/g, '\n');
 // les tâches, découpées à leur titre (« build: », « publier: », au second niveau de « jobs: »)
 const taches = (() => {
   const corps = flux.slice(flux.indexOf('\njobs:\n') + 7);
