@@ -126,7 +126,7 @@ def client(tmp_path, monkeypatch):
     import decompte.app as mod
 
     monkeypatch.setattr(mod, "DATA_DIR", tmp_path)
-    with TestClient(mod.app) as c:
+    with TestClient(mod.app, base_url="http://127.0.0.1") as c:
         yield c
 
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import socket
 import sys
 import threading
@@ -14,16 +15,21 @@ import webbrowser
 import uvicorn
 
 
-def _free_port(host: str, preferred: int) -> int:
-    """Le port demandé s'il est libre, sinon un port libre attribué par le système."""
-    for port in (preferred, 0):
+def _free_port(host: str, preferred: int, repli: bool = True) -> int | None:
+    """Le port demandé s'il est libre ; sinon un port libre attribué par le système, ou None sans repli.
+
+    Sans repli : lancé par Compta Blonay, qui a choisi le port et s'y adressera. Si un autre
+    programme l'a pris entre-temps, démarrer ailleurs laisserait Compta Blonay parler à cet autre
+    programme en croyant nous parler : mieux vaut ne pas démarrer, il le verra et le dira.
+    """
+    for port in ((preferred, 0) if repli else (preferred,)):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             try:
                 s.bind((host, port))
                 return s.getsockname()[1]
             except OSError:
                 continue
-    return preferred
+    return preferred if repli else None
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -38,7 +44,11 @@ def main(argv: list[str] | None = None) -> None:
     from .app import DATA_DIR, app  # import tardif : le démarrage affiche vite le message
     from .ocr import tesseract_available
 
-    port = _free_port(args.host, args.port)
+    embarque = bool(os.environ.get("DECOMPTE_JETON"))  # lancé par Compta Blonay
+    port = _free_port(args.host, args.port, repli=not embarque)
+    if port is None:
+        print(f"Le port {args.port} est déjà pris par un autre programme : Décompte DGEO ne démarre pas.", file=sys.stderr)
+        sys.exit(3)
     url = f"http://{args.host}:{port}/"
     print("\n=== Décompte DGEO — courses d'école & camps ===")
     print(f"Ouvrez {url} dans votre navigateur (Ctrl+C ou fermez cette fenêtre pour arrêter).")

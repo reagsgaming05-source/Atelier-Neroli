@@ -15,6 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import openpyxl
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.utils import get_column_letter
 from openpyxl.workbook.properties import CalcProperties
 from openpyxl.worksheet.properties import PageSetupProperties
@@ -106,7 +107,7 @@ def _parse_date(s: str | None) -> dt.date | None:
         return None
 
 
-TERM_RE = re.compile(r"\d+(?:\.\d+)?(?:\*\d+(?:\.\d+)?)*")
+TERM_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?(?:\*[0-9]+(?:\.[0-9]+)?)*")
 
 
 CENTIME = Decimal("0.01")
@@ -175,6 +176,28 @@ def _somme_formula(row) -> "str | float":
     return "=" + texte.lstrip("+")
 
 
+def _texte(cell, valeur, limite: int = 255) -> None:
+    """Écrit du TEXTE dans une cellule — jamais une formule.
+
+    Classe, responsable, numéro, rubrique, libellé : ces mots viennent du PDF analysé (ou de la
+    page), pas de nous. openpyxl prend pour une formule toute valeur qui commence par « = » : un
+    formulaire où l'on aurait écrit « =WEBSERVICE(…) » à la place d'un nom donnait un classeur qui,
+    ouvert dans Excel, calculait ce qu'on lui demandait — aller chercher une adresse, par exemple.
+    Le texte est donc écrit comme texte, quoi qu'il contienne ; l'apostrophe d'Excel (« ceci est
+    du texte ») est posée quand il commence par un signe de calcul, pour qu'une cellule rééditée
+    à la main ne devienne pas une formule non plus. Les caractères qu'un classeur n'accepte pas
+    sont retirés (ils faisaient échouer l'enregistrement).
+    """
+    s = ILLEGAL_CHARACTERS_RE.sub("", str(valeur or ""))[:limite]
+    if not s:
+        cell.value = None
+        return
+    cell.value = s
+    cell.data_type = "s"
+    if s[0] in "=+-@":
+        cell.quotePrefix = True
+
+
 def build_workbook(dossier: Dossier, today: dt.date | None = None) -> bytes:
     template = TEMPLATES_DIR / TEMPLATES.get(dossier.type_activite, TEMPLATES["course"])
     wb = openpyxl.load_workbook(template)
@@ -182,10 +205,10 @@ def build_workbook(dossier: Dossier, today: dt.date | None = None) -> bytes:
     ws = wb.worksheets[0]
 
     # En-tête
-    ws["C5"] = dossier.classe or None
-    ws["C6"] = dossier.enseignant or None
+    _texte(ws["C5"], dossier.classe)
+    _texte(ws["C6"], dossier.enseignant)
     if dossier.type_activite == "camp":
-        ws["C7"] = f"Camp – {dossier.activite}" if dossier.activite else "Camp"
+        _texte(ws["C7"], f"Camp – {dossier.activite}" if dossier.activite else "Camp")
     else:
         ws["C7"] = "Course d'école"
     d0, d1 = _parse_date(dossier.date_debut), _parse_date(dossier.date_fin)
@@ -196,7 +219,7 @@ def build_workbook(dossier: Dossier, today: dt.date | None = None) -> bytes:
         ws["C8"].number_format = DATE_FMT
     else:
         ws["C8"] = None
-    ws["J8"] = dossier.numero or None
+    _texte(ws["J8"], dossier.numero)
 
     # Effectifs (G11 = SUM(D11:F11) reste une formule du modèle)
     eff = dossier.effectifs
@@ -213,8 +236,8 @@ def build_workbook(dossier: Dossier, today: dt.date | None = None) -> bytes:
             ws.cell(r, c).value = None
     for i, row in enumerate(rows):
         r = FIRST_DATA_ROW + i
-        ws.cell(r, 2).value = row.rubrique
-        ws.cell(r, 3).value = row.libelle
+        _texte(ws.cell(r, 2), row.rubrique)
+        _texte(ws.cell(r, 3), row.libelle)
         if row.mode == "direct":
             # Comme sur les décomptes faits à la main : H vide (le coût total des billets n'entre pas
             # dans le calcul et se lisait comme un montant partagé), part de l'État en I sous forme de

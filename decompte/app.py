@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hmac
 import json
 import logging
 import os
@@ -33,8 +34,45 @@ BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = Path(os.environ.get("DECOMPTE_DATA", app_dir() / "data"))
 
-app = FastAPI(title="Décompte DGEO", version=__version__)
+# Sans les pages de documentation automatiques (/docs, /redoc) : elles chargent leurs scripts et
+# leurs polices sur Internet, et rien ici ne sort du PC.
+app = FastAPI(title="Décompte DGEO", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+# Le serveur n'écoute que ce poste (127.0.0.1), mais « ce poste » ne veut pas dire « la bonne
+# personne » : une page web ouverte dans le navigateur peut faire pointer son propre nom de
+# domaine sur 127.0.0.1 et lire nos réponses (les dossiers, leurs pages scannées). Deux gardes :
+#  - le nom d'hôte demandé doit être ce poste — une page venue d'ailleurs porte toujours le sien ;
+#  - lancé par Compta Blonay, qui tire un jeton au hasard à chaque démarrage (DECOMPTE_JETON),
+#    seul qui présente ce jeton est servi : ni un autre programme, ni une autre session du PC.
+HOTE_LOCAL = re.compile(r"^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
+JETON = os.environ.get("DECOMPTE_JETON", "")
+EN_TETE_JETON = "x-compta-jeton"
+# Avant de présenter son jeton, Compta Blonay veut savoir à QUI il parle : un autre programme du
+# poste a pu prendre le port. Il envoie un défi tiré au hasard ; seul qui connaît le jeton sait y
+# répondre (HMAC), et le jeton lui-même ne circule pas tant que la preuve n'est pas faite.
+DEFI = re.compile(r"^[0-9a-f]{32,128}$")
+
+
+def preuve(defi: str) -> str | None:
+    """La réponse au défi de Compta Blonay, ou None (pas de jeton, défi mal formé)."""
+    if not JETON or not isinstance(defi, str) or not DEFI.match(defi):
+        return None
+    return hmac.new(JETON.encode(), b"sante:" + defi.encode(), "sha256").hexdigest()
+
+
+@app.middleware("http")
+async def garde_locale(request: Request, call_next):
+    if not HOTE_LOCAL.match(request.headers.get("host", "")):
+        return Response("Décompte DGEO ne répond qu'à ce poste.", status_code=403, media_type="text/plain; charset=utf-8")
+    if JETON and not hmac.compare_digest(request.headers.get(EN_TETE_JETON, "").encode(), JETON.encode()):
+        # la seule réponse donnée sans jeton : la preuve d'identité, et rien d'autre
+        if request.url.path == "/api/health":
+            reponse = preuve(request.query_params.get("defi", ""))
+            if reponse:
+                return Response(json.dumps({"preuve": reponse}), media_type="application/json")
+        return Response("Décompte DGEO ne répond qu'à Compta Blonay.", status_code=403, media_type="text/plain; charset=utf-8")
+    return await call_next(request)
 
 _dossiers: dict[str, Dossier] = {}
 
@@ -123,8 +161,29 @@ async def analyse(file: UploadFile = File(...), type_activite: str | None = Form
     work = DATA_DIR / dossier_id
     work.mkdir(parents=True, exist_ok=True)
     pdf_path = work / "source.pdf"
+    # Un PDF, vraiment : le nom ne suffit pas (une page web renommée « x.pdf » était ouverte par un
+    # autre lecteur que celui des PDF). Et de taille raisonnable : le fichier est recopié par
+    # morceaux, on s'arrête au-delà de la limite au lieu de remplir le disque.
+    taille = 0
+    trop = False
     with pdf_path.open("wb") as fh:
-        shutil.copyfileobj(file.file, fh)
+        while True:
+            bloc = file.file.read(1024 * 1024)
+            if not bloc:
+                break
+            taille += len(bloc)
+            if taille > PDF_MAX:
+                trop = True
+                break
+            fh.write(bloc)
+    if trop:
+        shutil.rmtree(work, ignore_errors=True)
+        raise HTTPException(413, f"Ce fichier est trop gros (plus de {PDF_MAX // (1024 * 1024)} Mo) : scannez le dossier en plusieurs fois.")
+    with pdf_path.open("rb") as fh:
+        if b"%PDF-" not in fh.read(1024):
+            fh.close()
+            shutil.rmtree(work, ignore_errors=True)
+            raise HTTPException(400, "Ce fichier n'est pas un PDF, malgré son nom.")
     try:
         dossier = await run_in_threadpool(
             analyse_pdf,
@@ -137,6 +196,8 @@ async def analyse(file: UploadFile = File(...), type_activite: str | None = Form
         )
     except Exception as exc:  # noqa: BLE001 — on veut remonter le message à l'écran
         log.exception("analyse impossible")
+        # rien de ce dossier ne reste sur le PC : ni le scan, ni les pages déjà rendues
+        shutil.rmtree(work, ignore_errors=True)
         raise HTTPException(500, message_lecture(exc)) from exc
     finally:
         if cle:
@@ -157,6 +218,7 @@ async def analyse(file: UploadFile = File(...), type_activite: str | None = Form
 # La page envoie son état à chaque modification ; il est rangé à côté du PDF analysé.
 
 ETAT = "etat.json"
+PDF_MAX = 300 * 1024 * 1024  # un dossier scanné de cent pages pèse quelques dizaines de Mo
 ID_RE = re.compile(r"^[0-9a-f]{12}$")  # identifiant donné à l'analyse (uuid4().hex[:12])
 ETAT_MAX = 8 * 1024 * 1024
 
@@ -287,6 +349,9 @@ def excel(payload: dict) -> Response:
 
 @app.get("/api/pages/{dossier_id}/{number}")
 def page_image(dossier_id: str, number: int) -> FileResponse:
+    # l'identifiant est celui donné à l'analyse, rien d'autre : « .. » sortirait du dossier
+    if not ID_RE.match(dossier_id) or number < 0:
+        raise HTTPException(404, "Page introuvable")
     path = DATA_DIR / dossier_id / "pages" / f"page-{number}.jpg"
     if not path.exists():
         raise HTTPException(404, "Page introuvable")

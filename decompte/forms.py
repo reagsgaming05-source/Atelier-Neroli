@@ -361,7 +361,8 @@ def parse_form(pages: list[PageData]) -> dict:
         if m:
             result["telephone"] = re.sub(r"\s+", " ", m.group(1)).strip()
             resp = resp.replace(m.group(1), "")
-        result["enseignant"] = resp.strip(" ,;-(")
+        # (jamais un signe de calcul en tête : ce nom finit dans une cellule du classeur)
+        result["enseignant"] = resp.strip(" ,;-(").lstrip("=+@ ")
 
     # Dates : « du 31.10.25 au 31.10.25 » ou « du 10 mars au … »
     year_hint = None

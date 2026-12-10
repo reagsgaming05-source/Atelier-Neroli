@@ -96,6 +96,10 @@ def _ocr_langs() -> str:
 # ---------------------------------------------------------------------------
 
 
+PAGES_MAX = 400  # un dossier de course ou de camp en compte quelques dizaines
+PIXELS_MAX = 40_000_000  # une page A3 à 200 ppp en fait 9 millions
+
+
 def render_page(page: pymupdf.Page, dpi: int = DPI) -> Image.Image:
     pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csRGB, alpha=False)
     return Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
@@ -390,11 +394,20 @@ def load_pages(
     # « with » : sans lui le fichier restait ouvert (mmap) à chaque dossier analysé et, sous
     # Windows, le dossier de travail restait verrouillé dès qu'un rendu de page échouait.
     with pymupdf.open(str(pdf_path)) as doc:
+        # le lecteur ouvre aussi d'autres formats (pages web, images, livres) : ici, des PDF seulement
+        if not doc.is_pdf:
+            raise ValueError("ce fichier n'est pas un PDF")
+        if len(doc) > PAGES_MAX:
+            raise ValueError(f"ce PDF compte {len(doc)} pages (au plus {PAGES_MAX}) : scannez le dossier en plusieurs fois")
         for idx, page in enumerate(doc):
             num = idx + 1
             if progress:
                 progress(num, len(doc))
             t0 = time.monotonic()
+            # Une page déclarée immense (plusieurs mètres de côté) demanderait des gigaoctets de
+            # mémoire pour une seule image : ce n'est pas un scan, on s'arrête là.
+            if page.rect.width * page.rect.height * scale * scale > PIXELS_MAX:
+                raise ValueError(f"la page {num} de ce PDF est démesurée ({page.rect.width / 72 * 2.54:.0f} × {page.rect.height / 72 * 2.54:.0f} cm) : ce n'est pas un scan")
             img = render_page(page, dpi)
             rotation = 0
             if is_native_text_page(page):

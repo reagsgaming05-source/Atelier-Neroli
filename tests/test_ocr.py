@@ -130,3 +130,28 @@ def test_inclinaison_du_scan_estimee(angle):
 def test_page_droite_nest_pas_tournee():
     assert ocr.estimate_skew(_lignes_de_texte(0)) == 0.0
     assert ocr.estimate_skew(Image.new("RGB", (800, 1000), "white")) == 0.0
+
+
+def test_ni_page_demesuree_ni_dossier_sans_fin_ni_autre_chose_quun_pdf(tmp_path):
+    import pymupdf
+    import pytest
+    from decompte import ocr
+    from decompte.analyse import analyse_pdf
+    # une page de plusieurs mètres : refusée avant d'en faire une image
+    geante = tmp_path / "geante.pdf"
+    doc = pymupdf.open(); doc.new_page(width=14400, height=14400); doc.save(str(geante)); doc.close()
+    with pytest.raises(ValueError, match="démesurée"):
+        analyse_pdf(geante, tmp_path / "p1", "a" * 12, "geante.pdf")
+    # trop de pages
+    longue = tmp_path / "longue.pdf"
+    doc = pymupdf.open()
+    for _ in range(ocr.PAGES_MAX + 1):
+        doc.new_page(width=100, height=100)
+    doc.save(str(longue)); doc.close()
+    with pytest.raises(ValueError, match="pages"):
+        analyse_pdf(longue, tmp_path / "p2", "b" * 12, "longue.pdf")
+    # une page web sous un nom de PDF : le lecteur l'ouvrirait, nous non
+    web = tmp_path / "web.pdf"
+    web.write_text("<html><body><p>" + "mot " * 200 + "</p></body></html>", encoding="utf8")
+    with pytest.raises(Exception):
+        analyse_pdf(web, tmp_path / "p3", "c" * 12, "web.pdf")
