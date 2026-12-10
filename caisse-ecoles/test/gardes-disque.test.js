@@ -63,7 +63,8 @@ test('accepter un dossier proposé : à la demande, adresse en entier, « non »
   assert.equal(a.cleInconnue, true);
   assert.equal(a.rienAAccepter, true, 'sans proposition, la commande ne pose aucune question');
   assert.equal(a.changeNonSuivi, true, 'le réglage commun change : ce PC ne suit pas le nouveau dossier');
-  assert.equal(a.revenuAReaccepter, true, 'un dossier remplacé n\'est plus accepté : s\'il revient, il se redemande');
+  assert.equal(a.rappelleLAncien, true, 'la question rappelle le dossier que ce PC utilisait jusqu\'ici pour cet usage');
+  assert.equal(a.fichierVideNeFaitRienOublier, true, 'un fichier partagé vidé un instant ne retire aucun accord donné sur ce PC');
 });
 
 test('un dossier de scans proposé : sa question dit que les PDF y seront pris ; oublié, il se redemande', () => {
@@ -105,7 +106,7 @@ test('« Ouvrir le dossier » n\'ouvre que des dossiers, et seulement ceux de la
 });
 
 test('un dossier de scans choisi sur ce PC est suivi ; la page peut l\'oublier, jamais en ajouter', () => {
-  assert.deepEqual(r.veille, { listePleine: true, adressePasNette: true, choisiIci: true, pageNAjouteRien: true, pageOublieLeSien: true, celuiDesAutresReste: true, jamaisAfficheIci: true });
+  assert.deepEqual(r.veille, { placeFaite: true, listePleine: true, adressePasNette: true, choisiIci: true, pageNAjouteRien: true, pageOublieLeSien: true, celuiDesAutresReste: true, jamaisAfficheIci: true });
 });
 
 test('joindre à une pièce : un justificatif ou une copie de sécurité, jamais un programme', () => {
@@ -128,7 +129,18 @@ test('le classeur d\'un décompte : un .xlsx ordinaire, dans la caisse ou que ce
   assert.equal(ouvert('g'), false, 'un classeur hors de la caisse, avec le nom de ce poste glissé dans la liste');
   assert.equal(ouvert('h'), false, 'un partage écrit avec des barres à l\'envers');
   assert.equal(ouvert('i'), false, 'une adresse qui remonte hors de la caisse par « .. »');
+  assert.equal(ouvert('j'), true, 'un classeur au nom d\'une personne (Nguyễn, Ștefan), rangé dans la caisse, s\'ouvre');
+  assert.equal(ouvert('k'), false, 'un lien vers un classeur d\'ailleurs n\'est pas un fichier ordinaire');
+  assert.equal(r.rangementAccepteIci, true);
+  assert.equal(ouvert('l'), true, 'le classeur du collègue, rangé dans un dossier accepté sur ce PC, s\'ouvre');
   assert.equal(r.listeAvecDesNuls, true, 'une entrée « null » dans la liste partagée ne fait rien lever');
+});
+
+test('un lien posé à la place d\'un fichier de la caisse n\'est ni lu, ni suivi à l\'écriture', { skip: !(r && r.liens && r.liens.poses) && 'pas de liens symboliques sur ce système' }, () => {
+  assert.equal(r.liens.registre, null, 'un registre qui est un lien vers un fichier d\'ailleurs a été lu');
+  assert.equal(r.liens.reception, null, 'un document en attente qui est un lien a été lu');
+  assert.equal(r.liens.fiche, true, 'la fiche d\'un document en attente a été lue à travers un lien');
+  assert.equal(r.liens.ciblesIntactes, true, 'la copie de la veille ou le fichier de travail ont écrit à travers un lien');
 });
 
 test('la réception : l\'identifiant d\'un document est celui de son dossier, pas celui que sa fiche prétend', () => {

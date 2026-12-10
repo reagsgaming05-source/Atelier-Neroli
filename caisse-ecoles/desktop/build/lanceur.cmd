@@ -106,12 +106,15 @@ rem Sauf, et par leur chemin complet (un nom seul viserait aussi les sous-dossie
 rem  - data\         le profil de ce poste et son journal ;
 rem  - version.txt   noté en dernier, voir plus bas ;
 rem  - donnees.txt, vocabulaire-noms.js : traités à part, voir « reglages ».
-robocopy "!SERVEUR!" "!ICI!" /MIR /XD "!SERVEUR!\data" "!ICI!\data" /XF "!SERVEUR!\version.txt" "!ICI!\version.txt" "!SERVEUR!\donnees.txt" "!ICI!\donnees.txt" "!SERVEUR!\vocabulaire-noms.js" "!ICI!\vocabulaire-noms.js" /R:2 /W:3 /NFL /NDL /NJH /NJS /NP >nul
+rem  - serveur.txt   jamais : ce fichier n'a rien à faire ici (il dirait au programme
+rem                  de prendre un autre dossier pour le serveur) ; retiré s'il y est.
+robocopy "!SERVEUR!" "!ICI!" /MIR /XD "!SERVEUR!\data" "!ICI!\data" /XF "!SERVEUR!\version.txt" "!ICI!\version.txt" "!SERVEUR!\donnees.txt" "!ICI!\donnees.txt" "!SERVEUR!\vocabulaire-noms.js" "!ICI!\vocabulaire-noms.js" "!SERVEUR!\serveur.txt" "!ICI!\serveur.txt" /R:2 /W:3 /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 (
   echo La copie depuis le serveur n'a pas abouti : elle reprendra au prochain lancement.
   ping -n 4 127.0.0.1 >nul
   exit /b 0
 )
+if exist "!ICI!\serveur.txt" del /f /q "!ICI!\serveur.txt" >nul 2>&1
 rem La version n'est notée qu'une fois tout le reste copié : une copie interrompue
 rem est ainsi reprise au lancement suivant, au lieu de passer pour terminée.
 if exist "!SERVEUR!\version.txt" copy /y "!SERVEUR!\version.txt" "!ICI!\version.txt" >nul

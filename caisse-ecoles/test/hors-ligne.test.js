@@ -7,6 +7,7 @@
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
@@ -239,20 +240,91 @@ test('un PDF ne peut rien faire exécuter : chaque ouverture interdit l\'évalua
   assert.ok(ouvertures >= 4, 'ouvertures de PDF introuvables');
 });
 
-test('la page n\'a le droit de joindre que ce poste (politique de contenu), sans eval', () => {
-  const html = lireSource('src', 'index.html');
+test('une fenêtre ne charge par son adresse que les fichiers du programme, aucun autre fichier du disque', () => {
+  const PROG = 'C:\\Users\\x\\AppData\\Local\\ComptaBlonay-programme\\v\\resources\\app.asar';
+  for (const u of ['file:///C:/Users/x/AppData/Local/ComptaBlonay-programme/v/resources/app.asar/shell.html',
+    'file:///C:/Users/x/AppData/Local/ComptaBlonay-programme/v/resources/app.asar/app/Caisse-ecoles.html#x',
+    'file:///c:/users/X/appdata/local/ComptaBlonay-programme/v/resources/app.asar/app/fonts/ibm-plex-sans-latin-wght-normal.woff2',
+    'file:///C:/Users/x/AppData/Local/ComptaBlonay-programme/v/resources/app.asar/app/Caisse%2Decoles.html']) assert.equal(H.fichierDuProgramme(u, PROG, true), true, u);
+  for (const u of ['file:///C:/Users/x/Documents/salaires.txt', 'file:///C:/Windows/win.ini', 'file:///Z:/Direction/RH/x.pdf',
+    'file:///C:/Users/x/AppData/Local/ComptaBlonay-programme/v/resources/app.asar/../../../../../Documents/x.txt',
+    'file:///C:/Users/x/AppData/Local/ComptaBlonay-programme/v/resources/app.asar/%2e%2e/%2e%2e/x.txt',
+    'file:///C:/Users/x/AppData/Local/ComptaBlonay-programme/v/resources/app.asar/%2e%2e%2f%2e%2e%2fx.txt',
+    'file:///C:/Users/x/AppData/Local/ComptaBlonay-programme/v/resources/app.asar%5C..%5C..%5Cx.txt',
+    'file:///C:/Users/x/AppData/Local/ComptaBlonay-programme/v/resources/app.asar-voisin/shell.html',
+    'file:///C:/Users/x/AppData/Local/ComptaBlonay-programme/v/resources/app.asar',
+    'file://serveur/Users/x/AppData/Local/ComptaBlonay-programme/v/resources/app.asar/shell.html',
+    'file:///%E0%A4%A/x', 'http://127.0.0.1/shell.html', 'blob:file:///abc', 'pas une adresse', '', null]) assert.equal(H.fichierDuProgramme(u, PROG, true), false, String(u));
+  assert.equal(H.fichierDuProgramme('file:///opt/compta/desktop/shell.html', '/opt/compta/desktop', false), true);
+  assert.equal(H.fichierDuProgramme('file:///opt/compta/Desktop/shell.html', '/opt/compta/desktop', false), false, 'hors Windows, la casse compte');
+  assert.equal(H.fichierDuProgramme('file:///etc/passwd', '/opt/compta/desktop', false), false);
+  assert.equal(H.fichierDuProgramme('file:///opt/compta/desktop/shell.html', '', false), false, 'sans dossier connu, rien n\'est au programme');
+
+  // la garde de la session : un fichier du programme passe, un autre fichier du disque est refusé
+  // (et noté une seule fois, sans son nom) ; le reste est inchangé
+  const notes = [];
+  const session = { setSpellCheckerEnabled() {}, setSpellCheckerDictionaryDownloadURL() {}, setSpellCheckerLanguages() {} };
+  const refuser = H.couperInternet(session, (l) => notes.push(l), { programme: '/opt/compta/desktop', win: false });
+  assert.equal(refuser({ url: 'file:///opt/compta/desktop/app/Caisse-ecoles.html' }), false);
+  assert.equal(refuser({ url: 'file:///home/x/secret.txt' }), true);
+  assert.equal(refuser({ url: 'file:///home/x/autre.txt' }), true);
+  assert.equal(refuser({ url: 'blob:file:///abc' }), false);
+  assert.equal(refuser({ url: 'http://127.0.0.1:4212/api/x' }), false);
+  assert.equal(refuser({ url: 'https://example.com/' }), true);
+  assert.equal(notes.filter((l) => /fichier du disque/.test(l)).length, 1);
+  assert.ok(notes.every((l) => !/secret|autre\.txt/.test(l)), 'le nom du fichier demandé n\'est pas écrit dans le suivi');
+});
+
+const reglesDe = (html) => {
   const m = /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html);
   assert.ok(m, 'politique de contenu absente');
-  const regles = Object.fromEntries(m[1].split(';').map((r) => r.trim().split(/\s+/)).filter((r) => r[0]).map((r) => [r[0], r.slice(1)]));
+  return Object.fromEntries(m[1].split(';').map((r) => r.trim().split(/\s+/)).filter((r) => r[0]).map((r) => [r[0], r.slice(1)]));
+};
+
+test('la page n\'a le droit de joindre que ce poste (politique de contenu), sans eval', () => {
+  const regles = reglesDe(lireSource('src', 'index.html'));
   assert.deepStrictEqual(regles['default-src'], ["'none'"]);
   assert.ok(!regles['script-src'].includes("'unsafe-eval'"), 'eval autorisé');
+  // la liste des scripts admis est posée par la construction (build.js), à la place de ce repère
+  assert.deepStrictEqual(regles['script-src'], ["'EMPREINTES-DES-SCRIPTS'", "'wasm-unsafe-eval'", 'blob:']);
   for (const [nom, sources] of Object.entries(regles)) {
+    if (nom === 'script-src') continue;
     for (const src of sources) {
       assert.ok(/^'(none|self|unsafe-inline|wasm-unsafe-eval)'$|^(data|blob|about):$|^http:\/\/127\.0\.0\.1:\*$/.test(src), `${nom} : ${src}`);
     }
   }
   assert.deepStrictEqual(regles['form-action'], ["'none'"]);
   assert.deepStrictEqual(regles['base-uri'], ["'none'"]);
+});
+
+test('la page construite n\'exécute que ses propres scripts : chacun a son empreinte, rien d\'autre ne passe', () => {
+  const html = lireSource('dist', 'Caisse-ecoles.html');
+  const scripts = reglesDe(html)['script-src'];
+  // ni « unsafe-inline » (un onerror= ou un javascript: glissé dans un texte affiché s'exécuterait),
+  // ni eval, ni adresse : des empreintes, le moteur wasm de l'OCR, et les workers lancés depuis un blob
+  for (const src of scripts) assert.ok(/^'sha256-[A-Za-z0-9+/]{43}='$|^'wasm-unsafe-eval'$|^blob:$/.test(src), `script-src : ${src}`);
+  const empreintes = new Set(scripts.filter((x) => x.startsWith("'sha256-")));
+  assert.ok(empreintes.size >= 20, `seulement ${empreintes.size} empreintes`);
+  assert.ok(html.indexOf('http-equiv="Content-Security-Policy"') < html.indexOf('<script'), 'la règle doit précéder le premier script');
+  assert.ok(!html.includes('\r'), 'un retour chariot fausserait les empreintes (le navigateur les ramène à \\n)');
+  let executes = 0;
+  for (const m of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+    if (/type="text\/plain"/.test(m[1])) continue; // une donnée (le code d'un worker), pas un script de la page
+    assert.ok(!/\bsrc=/.test(m[1]), 'un script chargé par une adresse');
+    const e = `'sha256-${crypto.createHash('sha256').update(m[2], 'utf8').digest('base64')}'`;
+    assert.ok(empreintes.has(e), `un script de la page n'a pas son empreinte : ${m[2].slice(0, 60).trim()}…`);
+    executes += 1;
+  }
+  assert.equal(executes, empreintes.size, 'une empreinte ne correspond à aucun script de la page');
+  // la page elle-même ne compte sur aucun code dans un attribut (il ne s'exécuterait plus)
+  const gabarit = lireSource('src', 'index.html').replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(!/\son[a-z]+\s*=\s*["']/i.test(gabarit), 'index.html porte du code dans un attribut');
+  assert.ok(!/javascript:/i.test(gabarit), 'index.html porte un lien javascript:');
+  for (const f of fs.readdirSync(path.join(__dirname, '..', 'src')).filter((x) => x.endsWith('.js') && !/^vocabulaire/.test(x))) {
+    const code = lireSource('src', f);
+    assert.ok(!/<[a-z][^<>]*\son(click|change|input|error|load|submit|keydown|keyup|mouseover|focus|blur)\s*=/i.test(code), `${f} écrit du code dans un attribut HTML`);
+    assert.ok(!/href\s*=\s*["']?\s*javascript:/i.test(code), `${f} écrit un lien javascript:`);
+  }
 });
 
 test('journal réseau : une prise UDP qui vise une adresse sans rien envoyer est dite, pas confondue avec une sortie', () => {

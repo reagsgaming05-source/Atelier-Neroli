@@ -314,8 +314,12 @@ function texteAPropos(i) {
  */
 /** L'indice du bouton « Utiliser ce dossier » dans la boîte ci-dessous. */
 const REPONSE_UTILISER = 1;
-function boiteDossierPropose({ libelle, chemin, veille }) {
+function boiteDossierPropose({ libelle, chemin, veille, serveurNouveau, ancien }) {
   const adresse = String(chemin == null ? '' : chemin);
+  // ce qu'une adresse ne dit pas d'elle-même, et qui aide à ne pas se tromper
+  const alertes = [];
+  if (serveurNouveau) alertes.push(`Attention : Compta Blonay n'a encore jamais utilisé ${/^\\\\/.test(String(serveurNouveau)) ? 'le serveur' : 'le disque'} « ${propre(serveurNouveau, 80)} » sur ce PC. Vérifiez son nom lettre par lettre.`);
+  if (ancien && String(ancien).toLowerCase() !== adresse.toLowerCase()) alertes.push(`Jusqu'ici, ce PC utilisait pour cela : ${String(ancien).replace(/[\u0000-\u001f]/g, ' ').slice(0, 260)}`);
   return {
     type: 'question',
     title: APP_TITLE,
@@ -327,6 +331,7 @@ function boiteDossierPropose({ libelle, chemin, veille }) {
     cancelId: 0,
     message: 'Utiliser ce dossier sur ce PC ?',
     detail: `${propre(libelle, 60)} :\n\n${adresse}\n\n`
+      + (alertes.length ? `${alertes.join('\n')}\n\n` : '')
       + (veille
         ? 'Compta Blonay y prendra les PDF que le copieur dépose : ils en seront retirés, lus, puis rangés dans la caisse. '
         : 'Compta Blonay y rangera des scans. ')

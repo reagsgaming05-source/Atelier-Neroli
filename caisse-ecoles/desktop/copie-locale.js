@@ -29,13 +29,29 @@ const fs = (() => { try { return require('original-fs'); } catch (e) { return re
 // Ce qui reste sur le serveur : la caisse et le profil de l'ancienne façon (data), le réglage de
 // l'emplacement des données, l'installation par poste et les zips de mise à jour. La copie les
 // lit sur le serveur, dont elle reçoit le chemin.
-const NE_PAS_COPIER = new Set(['data', 'donnees.txt', 'installation sur plusieurs pc', 'maj']);
+// … et « serveur.txt » : c'est CE programme qui l'écrit dans la copie (demarrage.js). Un fichier de ce
+// nom posé sur le serveur ne doit pas arriver sur les postes : il leur ferait prendre un autre dossier
+// pour « le serveur », et donc une autre caisse.
+const NE_PAS_COPIER = new Set(['data', 'donnees.txt', 'installation sur plusieurs pc', 'maj', 'serveur.txt']);
 const COMPLETE = '.copie-complete';
 const ENV_PARTAGE = 'COMPTA_DOSSIER_PARTAGE';
 /** Dans la copie : le dossier du serveur d'où elle vient, pour qui l'ouvre sans passer par lui. */
 const FICHIER_SERVEUR = 'serveur.txt';
 /** Sous %LOCALAPPDATA% : à part de « ComptaBlonay », le dossier de l'installation par poste. */
 const RACINE = 'ComptaBlonay-programme';
+
+/**
+ * Ce programme est-il la copie que demarrage.js pose sur le poste (…\ComptaBlonay-programme\<version>) ?
+ * Elle seule a un « serveur.txt » digne de foi : partout ailleurs, un fichier de ce nom à côté du
+ * programme n'a pas été écrit par lui.
+ */
+function copieDuPoste(programme, localAppData, win) {
+  if (!programme || !localAppData) return false;
+  const p = win ? path.win32 : path.posix;
+  const norme = (x) => (win ? p.resolve(String(x)).toLowerCase() : p.resolve(String(x)));
+  const racine = norme(p.join(String(localAppData), RACINE));
+  return norme(programme).startsWith(racine + p.sep);
+}
 
 function aCopier(nom) {
   const n = String(nom).toLowerCase();
@@ -148,4 +164,4 @@ function nettoyer(racine, cleGardee) {
   return partis;
 }
 
-module.exports = { NE_PAS_COPIER, COMPLETE, ENV_PARTAGE, FICHIER_SERVEUR, RACINE, aCopier, cheminReseau, lecteurADemander, cleDeVersion, doitCopier, prete, copier, nettoyer };
+module.exports = { NE_PAS_COPIER, COMPLETE, ENV_PARTAGE, FICHIER_SERVEUR, RACINE, copieDuPoste, aCopier, cheminReseau, lecteurADemander, cleDeVersion, doitCopier, prete, copier, nettoyer };

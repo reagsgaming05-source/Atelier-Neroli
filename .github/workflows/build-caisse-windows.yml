@@ -6,8 +6,13 @@ on:
     paths: ["caisse-ecoles/**", ".github/workflows/build-caisse-windows.yml"]
   workflow_dispatch:
 
+# Le jeton de cette chaîne ne peut que LIRE le dépôt. Tout ce qui tourne pendant la construction —
+# les scripts d'installation des dépendances, les tests, Tesseract, l'exécutable de Décompte DGEO —
+# n'a donc aucun moyen d'écrire dans le dépôt ni de remplacer le zip publié. Seule la tâche
+# « publier », tout en bas, reçoit le droit d'écrire, et elle ne fait que déposer le zip déjà
+# construit et vérifié.
 permissions:
-  contents: write
+  contents: read
 
 # Une seule construction à la fois : deux exécutions qui se chevauchent publiaient leur zip sur
 # la même pré-release et la dernière arrivée n'était pas forcément la plus récente.
@@ -18,6 +23,8 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      empreinte: ${{ steps.zip.outputs.empreinte }}
     defaults:
       run:
         working-directory: caisse-ecoles
@@ -26,6 +33,9 @@ jobs:
       # qui prendrait la main sur le dépôt de l'action, un commit non. Pour en changer : remplacer
       # le commit ET la version notée à côté.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # le jeton n'est pas laissé dans le dossier de travail (.git/config), à portée des étapes suivantes
+          persist-credentials: false
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
@@ -49,6 +59,23 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npm run dist:win
+
+      # electron-builder télécharge le moteur (Electron) sans en vérifier l'empreinte. Le paquet npm
+      # « electron », lui, est figé par package-lock.json (avec son intégrité) et porte la liste des
+      # empreintes officielles de chaque zip : le moteur qui vient d'être empaqueté doit y figurer.
+      - name: Le moteur Electron empaqueté est bien celui publié (empreinte)
+        working-directory: caisse-ecoles/desktop
+        shell: pwsh
+        run: |
+          $version = (Get-Content node_modules\electron\package.json -Raw | ConvertFrom-Json).version
+          $nom = "electron-v$version-win32-x64.zip"
+          $attendue = (Get-Content node_modules\electron\checksums.json -Raw | ConvertFrom-Json).$nom
+          if (-not $attendue) { throw "pas d'empreinte connue pour $nom dans node_modules\electron\checksums.json" }
+          $zip = Get-ChildItem .electron-cache -Recurse -Filter $nom -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $zip) { throw "$nom introuvable dans .electron-cache : impossible de vérifier le moteur empaqueté" }
+          $lue = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower()
+          if ($lue -ne $attendue.ToLower()) { throw "Empreinte inattendue pour $nom : $lue (attendue : $attendue). Ne pas publier." }
+          Write-Host "empreinte vérifiée : $nom ($lue)"
 
       - name: Tesseract portable (troisième lecteur) – installateur UB Mannheim (version et empreinte figées) extrait avec 7-Zip, modèles français
         working-directory: caisse-ecoles/desktop
@@ -112,6 +139,16 @@ jobs:
             }
           }
           if (-not $ok) { throw "Décompte DGEO introuvable après 12 tentatives : $url (la construction de sa branche a-t-elle abouti ?)" }
+          # Ce zip vient d'une release que toute construction de l'autre chaîne remplace : sans
+          # contrôle, un fichier changé là-bas entrerait ici sans que personne l'ait décidé. Il n'est
+          # embarqué que s'il est, octet pour octet, celui qui a été retenu (SHA-256, publié par
+          # GitHub sur la page de la release « windows-latest »). APRÈS UNE NOUVELLE VERSION DE
+          # DÉCOMPTE DGEO : remplacer l'empreinte ci-dessous par celle du nouveau zip, dans le même
+          # commit que ce qui la motive — c'est voulu : embarquer une autre version est une décision.
+          $attendue = "ae038531947419a42c884840956b9f79873e219b7d4beb8c3281303274b89045" # zip du 04.12.2026
+          $lue = (Get-FileHash decompte.zip -Algorithm SHA256).Hash.ToLower()
+          if ($lue -ne $attendue) { throw "Empreinte inattendue pour le zip de Décompte DGEO : $lue (attendue : $attendue). Une autre version a été publiée : vérifiez-la, puis inscrivez son empreinte ici." }
+          Write-Host "empreinte vérifiée : decompte.zip"
           Expand-Archive decompte.zip -DestinationPath decompte-extract -Force
           $exe = Get-ChildItem decompte-extract -Recurse -Filter DecompteDGEO.exe | Select-Object -First 1
           if (-not $exe) { throw "DecompteDGEO.exe introuvable dans le zip" }
@@ -462,29 +499,77 @@ jobs:
             Get-Process ComptaBlonay, DecompteDGEO, tesseract -ErrorAction SilentlyContinue | Stop-Process -Force
           }
 
-      - name: Archive zip
+      # Les essais ci-dessus lancent le programme depuis ce dossier : ils y créent des données, un
+      # réglage d'emplacement, un fichier de suivi — et les retirent. S'il en restait (un fichier
+      # verrouillé au moment du ménage), le zip les emporterait, et « recopier le zip par-dessus le
+      # dossier du serveur » écraserait la caisse de l'école. On s'arrête plutôt que de le publier.
+      - name: Rien d'un poste ni d'une caisse dans le dossier à publier
         working-directory: caisse-ecoles/desktop
         shell: pwsh
-        run: Compress-Archive -Path dist\ComptaBlonay -DestinationPath ..\..\ComptaBlonay-windows.zip
+        run: |
+          # un dernier ménage, programmes arrêtés (un fichier encore tenu ouvert ne se retire pas)
+          Get-Process ComptaBlonay, DecompteDGEO, tesseract -ErrorAction SilentlyContinue | Stop-Process -Force
+          foreach ($essai in 1..5) {
+            if (-not (Test-Path dist\ComptaBlonay\data)) { break }
+            Remove-Item dist\ComptaBlonay\data -Recurse -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+          }
+          $interdits = @('data', 'donnees.txt', 'serveur.txt', 'vocabulaire-noms.js', 'caisse', 'Scans', 'Décomptes')
+          $restes = Get-ChildItem dist\ComptaBlonay -Force | Where-Object { $interdits -contains $_.Name -or $_.Name -like '*.log' -or $_.Name -like '*.tmp' }
+          if ($restes) { throw "Restes d'essai dans le dossier à publier : $($restes.Name -join ', ')" }
+          $noms = Get-ChildItem dist\ComptaBlonay -Recurse -Force -File | Where-Object { $_.Name -in @('registre.json', 'caisse.log', 'vocabulaire-noms.js', 'donnees.txt', 'serveur.txt') }
+          if ($noms) { throw "Fichiers de données dans le dossier à publier : $($noms.FullName -join ', ')" }
+          Write-Host "ok - le dossier à publier ne contient que le programme"
+
+      - name: Archive zip
+        id: zip
+        working-directory: caisse-ecoles/desktop
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist\ComptaBlonay -DestinationPath ..\..\ComptaBlonay-windows.zip
+          $empreinte = (Get-FileHash ..\..\ComptaBlonay-windows.zip -Algorithm SHA256).Hash.ToLower()
+          "empreinte=$empreinte" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "zip construit : $empreinte"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ComptaBlonay-windows
           path: ComptaBlonay-windows.zip
 
+  # La publication. Seule cette tâche peut écrire dans le dépôt (pré-release, zip, étiquette) ; elle
+  # ne lance rien d'autre que l'outil « gh » et l'action de publication (figée à un commit) : ni
+  # dépendances, ni tests, ni programme téléchargé. Elle reprend le zip tel que « build » l'a
+  # construit et éprouvé, et vérifie qu'elle tient bien le même (empreinte) avant de le déposer.
+  publier:
+    needs: build
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Reprendre le zip construit par « build »
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTENDUE: ${{ needs.build.outputs.empreinte }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name ComptaBlonay-windows --dir .
+          lue=$(sha256sum ComptaBlonay-windows.zip | cut -d' ' -f1)
+          echo "zip reçu : $lue (construit : $ATTENDUE)"
+          if [ -z "$ATTENDUE" ] || [ "$lue" != "$ATTENDUE" ]; then echo "::error::le zip reçu n'est pas celui que « build » a construit"; exit 1; fi
+
       # L'application s'appelait « Caisse écoles » (release caisse-windows-latest) : cette ancienne
       # release et son tag sont retirés pour qu'il n'y ait qu'une version portable publiée.
       # Publication aussi au lancement manuel (workflow_dispatch) : c'est ainsi qu'on refait le zip
       # après une nouvelle version de Décompte DGEO (release « windows-latest »), sans nouveau commit.
       - name: Retirer l'ancienne release « caisse-windows-latest »
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release delete caisse-windows-latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || echo "ancienne release absente"
 
       - name: Publier la version portable (pré-release « compta-blonay-windows-latest »)
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: compta-blonay-windows-latest
@@ -502,7 +587,6 @@ jobs:
       # fichier AVANT d'envoyer le nouveau : la page de téléchargement restait alors vide. « gh »
       # remplace le fichier en place (--clobber) et réessaie.
       - name: Publier le zip sur la pré-release
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         shell: bash
         working-directory: ${{ github.workspace }}
         env:

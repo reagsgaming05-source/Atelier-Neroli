@@ -3,9 +3,12 @@
 <head>
 <meta charset="utf-8">
 <!-- Rien ne se charge ni ne part hors de ce poste : la page n'accepte que ce qu'elle embarque
-     (scripts, styles et polices en ligne, moteurs en blob:) et le serveur local de Décompte DGEO
-     (127.0.0.1). Vaut aussi pour ce fichier ouvert seul dans un navigateur. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob: http://127.0.0.1:*; font-src data:; connect-src data: blob: http://127.0.0.1:*; frame-src blob: data: about:; object-src blob:; form-action 'none'; base-uri 'none'">
+     (styles et polices en ligne, moteurs en blob:) et le serveur local de Décompte DGEO
+     (127.0.0.1). Vaut aussi pour ce fichier ouvert seul dans un navigateur.
+     Et elle n'exécute que SES scripts : build.js remplace 'EMPREINTES-DES-SCRIPTS' par l'empreinte
+     de chacun. Du code arrivé autrement (un « onerror= » ou un lien « javascript: » glissé dans un
+     texte affiché) n'a pas d'empreinte, et ne s'exécute pas. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-USLidImHl3p+GPN9SDBX/m7mMIzTiQG6MYQBwkBH/54=' 'sha256-E5IO9p8urlz9oibwAPhVIUC5PH0zd2IhmHVlNddem+w=' 'sha256-pc0LmLUPKE1pf7Et+HJbWMAHGUQGEBIRGnIAdgtd4sM=' 'sha256-xNivlCXKH5r9vrm7NvMvsg9xDE0PJpOzNIGi52L1aGo=' 'sha256-82NjmYWe7jKAv9bIpZ1CSv6wmL9UABHXk05oCGM1jbw=' 'sha256-l98rq8g5r95Z9TsRgxWhvWM9V+j/tPfub5wOYPAfQeI=' 'sha256-IrFM/GcGCCIY5TCiKGgoodFiVrc/6gLbrEw134ZnjuQ=' 'sha256-m2tr9e1GrQy1u6aQ4a4hncscM7JUjTSXUGJqNP/OML4=' 'sha256-3PvTNAVqOIiNSzs7svELDkPRFf1fTp8mVNkq8XeQd5M=' 'sha256-mhpht6fTH+PQKmpjHgHUAP93Gaz0LT8qg8r5Wg37Aps=' 'sha256-Y+LV4aohBYa9Yv3D2ctagVZdvRK4/YoiGEvw2I8QwDg=' 'sha256-6NTOYl/nyjBPnCQ/2yA6rBqaMSP+w8ujJCDyOy603is=' 'sha256-EMuToTPSYJrcOL2Y3uB25W4wLP0JmZ0E9xCNj4C15GU=' 'sha256-4gmbCVaWPUuGvdL9+VOutYxDLza1fP88fGKvmBk72+c=' 'sha256-Tf1KeJO9FbresmjvCRXV2XIWrBHTVTRLe5lVqTClDCI=' 'sha256-9ReyE/ce5Q6QAuwR+C3VlRZ+CJ41c/3wW/ZZ6yz3cmk=' 'sha256-qVvKuQ7MzikgJhz2Ldrp6HU7q9DmlG6tIOUAFOlwd1w=' 'sha256-7Z/mmOA62isNkZz0dLDDrS3fG7aTu1lSM4UEosR57C8=' 'sha256-ZNQuFxpO6OwH4F9J6XZQROXxu5OazKrusHdNHVm0yNo=' 'sha256-ESEXcVyQ93Ch/XN8VFLzYwYIC9f6bJbkHm774suG/u8=' 'sha256-pjdm30vJAUwGqtlyD4WE60CPdWn7tfiHYfuQZlT20Sk=' 'sha256-bLBjhuzjRU/SjNArhHF4thRXTdkca2Clg38iWs3G5O0=' 'sha256-X15mn5MUzB6CsOsiX7gy9Tnva8sGEBhCLxgymbtxfg4=' 'sha256-7tfarGgWC+geU27uGVij7xs0G3VMFjlsEpMz9T/Zuew=' 'sha256-zod9GwXnd8GwMFWhGtmhruu/2d0pfztZ5fXQw6PFQ1g=' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob: http://127.0.0.1:*; font-src data:; connect-src data: blob: http://127.0.0.1:*; frame-src blob: data: about:; object-src blob:; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Caisse écoles</title>
 <!-- IBM Plex Sans et IBM Plex Mono (SIL Open Font License 1.1) -->
@@ -6216,6 +6219,12 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
   /** Un horodatage ISO, ou maintenant. */
   const quandIso = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T[0-9:.]{5,12}Z?$/.test(v) ? v : new Date().toISOString());
   const GENRES_FICHIER = ['pdf', 'jpeg', 'png', 'autre'];
+  /**
+   * Un champ de texte tel qu'il entre dans le registre : du texte, de longueur raisonnable. Un
+   * fichier repris, restauré ou abîmé peut porter un nombre, un tableau ou un objet là où l'on
+   * attend un libellé : une seule pièce ainsi faite empêchait d'ouvrir toute l'année.
+   */
+  const texteOk = (v, max) => (typeof v === 'string' ? v : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '')).slice(0, max || 500);
 
   /** Registre vide d'une année. */
   function emptyRegister(annee, opts) {
@@ -6224,12 +6233,12 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
     return {
       version: VERSION,
       annee: y,
-      caisse: opts.caisse || P.DEFAULT_CAISSE,
+      caisse: texteOk(opts.caisse, 40).trim() || P.DEFAULT_CAISSE,
       opening: { date: dateIso(opts.openingDate) || `${y}-01-01`, amount: soldeOk(opts.openingAmount) },
       // Signataires du relevé de caisse. Vides par défaut : le relevé écrit alors « Visa du
       // responsable » / « Visa du boursier », comme le formulaire vierge. Les vrais noms sont
       // saisis dans l'application et restent dans les données locales.
-      visas: { responsable: String(opts.visaResponsable || ''), boursier: String(opts.visaBoursier || '') },
+      visas: { responsable: texteOk(opts.visaResponsable, 120), boursier: texteOk(opts.visaBoursier, 120) },
       pieces: [],
       comptages: [],
       updatedAt: new Date().toISOString(),
@@ -6249,7 +6258,7 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
     sortPieces(reg);
     reg.comptages = (Array.isArray(raw.comptages) ? raw.comptages : []).map((c) => normalizeCount(c)).filter(Boolean);
     sortCounts(reg);
-    reg.updatedAt = raw.updatedAt || reg.updatedAt;
+    reg.updatedAt = quandIso(raw.updatedAt);
     return reg;
   }
 
@@ -6285,17 +6294,17 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
       id: idPropre(p.id),
       no: p.no == null || p.no === '' || !Number.isFinite(Number(p.no)) ? null : Number(p.no),
       date: dateIso(p.date),
-      type: p.type || '',
-      objet: p.objet || 'Autre',
-      classe: p.classe || '',
-      periode: p.periode || '',
-      detail: p.detail || '',
-      personne: p.personne || '',
-      libelle: p.libelle || '',
-      compte: p.compte || '',
+      type: texteOk(p.type, 60),
+      objet: texteOk(p.objet, 60) || 'Autre',
+      classe: texteOk(p.classe, 60),
+      periode: texteOk(p.periode, 60),
+      detail: texteOk(p.detail, 500),
+      personne: texteOk(p.personne, 120),
+      libelle: texteOk(p.libelle, 500),
+      compte: texteOk(p.compte, 40),
       montant,
       sens: p.sens === 'debit' || p.sens === 'credit' ? p.sens : null,
-      justificatifs: Array.isArray(p.justificatifs) ? p.justificatifs.filter((j) => j && j.name).map((j) => ({ name: String(j.name), size: Number(j.size) || 0, kind: GENRES_FICHIER.includes(j.kind) ? j.kind : kindOf(String(j.name)) })) : [],
+      justificatifs: Array.isArray(p.justificatifs) ? p.justificatifs.filter((j) => j && typeof j.name === 'string' && j.name).slice(0, 200).map((j) => ({ name: j.name.slice(0, 200), size: Number(j.size) || 0, kind: GENRES_FICHIER.includes(j.kind) ? j.kind : kindOf(String(j.name)) })) : [],
       // Décompte dont le décompte DGEO reste à établir. Coché sur la fiche, il ne change rien à
       // la comptabilité : il dit seulement dans quel bac le scan signé ira se poser (voir pile.js).
       decompteAFaire: !!p.decompteAFaire,
@@ -6303,13 +6312,13 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
       // sinon c'est l'objet de la pièce qui le dit (pile.js, genreChoisi).
       decompteGenre: p.decompteGenre === 'Camp' || p.decompteGenre === "Course d'école" ? p.decompteGenre : '',
       source: p.source === 'scan' || p.source === 'dgeo' || p.source === 'excel' ? p.source : 'saisie',
-      ref: p.ref ? String(p.ref) : '',
+      ref: texteOk(p.ref, 200),
       // Pièce lue sur un scan : elle entre au journal tout de suite, mais reste marquée tant
       // qu'une personne ne l'a pas regardée. « scanKey » la relie à ce qui a été lu, pour qu'une
       // relecture (fin de l'OCR, correction) la mette à jour au lieu d'en créer une seconde.
-      scanKey: p.scanKey ? String(p.scanKey) : '',
+      scanKey: texteOk(p.scanKey, 300),
       aVerifier: !!p.aVerifier,
-      doutes: Array.isArray(p.doutes) ? p.doutes.map(String).slice(0, 12) : [],
+      doutes: Array.isArray(p.doutes) ? p.doutes.slice(0, 12).map((d) => texteOk(d, 300)).filter(Boolean) : [],
       createdAt: quandIso(p.createdAt),
       updatedAt: quandIso(p.updatedAt),
     };
@@ -7152,6 +7161,7 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
     if (texte == null || String(texte) === attendu) return null;
     const disque = parse(texte);
     if (!disque) return null; // illisible : l'enregistrement le dira, sans rien écraser
+    if (disque.annee !== reg.annee) return null; // le journal d'une autre année, posé là : rien n'en est repris
     const avant = new Set(reg.pieces.map((p) => p.id));
     const f = fusionner(attendu == null ? null : parse(attendu), reg, disque);
     for (const k of Object.keys(f.reg)) reg[k] = f.reg[k];
@@ -7161,9 +7171,13 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
 
   /** Adaptateur fichiers (application fenêtrée) : window.CaisseFiles fourni par le preload. */
   function fileStorage(F) {
+    // Le fichier rangé sous une année est le journal de CETTE année. Un fichier qui en déclare une
+    // autre (copié au mauvais endroit, ou falsifié) n'est pas ouvert : enregistré ensuite, il serait
+    // parti dans l'autre année, en y mêlant ses pièces à celles du vrai journal.
     const charger = async (year) => {
       const t = await F.load(year);
       const lu = readStored(t);
+      if (lu.reg && lu.reg.annee !== Number(year)) return { reg: null, error: `le fichier du journal ${Number(year)} déclare l'année ${lu.reg.annee} : il n'est pas à sa place` };
       noterOrigine(lu.reg, t);
       return lu;
     };
@@ -7195,6 +7209,7 @@ H4sICDRv42QAA2ZyYS50cmFpbmVkZGF0YQDM/YWXJMeVB4wmV2YWM2Mz0zDPaEaaGTFLJskys72217te
           }
           const disque = parse(r.disque);
           if (!disque) throw new Error("le journal enregistré par l'autre poste est illisible : rien n'a été écrit par-dessus");
+          if (disque.annee !== annee) throw new Error(`le fichier du journal ${annee} déclare maintenant l'année ${disque.annee} : rien n'a été écrit par-dessus`);
           const f = fusionner(attendu == null ? null : parse(attendu), reg, disque);
           for (const k of Object.keys(f.reg)) reg[k] = f.reg[k];
           bilan = {
@@ -20733,10 +20748,50 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     page.drawImage(img, { x: (A4[0] - w) / 2, y: A4[1] - m - h, width: w, height: h });
   }
 
+  /**
+   * Une page recopiée d'un PDF reçu emporte ce qu'on y a posé : des zones cliquables (un lien vers
+   * un site, le lancement d'un programme), un script déclenché quand la page s'affiche. Recopiées
+   * dans « Pièces caisse 2026.pdf » ou dans un dossier remis à Décompte DGEO, elles suivraient le
+   * document jusqu'à la personne qui l'ouvre ensuite. On garde ce qui se VOIT (une note, un tampon,
+   * le contenu d'un champ rempli) et on retire ce qui AGIT : les liens et les annotations
+   * multimédia, et toute action attachée à la page ou à ce qui reste.
+   */
+  const ANNOTATIONS_QUI_AGISSENT = ['Link', 'Screen', 'Movie', 'Sound', 'FileAttachment', 'RichMedia', '3D'];
+  function neutraliser(page) {
+    const { PDFName, PDFArray, PDFDict, PDFRef } = PDFLib;
+    const noeud = page.node;
+    const contexte = page.doc.context;
+    const cle = (n) => PDFName.of(n);
+    // retirer une entrée, et l'objet qu'elle désignait : sinon il resterait dans le fichier, hors d'atteinte mais lisible
+    const retirer = (dict, k) => { const v = dict.get(cle(k)); if (v instanceof PDFRef) contexte.delete(v); dict.delete(cle(k)); };
+    for (const k of ['AA', 'A', 'PA']) retirer(noeud, k);
+    if (!noeud.has(cle('Annots'))) return page;
+    try {
+      const annots = noeud.lookup(cle('Annots'), PDFArray);
+      const gardees = [];
+      for (let i = 0; i < annots.size(); i++) {
+        const ref = annots.get(i);
+        const a = annots.lookup(i, PDFDict);
+        const genre = a.get(cle('Subtype'));
+        if (ANNOTATIONS_QUI_AGISSENT.some((g) => genre === cle(g))) {
+          for (const k of ['A', 'AA', 'PA', 'FS']) retirer(a, k);
+          if (ref instanceof PDFRef) contexte.delete(ref);
+          continue;
+        }
+        for (const k of ['A', 'AA', 'PA']) retirer(a, k);
+        gardees.push(ref);
+      }
+      if (gardees.length) noeud.set(cle('Annots'), contexte.obj(gardees)); else noeud.delete(cle('Annots'));
+    } catch (e) {
+      noeud.delete(cle('Annots')); // des annotations qu'on ne sait pas lire : aucune n'est gardée
+    }
+    return page;
+  }
+
   async function addPdfPages(doc, bytes) {
     const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
     const pages = await doc.copyPages(src, src.getPageIndices());
-    for (const p of pages) doc.addPage(p);
+    for (const p of pages) doc.addPage(neutraliser(p));
   }
 
   /**
@@ -21037,7 +21092,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     return { bytes, pages: doc.getPageCount(), total: comptage.total };
   }
 
-  return { buildPdf, buildRecapPdf, buildReleveCaissePdf, recapDescription, drawPiece, fmtCHF, A4, MARQUE, L };
+  return { buildPdf, buildRecapPdf, buildReleveCaissePdf, recapDescription, drawPiece, fmtCHF, A4, MARQUE, L, neutraliser };
 });
 
 </script>
@@ -21052,9 +21107,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
  * (tests) : require avec pdfjs-dist, pdf-lib et l'analyseur.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('pdfjs-dist/legacy/build/pdf.js'), require('pdf-lib'), require('./parser.js'));
-  else root.CaisseDossier = factory(root.pdfjsLib, root.PDFLib, root.CaisseParser);
-})(typeof self !== 'undefined' ? self : this, function (pdfjsLib, PDFLib, P) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('pdfjs-dist/legacy/build/pdf.js'), require('pdf-lib'), require('./parser.js'), require('./pdfpiece.js'));
+  else root.CaisseDossier = factory(root.pdfjsLib, root.PDFLib, root.CaisseParser, root.CaissePdf);
+})(typeof self !== 'undefined' ? self : this, function (pdfjsLib, PDFLib, P, Pdf) {
   'use strict';
 
   const { PDFDocument } = PDFLib;
@@ -21138,7 +21193,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     const out = await PDFDocument.create();
     const keep = pages.map((p) => p.index).filter((i) => !removed.includes(i));
     const copied = await out.copyPages(src, keep);
-    copied.forEach((p) => out.addPage(p));
+    // sans les liens ni les actions que le PDF reçu portait (pdfpiece.js, neutraliser)
+    copied.forEach((p) => out.addPage(Pdf.neutraliser(p)));
     const outBytes = await out.save();
     return { bytes: outBytes, removed: removed.map((i) => i + 1), total, reason, supposee };
   }
@@ -22381,7 +22437,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     const last = loadLastBalance();
     if (!last) { els.openingHint.textContent = ''; return; }
     els.openingHint.innerHTML = `Dernier fichier généré : solde final <b>${fmtCHF(last.amount)}</b>` +
-      (last.date ? ` au ${P.isoToDisplay(last.date)}` : '') +
+      (/^\d{4}-\d{2}-\d{2}$/.test(String(last.date || '')) ? ` au ${P.isoToDisplay(last.date)}` : '') +
       ` <button type="button" class="small" id="btnUseLast">Reprendre comme solde à nouveau</button>`;
     const b = $('btnUseLast');
     if (b) b.addEventListener('click', () => {
@@ -22580,8 +22636,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       const totals = X.computeTotals(data.opening, data.entries);
       els.existingInfo.innerHTML =
         `<b>${escapeHtml(file.name)}</b> – feuille « ${escapeHtml(data.sheetName)} » : <b>${data.entries.length}</b> écriture(s), ` +
-        `solde à nouveau <b>${fmtCHF(data.opening.amount)}</b>` + (data.opening.date ? ` au ${P.isoToDisplay(data.opening.date)}` : '') +
-        (last ? `, dernière pièce n° <b>${escapeHtml(last.no)}</b>` + (last.date ? ` du ${P.isoToDisplay(last.date)}` : '') : '') +
+        `solde à nouveau <b>${fmtCHF(data.opening.amount)}</b>` + (data.opening.date ? ` au ${escapeHtml(P.isoToDisplay(data.opening.date))}` : '') +
+        (last ? `, dernière pièce n° <b>${escapeHtml(last.no)}</b>` + (last.date ? ` du ${escapeHtml(P.isoToDisplay(last.date))}` : '') : '') +
         `, solde actuel <b>${fmtCHF(totals.end)}</b>.` +
         (window.CaisseSaisie && window.CaisseSaisie.importWorkbook ? ` <button type="button" class="small" data-act="toRegistre" title="Année commencée à l'ancienne : ses écritures entrent dans le journal de l'année (Saisie des pièces), rien n'est compté deux fois">Reprendre ces écritures dans le journal de l'année</button>` : '');
       state.existing.buffer = buf;
@@ -24789,7 +24845,21 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     try { formOn = localStorage.getItem('caisse.dgeoForm') !== '0'; } catch (e) { /* ignore */ }
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const chf = (n) => (n == null ? '–' : (Number(n) || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, "'"));
-    const formPagesOf = (d) => { const f = (d.pages || []).filter((p) => p.kind === 'form'); return f.length ? f : (d.pages || []).slice(0, 1); };
+    // L'image d'une page est servie par Décompte DGEO, sur ce PC. Son adresse est refaite ici à partir
+    // de ce qu'elle doit être — « /api/pages/<dossier>/<n° de page> » sur le serveur local que le
+    // programme nous indique — et rien d'autre : la liste des dossiers est un fichier des données
+    // partagées, et une adresse qu'on y aurait écrite ferait demander autre chose à ce serveur.
+    const adressePage = (d, p) => {
+      const base = String((d && d.base) || '');
+      const url = String((p && p.url) || '');
+      if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/?$/.test(base) || !/^\/api\/pages\/[A-Za-z0-9_-]{1,64}\/\d{1,5}$/.test(url)) return '';
+      return base.replace(/\/$/, '') + url;
+    };
+    const formPagesOf = (d) => {
+      const toutes = (Array.isArray(d.pages) ? d.pages : []).filter((p) => p && typeof p === 'object' && adressePage(d, p));
+      const f = toutes.filter((p) => p.kind === 'form');
+      return f.length ? f : toutes.slice(0, 1);
+    };
     function renderForm() {
       if (!formPane) return;
       const d = dossiers.list.find((x) => x.id === dossiers.current) || dossiers.list[0] || null;
@@ -24802,12 +24872,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       formSelect.innerHTML = dossiers.list.map((x) => `<option value="${esc(x.id)}"${x.id === d.id ? ' selected' : ''}>${esc(x.filename || x.id)}</option>`).join('');
       formSelect.classList.toggle('hidden', dossiers.list.length < 2);
       const pages = formPagesOf(d);
-      const hasForm = (d.pages || []).some((p) => p.kind === 'form');
+      const hasForm = pages.some((p) => p.kind === 'form');
       // le volet se redessine à chaque enregistrement du décompte : les images ne sont refaites
       // que pour un autre dossier (sinon le volet sautait pendant qu'on le lit)
       const clePages = `${d.base || ''}|${pages.map((p) => p.url).join('|')}|${hasForm}`;
       if (formPages.dataset.cle !== clePages) formPages.innerHTML = pages.length
-        ? pages.map((p) => `<img src="${esc((d.base || '') + String(p.url || '').replace(/^\//, ''))}" alt="Page ${esc(p.number)}" data-page="${esc(p.number)}" title="Cliquer pour agrandir">`).join('') +
+        ? pages.map((p) => `<img src="${esc(adressePage(d, p))}" alt="Page ${esc(p.number)}" data-page="${esc(p.number)}" title="Cliquer pour agrandir">`).join('') +
           `<div class="legend">${hasForm ? `Page${pages.length > 1 ? 's' : ''} ${esc(pages.map((p) => p.number).join(', '))} du dossier (formulaire reconnu par Décompte DGEO)` : 'Première page du dossier (formulaire non reconnu par Décompte DGEO : vérifiez).'}</div>`
         : '<div class="empty">Aucune page dans ce dossier.</div>';
       formPages.dataset.cle = clePages;
@@ -26932,10 +27002,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     const c = lireJson(cleCopie(annee));
     const lignes = [];
     lignes.push(s
-      ? `Dernière sauvegarde de ${annee} faite sur ce poste : le ${quandLisible(s.quand)} (${plur(s.pieces || 0, 'pièce')}${s.justificatifs ? `, ${plur(s.justificatifs, 'justificatif')}` : ''}).` +
-        (state.reg.pieces.length !== s.pieces ? ` <b>Depuis : ${plur(state.reg.pieces.length, 'pièce')} dans le journal</b> — pensez à en refaire une.` : '')
+      ? `Dernière sauvegarde de ${annee} faite sur ce poste : le ${quandLisible(s.quand)} (${plur(Number(s.pieces) || 0, 'pièce')}${Number(s.justificatifs) > 0 ? `, ${plur(Number(s.justificatifs), 'justificatif')}` : ''}).` +
+        (state.reg.pieces.length !== Number(s.pieces) ? ` <b>Depuis : ${plur(state.reg.pieces.length, 'pièce')} dans le journal</b> — pensez à en refaire une.` : '')
       : `<b>Aucune sauvegarde de ${annee} faite sur ce poste.</b>`);
-    if (c) lignes.push(`Copie de sécurité du journal ${annee} gardée avant la restauration du ${quandLisible(c.quand)} (${plur(c.pieces || 0, 'pièce')}) : <button type="button" class="small" data-annuler-restauration="${annee}">Remettre ce journal</button>`);
+    if (c) lignes.push(`Copie de sécurité du journal ${annee} gardée avant la restauration du ${quandLisible(c.quand)} (${plur(Number(c.pieces) || 0, 'pièce')}) : <button type="button" class="small" data-annuler-restauration="${Number(annee)}">Remettre ce journal</button>`);
     box.innerHTML = lignes.map((l) => `<div>${l}</div>`).join('');
   }
 
@@ -28782,6 +28852,63 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   const choixDe = (d, piece) => (etat.choix.has(d.id) ? etat.choix.get(d.id) : L.choixParDefaut(piece || d.piece));
   const GENRES = ['Camp', "Course d'école"];
 
+  /* ---------------- Le journal fait foi, pas la fiche d'un document en attente ---------------- */
+
+  /** Les états qu'un document en attente peut avoir. Tout autre vaut « sans code ». */
+  const ETATS = ['trouvee', 'doublon', 'inconnue', 'code-illisible', 'sans-marque'];
+  const marqueOk = (m) => !!m && typeof m === 'object' && Number.isInteger(m.annee) && typeof m.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(m.id);
+  // un journal qui n'est pas celui de l'année ouverte : relu, puis gardé quelques secondes (la
+  // liste se rafraîchit toutes les cinq secondes — pas une lecture du serveur à chaque fois)
+  const journaux = new Map();
+  async function journalDe(annee, frais) {
+    const ouvert = registreOuvert();
+    if (ouvert && ouvert.annee === annee) return ouvert;
+    const garde = journaux.get(annee);
+    if (!frais && garde && Date.now() - garde.quand < 15000) return garde.reg;
+    const storage = R.storage();
+    let reg = null;
+    if (storage) { try { reg = await storage.load(annee); } catch (e) { reg = null; } }
+    journaux.set(annee, { reg, quand: Date.now() });
+    return reg;
+  }
+  /**
+   * La pièce qu'une marque désigne, telle qu'elle est DANS LE JOURNAL. Rend { piece } (null si elle
+   * n'y est pas), ou null si le journal de cette année manque. `frais` : relire le journal maintenant.
+   */
+  async function pieceDuJournal(marque, frais) {
+    if (!marqueOk(marque)) return null;
+    const reg = await journalDe(marque.annee, frais);
+    if (!reg) return null;
+    return { piece: (reg.pieces || []).find((p) => p.id === marque.id) || null };
+  }
+  /**
+   * Un document en attente tel qu'il sera montré. Sa fiche (fiche.json, dans les données partagées)
+   * garde une copie de la pièce prise à l'arrivée du scan : n°, libellé, montant. Cette copie peut
+   * avoir vieilli — pièce renumérotée, corrigée ou supprimée depuis — ou avoir été modifiée par
+   * quelqu'un sur le partage. Or « Joindre » range le scan sous la pièce que la MARQUE désigne :
+   * l'écran affichait le n° 12 et le scan partait sous le n° 7. On montre donc la pièce du journal,
+   * et un document dont la pièce n'y est plus redevient « pièce introuvable ».
+   */
+  async function auClair(d) {
+    const v = Object.assign({}, d);
+    v.etat = ETATS.includes(d.etat) ? d.etat : 'sans-marque';
+    v.pages = Math.max(1, Math.floor(Number(d.pages)) || 1);
+    v.marque = marqueOk(d.marque) ? { annee: d.marque.annee, id: d.marque.id } : null;
+    v.piece = null;
+    v.registreAbsent = d.registreAbsent === true;
+    if (v.etat === 'trouvee' || v.etat === 'doublon') {
+      const vu = await pieceDuJournal(v.marque);
+      if (!v.marque) v.etat = 'sans-marque';
+      else if (!vu) { v.etat = 'inconnue'; v.registreAbsent = true; }
+      else if (!vu.piece) { v.etat = 'inconnue'; v.registreAbsent = false; }
+      else {
+        const p = vu.piece;
+        v.piece = { no: p.no, date: p.date, libelle: p.libelle, montant: p.montant, compte: p.compte, type: p.type, objet: p.objet, decompteAFaire: !!p.decompteAFaire, decompteGenre: p.decompteGenre || '' };
+      }
+    } else if (v.etat !== 'inconnue') v.marque = null;
+    return v;
+  }
+
   /* ---------------- Lire une pile ---------------- */
 
   /**
@@ -28829,7 +28956,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     const src = await PDFLib.PDFDocument.load(octets, { ignoreEncryption: true });
     const out = await PDFLib.PDFDocument.create();
     const copiees = await out.copyPages(src, pages);
-    for (const p of copiees) out.addPage(p);
+    // sans les liens ni les actions que le scan portait (pdfpiece.js, neutraliser)
+    for (const p of copiees) out.addPage(window.CaissePdf.neutraliser(p));
     return out.save();
   }
 
@@ -28935,7 +29063,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (Sa && Sa.state && Sa.state.reg && Sa.state.reg.annee === annee) {
       try { await Sa.openYear(annee); } catch (e) { /* l'affichage suivra */ }
     }
-    return { ok: true, nom: saved.name, range };
+    return { ok: true, nom: saved.name, range, no: piece.no };
   }
 
   /* ---------------- Ce que le processus principal nous confie ---------------- */
@@ -28965,10 +29093,15 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     for (const doc of documents) {
       // « Joindre tout seul » ne vaut que pour ce qui ne laisse aucun doute : une marque
       // lisible, une pièce trouvée, et pas un second exemplaire.
+      // Et jamais pour REMPLACER : une pièce qui a déjà son scan signé attend qu'une personne décide,
+      // comme elle le fait pour « Joindre à la pièce » (une question) et « Joindre tout » (laissée de côté).
       if (auto && doc.etat === 'trouvee') {
-        const r = await joindre(Object.assign({}, doc, { genre: L.choixParDefaut(doc.piece) }));
-        if (r.ok) { ranges += 1; continue; }
-        doc.echec = r.raison;
+        if (await scanDejaJoint(doc.marque)) doc.echec = 'la pièce a déjà un scan signé — à remplacer vous-même si celui-ci est le bon';
+        else {
+          const r = await joindre(Object.assign({}, doc, { genre: L.choixParDefaut(doc.piece) }));
+          if (r.ok) { ranges += 1; continue; }
+          doc.echec = r.raison;
+        }
       }
       await deposer(doc);
     }
@@ -29063,13 +29196,27 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   /** Nombre de petites vignettes de pages en plus de la première. */
   const PAGES_VUES = 5;
 
+  /**
+   * L'étiquette d'un document. La table n'est lue que par ses propres clés : « constructor » ou
+   * « __proto__ », écrits dans une fiche, désignaient autre chose qu'une étiquette — et ce qui en
+   * sortait était écrit tel quel dans la page. La classe est l'une des deux connues, rien d'autre.
+   */
+  function etiquetteDe(d) {
+    const f = Object.prototype.hasOwnProperty.call(ETIQUETTE, d.etat) ? ETIQUETTE[d.etat] : ETIQUETTE['sans-marque'];
+    const e = f(d) || {};
+    return { texte: String(e.texte == null ? '' : e.texte), classe: e.classe === 'ok' ? 'ok' : 'warn' };
+  }
+
   function ligne(d) {
-    const e = (ETIQUETTE[d.etat] || ETIQUETTE['sans-marque'])(d);
+    const e = etiquetteDe(d);
     const p = d.piece;
     const id = escapeHtml(d.id);
     const annee = escapeHtml((d.marque && d.marque.annee) || '?');
+    // une pièce d'un autre journal que celui qui est ouvert : on le dit, le n° seul tromperait
+    const ouvert = registreOuvert();
+    const ailleurs = p && d.marque && ouvert && ouvert.annee !== d.marque.annee ? ` <span class="legend">(journal ${annee})</span>` : '';
     const quoi = p
-      ? `<b>n° ${escapeHtml(p.no)}</b> · ${escapeHtml(p.libelle || '')} · ${escapeHtml(fmtCHF(p.montant))}`
+      ? `<b>n° ${escapeHtml(p.no)}</b>${ailleurs} · ${escapeHtml(p.libelle || '')} · ${escapeHtml(fmtCHF(p.montant))}`
       : '<i>aucune pièce désignée</i>';
     // Ce qu'il faut faire, et pas seulement pourquoi.
     const detail = d.etat === 'sans-marque'
@@ -29143,6 +29290,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   async function rafraichirUneFois() {
     let liste = [];
     try { liste = await S.liste(); } catch (e) { liste = []; }
+    if (!Array.isArray(liste)) liste = [];
+    const clairs = [];
+    for (const d of liste) { if (d && typeof d === 'object' && typeof d.id === 'string') clairs.push(await auClair(d)); }
+    liste = clairs;
     liste.sort((a, b) => String(a.recuLe || '').localeCompare(String(b.recuLe || '')) || String(a.rang).localeCompare(String(b.rang)));
     etat.documents = liste;
     const compteur = $('receptionCompte');
@@ -29165,7 +29316,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     }
     // La liste n'est refaite que si elle a changé : refaite toutes les cinq secondes, elle remettait
     // à zéro le défilement et les listes ouvertes, et redessinait tout pour rien.
-    const signature = JSON.stringify([registreOuvert() ? registreOuvert().annee : null, liste.map((d) => [d.id, d.etat, d.pages, d.piece && d.piece.no, d.echec])]);
+    const signature = JSON.stringify([registreOuvert() ? registreOuvert().annee : null, liste.map((d) => [d.id, d.etat, d.pages, d.piece && [d.piece.no, d.piece.libelle, d.piece.montant], d.marque && d.marque.annee, d.echec])]);
     if (signature !== etat.signature || !hote.firstChild) {
       etat.signature = signature;
       hote.innerHTML = liste.length
@@ -29293,7 +29444,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       const ou = r.range && !r.range.echec
         ? ` Posé aussi dans « ${r.range.dossier} ».`
         : (r.range && r.range.echec ? ` Non posé dans ${r.range.dossier} : ${r.range.echec}` : '');
-      majBandeau(`Pièce n° ${piece && piece.no != null ? piece.no : ''} : le scan signé est joint à la ligne du journal.${ou}`, r.range && r.range.echec ? 'warn' : 'ok');
+      // le n° est celui de la pièce où le scan vient d'être rangé (rendu par joindre), pas un n° qu'on nous aurait donné
+      majBandeau(`Pièce n° ${r.no != null ? r.no : ''} : le scan signé est joint à la ligne du journal.${ou}`, r.range && r.range.echec ? 'warn' : 'ok');
       await rafraichir();
     }
     return r;
@@ -29302,10 +29454,32 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   async function valider(id) {
     const d = etat.documents.find((x) => x.id === id);
     if (!d) return;
+    const piece = await pieceEncoreLa(d);
+    if (!piece) return;
     const deja = await scanDejaJoint(d.marque);
-    if (deja && !window.confirm(`La pièce n° ${d.piece ? d.piece.no : '?'} a déjà un scan signé${deja.pages ? ` (${plur(deja.pages, 'page')})` : ''}.\n\n` +
+    if (deja && !window.confirm(`La pièce n° ${piece.no} du journal ${d.marque.annee} a déjà un scan signé${deja.pages ? ` (${plur(deja.pages, 'page')})` : ''}.\n\n` +
       `Le remplacer par celui-ci (${plur(Number(d.pages) || 1, 'page')}) ? L'ancien scan sera retiré de la pièce.`)) return;
-    await joindreEtRetirer(d, d.marque, d.piece);
+    await joindreEtRetirer(d, d.marque, piece);
+  }
+
+  /**
+   * Au moment d'agir : la pièce que le document désigne, relue dans le journal. Elle doit être
+   * celle que l'écran montre — même n° — sinon on ne joint rien : on redessine, et la personne décide
+   * sur ce qui est vrai maintenant. Rend la pièce du journal, ou null (et dit pourquoi, sauf `muet`).
+   */
+  async function pieceEncoreLa(d, muet) {
+    const vu = await pieceDuJournal(d.marque, true);
+    const piece = vu && vu.piece;
+    const pareil = !!piece && !!d.piece && piece.no === d.piece.no;
+    if (pareil) return piece;
+    if (!muet) {
+      majBandeau(!piece
+        ? 'La pièce que ce document désigne n\'est plus dans le journal : rien n\'a été joint.'
+        : `La pièce que ce document désigne porte maintenant le n° ${piece.no} : rien n'a été joint, vérifiez la ligne et recommencez.`, 'warn');
+      etat.signature = '';
+      await rafraichir();
+    }
+    return null;
   }
 
   /** « Joindre les N pièces reconnues » : celles qui n'ont pas encore de scan signé. */
@@ -29317,10 +29491,13 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       'Une pièce qui a déjà un scan signé est laissée de côté : elle se remplace une par une.')) return;
     let joints = 0; const laisses = []; const echecs = [];
     for (const d of trouvees) {
-      if (await scanDejaJoint(d.marque)) { laisses.push(d.piece ? d.piece.no : '?'); continue; }
-      const r = await joindreEtRetirer(d, d.marque, d.piece, true);
-      if (r.ok) joints += 1; else echecs.push(`n° ${d.piece ? d.piece.no : '?'} (${r.raison})`);
+      const piece = await pieceEncoreLa(d, true);
+      if (!piece) { echecs.push(`n° ${d.piece ? d.piece.no : '?'} (la pièce a changé dans le journal : à regarder)`); continue; }
+      if (await scanDejaJoint(d.marque)) { laisses.push(piece.no); continue; }
+      const r = await joindreEtRetirer(d, d.marque, piece, true);
+      if (r.ok) joints += 1; else echecs.push(`n° ${piece.no} (${r.raison})`);
     }
+    etat.signature = '';
     majBandeau(`${plur(joints, 'scan signé joint', 'scans signés joints')} à leur pièce.` +
       (laisses.length ? ` Déjà signées, laissées de côté : n° ${laisses.join(', ')}.` : '') +
       (echecs.length ? ` Non joints : ${echecs.join(' ; ')}.` : ''), echecs.length ? 'warn' : 'ok');

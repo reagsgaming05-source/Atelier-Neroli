@@ -17,7 +17,10 @@ const profil = path.join(base, 'profil du poste'); // %LOCALAPPDATA% : propre à
 const donnees = path.join(base, 'partage', 'data'); // le dossier des données, « sur le serveur »
 const ailleurs = path.join(base, 'AILLEURS'); // tout ce qui n'est pas la caisse
 const accepte = path.join(base, 'accepte sur ce PC'); // un dossier choisi ici, dans la fenêtre de Windows
-for (const d of [profil, donnees, ailleurs, accepte]) fs.mkdirSync(d, { recursive: true });
+// (« ailleurs » finit par être accepté sur ce PC au fil de l'essai, et un accord ne tombe que si ce
+// PC l'oublie : pour ce qui doit rester étranger jusqu'au bout, un dossier que personne n'accepte)
+const etranger = path.join(base, 'JAMAIS ACCEPTE');
+for (const d of [profil, donnees, ailleurs, accepte, etranger]) fs.mkdirSync(d, { recursive: true });
 process.env.COMPTA_DONNEES = donnees;
 process.env.LOCALAPPDATA = path.join(base, 'propre au poste'); // le fichier « ce que ce PC a accepté » : jamais dans le vrai profil
 
@@ -121,7 +124,7 @@ const PDF = Buffer.from('%PDF-1.4 essai');
     refus: refus.accepte === false && dedans(apresRefus.chemin) && apresRefus.propose === ailleurs,
     accord: accord.accepte === true && apresAccord.chemin === ailleurs && apresAccord.choisi === true && !apresAccord.propose,
     uneQuestionParDemande: boites.length - avantBoites === 2,
-    adresseEnEntier: String(question.detail || '').includes(ailleurs),
+    adresseEnEntier: String(question.detail || '').includes(`\n\n${ailleurs}\n\n`),
     nonParDefaut: Array.isArray(question.buttons) && /^Ne pas/.test(question.buttons[question.defaultId]) && question.cancelId === question.defaultId && question.defaultId === 0,
     // accepté pour RANGER la caisse : pas pour y lire des scans
     pasPourLaVeille: (await veilleSuivie()).length === 0,
@@ -131,11 +134,18 @@ const PDF = Buffer.from('%PDF-1.4 essai');
   // le réglage commun change (un autre poste, ou quelqu'un dans le fichier) : ce PC ne suit pas
   partage({ rangement: { caisseCommune: accepte }, scanDossiers: [{ chemin: ailleurs }] });
   const change = await caisseCommune();
-  // … et s'il revient à l'ancien dossier, il est de nouveau à accepter
+  // … la question, si on la pose alors, rappelle le dossier que ce PC utilisait jusqu'ici
+  reponse = NON; await appeler('rangement:accepter', 'caisseCommune', 2026);
+  const questionChange = boites[boites.length - 1] || {};
+  // … et s'il revient au dossier que ce PC avait accepté, ce PC le suit de nouveau : rien de ce
+  // qu'on écrit dans le fichier partagé ne retire un accord donné ici
+  partage({});
+  await caisseCommune();
   partage({ rangement: { caisseCommune: ailleurs }, scanDossiers: [{ chemin: ailleurs }] });
   const revenu = await caisseCommune();
   r.accepter.changeNonSuivi = dedans(change.chemin) && change.propose === accepte;
-  r.accepter.revenuAReaccepter = dedans(revenu.chemin) && revenu.propose === ailleurs;
+  r.accepter.rappelleLAncien = String(questionChange.detail || '').includes(`Jusqu'ici, ce PC utilisait pour cela : ${ailleurs}`);
+  r.accepter.fichierVideNeFaitRienOublier = revenu.chemin === ailleurs && revenu.choisi === true;
 
   // la veille : même règle, avec sa propre question (les PDF y seront PRIS)
   reponse = NON;
@@ -242,32 +252,40 @@ const PDF = Buffer.from('%PDF-1.4 essai');
 
   // ---- 6. un dossier choisi ICI est suivi, et la page peut l'oublier (mais rien ajouter)
   const scans = path.join(accepte, 'Scans du copieur'); fs.mkdirSync(scans);
-  // un autre poste a ajouté « ailleurs » à la liste commune : ce PC ne le surveille pas
-  const communs = JSON.parse(fs.readFileSync(reglages, 'utf8')); communs.scanDossiers = [{ chemin: ailleurs }]; partage(communs);
+  // un autre poste a ajouté un dossier à la liste commune : ce PC ne le surveille pas
+  const communs = JSON.parse(fs.readFileSync(reglages, 'utf8')); communs.scanDossiers = [{ chemin: etranger }]; partage(communs);
   choixDeDossier = scans; const choisi = await appeler('scan:choisir-dossier'); choixDeDossier = null;
   const apresChoix = ((await appeler('scan:etat')).dossiers || []).map((d) => d.chemin);
-  await appeler('scan:regler', { scanDossiers: [{ chemin: scans }, { chemin: ailleurs }, { chemin: '/etc' }] });
+  await appeler('scan:regler', { scanDossiers: [{ chemin: scans }, { chemin: etranger }, { chemin: '/etc' }] });
   const apresAjout = JSON.parse(fs.readFileSync(reglages, 'utf8')).scanDossiers.map((d) => d.chemin);
   const suivisApresAjout = ((await appeler('scan:etat')).dossiers || []).map((d) => d.chemin);
   await appeler('scan:regler', { scanDossiers: [] });
   const apresOubli = JSON.parse(fs.readFileSync(reglages, 'utf8')).scanDossiers.map((d) => d.chemin);
-  // la liste commune pleine : choisir un dossier de plus est refusé, pas accepté en silence
+  // la liste commune pleine de propositions que ce PC ne suit pas : choisir un vrai dossier fait de
+  // la place (dix adresses écrites dans le fichier partagé ne bloquent personne)
   const plein = JSON.parse(fs.readFileSync(reglages, 'utf8'));
-  plein.scanDossiers = Array.from({ length: 10 }, (_, i) => ({ chemin: path.join(ailleurs, `autre poste ${i}`) })); partage(plein);
+  plein.scanDossiers = Array.from({ length: 10 }, (_, i) => ({ chemin: path.join(etranger, `autre poste ${i}`) })); partage(plein);
   const unDePlus = path.join(accepte, 'Un de plus'); fs.mkdirSync(unDePlus);
-  choixDeDossier = unDePlus; const refusPlein = await appeler('scan:choisir-dossier'); choixDeDossier = null;
+  choixDeDossier = unDePlus; const choixPlein = await appeler('scan:choisir-dossier'); choixDeDossier = null;
+  const apresPlein = await appeler('scan:etat');
+  const listeApresPlein = JSON.parse(fs.readFileSync(reglages, 'utf8')).scanDossiers;
+  // … et pleine de dossiers que ce PC surveille vraiment : c'est dit, rien n'est ajouté en silence
+  for (let i = 0; i < 12; i++) { const d = path.join(accepte, `Scans ${i}`); fs.mkdirSync(d); choixDeDossier = d; await appeler('scan:choisir-dossier'); }
+  const onzieme = path.join(accepte, 'Le onzième'); fs.mkdirSync(onzieme);
+  choixDeDossier = onzieme; const refusPlein = await appeler('scan:choisir-dossier'); choixDeDossier = null;
   const suivisPlein = ((await appeler('scan:etat')).dossiers || []).map((d) => d.chemin);
   // une adresse que la fenêtre de Windows peut rendre mais qui n'est pas nette : refusée, et dite
   choixDeDossier = `${unDePlus}\u00a0`; const refusPasNet = await appeler('scan:choisir-dossier'); choixDeDossier = null;
-  partage({ scanDossiers: [{ chemin: ailleurs }] });
+  partage({ scanDossiers: [{ chemin: etranger }] });
   r.veille = {
-    listePleine: /^REFUS: .*oubliez-en un/.test(String(refusPlein)) && !suivisPlein.includes(unDePlus),
+    placeFaite: choixPlein === unDePlus && (apresPlein.dossiers || []).some((d) => d.chemin === unDePlus) && listeApresPlein.length === 10,
+    listePleine: /^REFUS: .*surveille déjà 10/.test(String(refusPlein)) && !suivisPlein.includes(onzieme) && suivisPlein.length === 10,
     adressePasNette: /^REFUS: .*ne peut pas être retenu/.test(String(refusPasNet)),
     choisiIci: choisi === scans && apresChoix.includes(scans),
-    pageNAjouteRien: !apresAjout.includes('/etc') && apresAjout.filter((c) => c === ailleurs).length === 1 && !suivisApresAjout.includes(ailleurs),
+    pageNAjouteRien: !apresAjout.includes('/etc') && apresAjout.filter((c) => c === etranger).length === 1 && !suivisApresAjout.includes(etranger),
     pageOublieLeSien: !apresOubli.includes(scans),
-    celuiDesAutresReste: apresOubli.includes(ailleurs),
-    jamaisAfficheIci: !apresChoix.includes(ailleurs),
+    celuiDesAutresReste: apresOubli.includes(etranger),
+    jamaisAfficheIci: !apresChoix.includes(etranger),
   };
 
   // ---- 7. joindre à une pièce : un justificatif, jamais un programme ; jamais par-dessus
@@ -281,25 +299,63 @@ const PDF = Buffer.from('%PDF-1.4 essai');
   r.joindre.copieDeSecurite = (await appeler('files:attach', 2026, 'copies-de-securite', 'Registre caisse 2026 avant restauration du 10.12.2026 08h00.json', Buffer.from('{}'))).name;
 
   // ---- 8. le classeur d'un décompte : un .xlsx connu de ce PC, rien d'autre
+  partage({ rangement: { caisseCommune: ailleurs } }); // le dossier que ce PC a accepté plus haut pour ranger la caisse
   const liste = path.join(donnees, 'caisse', 'decomptes-dgeo.json');
-  fs.writeFileSync(path.join(ailleurs, 'macro.xlsm'), 'x'); fs.writeFileSync(path.join(ailleurs, 'ailleurs.xlsx'), 'x');
+  fs.writeFileSync(path.join(etranger, 'macro.xlsm'), 'x'); fs.writeFileSync(path.join(etranger, 'ailleurs.xlsx'), 'x');
   fs.writeFileSync(path.join(donnees, 'dans-la-caisse.xlsx'), 'x'); fs.writeFileSync(path.join(donnees, 'macro.xlsm'), 'x'); fs.writeFileSync(path.join(donnees, 'script.cmd'), 'x');
   fs.mkdirSync(path.join(donnees, 'dossier.xlsx'));
+  fs.writeFileSync(path.join(donnees, 'Décompte camp Nguy\u1ec5n \u0218tefan 7P.xlsx'), 'x');
+  // un lien dans la caisse vers un classeur d'ailleurs : ce n'est pas un fichier ordinaire
+  let lienPose = false;
+  try { fs.symlinkSync(path.join(etranger, 'ailleurs.xlsx'), path.join(donnees, 'lien.xlsx')); lienPose = true; } catch (e) { /* pas de liens ici */ }
+  fs.writeFileSync(path.join(ailleurs, 'du-collegue.xlsx'), 'x');
+  r.rangementAccepteIci = (await appeler('rangement:etat', 2026)).some((d) => d.chemin === ailleurs);
   fs.writeFileSync(liste, JSON.stringify([
-    { id: 'a', excel: path.join(ailleurs, 'ailleurs.xlsx'), excelPoste: 'AUTRE-PC' },
+    { id: 'a', excel: path.join(etranger, 'ailleurs.xlsx'), excelPoste: 'AUTRE-PC' },
     { id: 'b', excel: path.join(donnees, 'macro.xlsm'), excelPoste: os.hostname() },
     { id: 'c', excel: path.join(donnees, 'script.cmd'), excelPoste: os.hostname() },
     { id: 'd', excel: '\\\\pirate\\partage\\x.xlsx', excelPoste: os.hostname() },
     { id: 'e', excel: path.join(donnees, 'dossier.xlsx'), excelPoste: os.hostname() },
     { id: 'f', excel: path.join(donnees, 'dans-la-caisse.xlsx'), excelPoste: 'AUTRE-PC' },
     // « enregistré depuis ce poste » est écrit dans la liste partagée : n'importe qui peut l'y mettre
-    { id: 'g', excel: path.join(ailleurs, 'ailleurs.xlsx'), excelPoste: os.hostname() },
+    { id: 'g', excel: path.join(etranger, 'ailleurs.xlsx'), excelPoste: os.hostname() },
     { id: 'h', excel: '//192.0.2.7/p/Décompte.xlsx', excelPoste: os.hostname() },
-    { id: 'i', excel: [donnees, 'x', '..', '..', '..', 'AILLEURS', 'ailleurs.xlsx'].join(path.sep), excelPoste: os.hostname() },
+    { id: 'i', excel: [donnees, 'x', '..', '..', '..', 'JAMAIS ACCEPTE', 'ailleurs.xlsx'].join(path.sep), excelPoste: os.hostname() },
+    // … et dans un dossier de rangement accepté sur ce PC, le classeur du collègue s'ouvre
+    { id: 'l', excel: path.join(ailleurs, 'du-collegue.xlsx'), excelPoste: 'AUTRE-PC' },
+    { id: 'k', excel: path.join(donnees, 'lien.xlsx'), excelPoste: os.hostname() },
+    { id: 'j', excel: path.join(donnees, 'Décompte camp Nguy\u1ec5n \u0218tefan 7P.xlsx'), excelPoste: 'AUTRE-PC' },
     null, 'texte', 12,
   ]));
   r.excel = {};
-  for (const id of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']) { const k = ouverts.length; const rep = await appeler('dgeo:open-excel', id); r.excel[id] = { ouvert: ouverts.length > k, reponse: rep === true ? true : 'message' }; }
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l']) { const k = ouverts.length; const rep = await appeler('dgeo:open-excel', id); r.excel[id] = { ouvert: ouverts.length > k, reponse: rep === true ? true : 'message' }; }
+
+  // ---- 8 bis. un lien posé à la place d'un fichier de la caisse n'est ni lu, ni suivi à l'écriture
+  r.liens = { poses: lienPose };
+  if (lienPose) {
+    const secret = path.join(etranger, 'secret.json'); fs.writeFileSync(secret, '{"secret":1}');
+    fs.mkdirSync(path.join(donnees, 'caisse', '2031'), { recursive: true });
+    fs.symlinkSync(secret, path.join(donnees, 'caisse', '2031', 'registre.json'));
+    fs.mkdirSync(path.join(donnees, 'caisse', 'reception', 'lien'), { recursive: true });
+    fs.symlinkSync(path.join(etranger, 'ailleurs.xlsx'), path.join(donnees, 'caisse', 'reception', 'lien', 'document.pdf'));
+    // la copie de la veille et le fichier de travail d'un registre : des liens vers ailleurs, posés d'avance
+    fs.mkdirSync(path.join(donnees, 'caisse', '2032'), { recursive: true });
+    fs.writeFileSync(path.join(donnees, 'caisse', '2032', 'registre.json'), '{"annee":2032}');
+    const cibleCopie = path.join(etranger, 'copie.json'); fs.writeFileSync(cibleCopie, 'INTACT');
+    fs.symlinkSync(cibleCopie, path.join(donnees, 'caisse', '2032', 'registre.bak.json'));
+    const cibleTravail = path.join(etranger, 'travail.json'); fs.writeFileSync(cibleTravail, 'INTACT');
+    fs.symlinkSync(cibleTravail, path.join(donnees, 'caisse', '2032', `registre.json.${os.hostname().replace(/[^A-Za-z0-9_-]/g, '_')}.${process.pid}.tmp`));
+    const enregistre = await appeler('files:save', 2032, '{"annee":2032,"n":1}', '{"annee":2032}');
+    r.liens.registre = await appeler('files:load', 2031);
+    r.liens.reception = await appeler('reception:lire', 'lien');
+    r.liens.enregistrement = String(enregistre).slice(0, 60);
+    r.liens.ciblesIntactes = fs.readFileSync(cibleCopie, 'utf8') === 'INTACT' && fs.readFileSync(cibleTravail, 'utf8') === 'INTACT' && fs.readFileSync(secret, 'utf8') === '{"secret":1}';
+    // la fiche d'un document en attente, remplacée par un lien : rien d'elle n'arrive à la page
+    fs.symlinkSync(secret, path.join(donnees, 'caisse', 'reception', 'lien', 'fiche.json'));
+    const vue = (await appeler('reception:liste')).find((x) => x.id === 'lien');
+    r.liens.fiche = !!vue && vue.abime === true && !('secret' in vue);
+    fs.rmSync(path.join(donnees, 'caisse', 'reception', 'lien'), { recursive: true, force: true });
+  }
 
   // ---- 9. la réception : l'identifiant est celui du dossier
   const rec = path.join(donnees, 'caisse', 'reception');

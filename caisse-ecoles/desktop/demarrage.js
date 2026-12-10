@@ -84,8 +84,10 @@ function lancerDepuisLaCopie() {
     // barre des tâches pointe sur elle), elle retrouve la caisse du serveur au lieu d'en ouvrir
     // une vide.
     try { fs.writeFileSync(path.join(dossierLocal, C.FICHIER_SERVEUR), DOSSIER, 'utf8'); } catch (e) { /* la variable suffit */ }
+    // (depuis son propre dossier, pas depuis celui du partage où ce premier programme a été ouvert :
+    // Windows cherche aussi dans le dossier courant ce qu'un programme charge)
     const enfant = spawn(exe, process.argv.slice(1), {
-      detached: true, stdio: 'ignore',
+      detached: true, stdio: 'ignore', cwd: dossierLocal,
       env: Object.assign({}, process.env, { [C.ENV_PARTAGE]: DOSSIER }),
     });
     enfant.unref();

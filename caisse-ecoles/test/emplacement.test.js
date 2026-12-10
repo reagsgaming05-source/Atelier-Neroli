@@ -128,3 +128,17 @@ test('rien à emporter : pas de copie, pas d\'erreur', async () => {
   const r = await E.copierSiVide(tmp(), path.join(tmp(), 'vide'));
   assert.equal(r.copie, false);
 });
+
+test('la caisse ne s\'ouvre ni par le web (WebDAV), ni sur un périphérique de Windows', async () => {
+  for (const x of ['\\\\SRV\\Partage\\ComptaBlonay-donnees', '\\\\srv-01.ecole.ch\\compta$\\Caisse', '\\\\192.168.1.10\\part\\x', 'C:\\Compta', 'Z:\\ComptaBlonay-donnees', 'D:\\a@b\\c']) assert.equal(E.adresseRefusee(x, true), '', x);
+  for (const x of ['\\\\srv@SSL@443\\DavWWWRoot\\x', '\\\\pirate.example@SSL\\x', '\\\\srv@8080\\x', '//srv@SSL/x']) assert.match(E.adresseRefusee(x, true), /WebDAV/, x);
+  for (const x of ['\\\\.\\pipe\\x', '\\\\?\\C:\\x', '\\\\?\\UNC\\srv\\x', '//./pipe/x']) assert.match(E.adresseRefusee(x, true), /périphérique/, x);
+  assert.equal(E.adresseRefusee('/srv/compta', false), '', 'hors Windows, rien de tel');
+  assert.equal(E.adresseRefusee(null, true), '');
+  // refusée avant tout accès au disque ou au réseau : le dossier n'est ni créé, ni essayé
+  if (process.platform === 'win32') {
+    const r = await E.verifierDossier('\\\\srv@SSL@443\\DavWWWRoot\\x', 2000);
+    assert.equal(r.ok, false);
+    assert.match(r.raison, /WebDAV/);
+  }
+});

@@ -48,6 +48,12 @@
   /** Un horodatage ISO, ou maintenant. */
   const quandIso = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T[0-9:.]{5,12}Z?$/.test(v) ? v : new Date().toISOString());
   const GENRES_FICHIER = ['pdf', 'jpeg', 'png', 'autre'];
+  /**
+   * Un champ de texte tel qu'il entre dans le registre : du texte, de longueur raisonnable. Un
+   * fichier repris, restauré ou abîmé peut porter un nombre, un tableau ou un objet là où l'on
+   * attend un libellé : une seule pièce ainsi faite empêchait d'ouvrir toute l'année.
+   */
+  const texteOk = (v, max) => (typeof v === 'string' ? v : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '')).slice(0, max || 500);
 
   /** Registre vide d'une année. */
   function emptyRegister(annee, opts) {
@@ -56,12 +62,12 @@
     return {
       version: VERSION,
       annee: y,
-      caisse: opts.caisse || P.DEFAULT_CAISSE,
+      caisse: texteOk(opts.caisse, 40).trim() || P.DEFAULT_CAISSE,
       opening: { date: dateIso(opts.openingDate) || `${y}-01-01`, amount: soldeOk(opts.openingAmount) },
       // Signataires du relevé de caisse. Vides par défaut : le relevé écrit alors « Visa du
       // responsable » / « Visa du boursier », comme le formulaire vierge. Les vrais noms sont
       // saisis dans l'application et restent dans les données locales.
-      visas: { responsable: String(opts.visaResponsable || ''), boursier: String(opts.visaBoursier || '') },
+      visas: { responsable: texteOk(opts.visaResponsable, 120), boursier: texteOk(opts.visaBoursier, 120) },
       pieces: [],
       comptages: [],
       updatedAt: new Date().toISOString(),
@@ -81,7 +87,7 @@
     sortPieces(reg);
     reg.comptages = (Array.isArray(raw.comptages) ? raw.comptages : []).map((c) => normalizeCount(c)).filter(Boolean);
     sortCounts(reg);
-    reg.updatedAt = raw.updatedAt || reg.updatedAt;
+    reg.updatedAt = quandIso(raw.updatedAt);
     return reg;
   }
 
@@ -117,17 +123,17 @@
       id: idPropre(p.id),
       no: p.no == null || p.no === '' || !Number.isFinite(Number(p.no)) ? null : Number(p.no),
       date: dateIso(p.date),
-      type: p.type || '',
-      objet: p.objet || 'Autre',
-      classe: p.classe || '',
-      periode: p.periode || '',
-      detail: p.detail || '',
-      personne: p.personne || '',
-      libelle: p.libelle || '',
-      compte: p.compte || '',
+      type: texteOk(p.type, 60),
+      objet: texteOk(p.objet, 60) || 'Autre',
+      classe: texteOk(p.classe, 60),
+      periode: texteOk(p.periode, 60),
+      detail: texteOk(p.detail, 500),
+      personne: texteOk(p.personne, 120),
+      libelle: texteOk(p.libelle, 500),
+      compte: texteOk(p.compte, 40),
       montant,
       sens: p.sens === 'debit' || p.sens === 'credit' ? p.sens : null,
-      justificatifs: Array.isArray(p.justificatifs) ? p.justificatifs.filter((j) => j && j.name).map((j) => ({ name: String(j.name), size: Number(j.size) || 0, kind: GENRES_FICHIER.includes(j.kind) ? j.kind : kindOf(String(j.name)) })) : [],
+      justificatifs: Array.isArray(p.justificatifs) ? p.justificatifs.filter((j) => j && typeof j.name === 'string' && j.name).slice(0, 200).map((j) => ({ name: j.name.slice(0, 200), size: Number(j.size) || 0, kind: GENRES_FICHIER.includes(j.kind) ? j.kind : kindOf(String(j.name)) })) : [],
       // Décompte dont le décompte DGEO reste à établir. Coché sur la fiche, il ne change rien à
       // la comptabilité : il dit seulement dans quel bac le scan signé ira se poser (voir pile.js).
       decompteAFaire: !!p.decompteAFaire,
@@ -135,13 +141,13 @@
       // sinon c'est l'objet de la pièce qui le dit (pile.js, genreChoisi).
       decompteGenre: p.decompteGenre === 'Camp' || p.decompteGenre === "Course d'école" ? p.decompteGenre : '',
       source: p.source === 'scan' || p.source === 'dgeo' || p.source === 'excel' ? p.source : 'saisie',
-      ref: p.ref ? String(p.ref) : '',
+      ref: texteOk(p.ref, 200),
       // Pièce lue sur un scan : elle entre au journal tout de suite, mais reste marquée tant
       // qu'une personne ne l'a pas regardée. « scanKey » la relie à ce qui a été lu, pour qu'une
       // relecture (fin de l'OCR, correction) la mette à jour au lieu d'en créer une seconde.
-      scanKey: p.scanKey ? String(p.scanKey) : '',
+      scanKey: texteOk(p.scanKey, 300),
       aVerifier: !!p.aVerifier,
-      doutes: Array.isArray(p.doutes) ? p.doutes.map(String).slice(0, 12) : [],
+      doutes: Array.isArray(p.doutes) ? p.doutes.slice(0, 12).map((d) => texteOk(d, 300)).filter(Boolean) : [],
       createdAt: quandIso(p.createdAt),
       updatedAt: quandIso(p.updatedAt),
     };
@@ -984,6 +990,7 @@
     if (texte == null || String(texte) === attendu) return null;
     const disque = parse(texte);
     if (!disque) return null; // illisible : l'enregistrement le dira, sans rien écraser
+    if (disque.annee !== reg.annee) return null; // le journal d'une autre année, posé là : rien n'en est repris
     const avant = new Set(reg.pieces.map((p) => p.id));
     const f = fusionner(attendu == null ? null : parse(attendu), reg, disque);
     for (const k of Object.keys(f.reg)) reg[k] = f.reg[k];
@@ -993,9 +1000,13 @@
 
   /** Adaptateur fichiers (application fenêtrée) : window.CaisseFiles fourni par le preload. */
   function fileStorage(F) {
+    // Le fichier rangé sous une année est le journal de CETTE année. Un fichier qui en déclare une
+    // autre (copié au mauvais endroit, ou falsifié) n'est pas ouvert : enregistré ensuite, il serait
+    // parti dans l'autre année, en y mêlant ses pièces à celles du vrai journal.
     const charger = async (year) => {
       const t = await F.load(year);
       const lu = readStored(t);
+      if (lu.reg && lu.reg.annee !== Number(year)) return { reg: null, error: `le fichier du journal ${Number(year)} déclare l'année ${lu.reg.annee} : il n'est pas à sa place` };
       noterOrigine(lu.reg, t);
       return lu;
     };
@@ -1027,6 +1038,7 @@
           }
           const disque = parse(r.disque);
           if (!disque) throw new Error("le journal enregistré par l'autre poste est illisible : rien n'a été écrit par-dessus");
+          if (disque.annee !== annee) throw new Error(`le fichier du journal ${annee} déclare maintenant l'année ${disque.annee} : rien n'a été écrit par-dessus`);
           const f = fusionner(attendu == null ? null : parse(attendu), reg, disque);
           for (const k of Object.keys(f.reg)) reg[k] = f.reg[k];
           bilan = {

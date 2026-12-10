@@ -236,7 +236,7 @@
     const last = loadLastBalance();
     if (!last) { els.openingHint.textContent = ''; return; }
     els.openingHint.innerHTML = `Dernier fichier généré : solde final <b>${fmtCHF(last.amount)}</b>` +
-      (last.date ? ` au ${P.isoToDisplay(last.date)}` : '') +
+      (/^\d{4}-\d{2}-\d{2}$/.test(String(last.date || '')) ? ` au ${P.isoToDisplay(last.date)}` : '') +
       ` <button type="button" class="small" id="btnUseLast">Reprendre comme solde à nouveau</button>`;
     const b = $('btnUseLast');
     if (b) b.addEventListener('click', () => {
@@ -435,8 +435,8 @@
       const totals = X.computeTotals(data.opening, data.entries);
       els.existingInfo.innerHTML =
         `<b>${escapeHtml(file.name)}</b> – feuille « ${escapeHtml(data.sheetName)} » : <b>${data.entries.length}</b> écriture(s), ` +
-        `solde à nouveau <b>${fmtCHF(data.opening.amount)}</b>` + (data.opening.date ? ` au ${P.isoToDisplay(data.opening.date)}` : '') +
-        (last ? `, dernière pièce n° <b>${escapeHtml(last.no)}</b>` + (last.date ? ` du ${P.isoToDisplay(last.date)}` : '') : '') +
+        `solde à nouveau <b>${fmtCHF(data.opening.amount)}</b>` + (data.opening.date ? ` au ${escapeHtml(P.isoToDisplay(data.opening.date))}` : '') +
+        (last ? `, dernière pièce n° <b>${escapeHtml(last.no)}</b>` + (last.date ? ` du ${escapeHtml(P.isoToDisplay(last.date))}` : '') : '') +
         `, solde actuel <b>${fmtCHF(totals.end)}</b>.` +
         (window.CaisseSaisie && window.CaisseSaisie.importWorkbook ? ` <button type="button" class="small" data-act="toRegistre" title="Année commencée à l'ancienne : ses écritures entrent dans le journal de l'année (Saisie des pièces), rien n'est compté deux fois">Reprendre ces écritures dans le journal de l'année</button>` : '');
       state.existing.buffer = buf;
@@ -2644,7 +2644,21 @@
     try { formOn = localStorage.getItem('caisse.dgeoForm') !== '0'; } catch (e) { /* ignore */ }
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const chf = (n) => (n == null ? '–' : (Number(n) || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, "'"));
-    const formPagesOf = (d) => { const f = (d.pages || []).filter((p) => p.kind === 'form'); return f.length ? f : (d.pages || []).slice(0, 1); };
+    // L'image d'une page est servie par Décompte DGEO, sur ce PC. Son adresse est refaite ici à partir
+    // de ce qu'elle doit être — « /api/pages/<dossier>/<n° de page> » sur le serveur local que le
+    // programme nous indique — et rien d'autre : la liste des dossiers est un fichier des données
+    // partagées, et une adresse qu'on y aurait écrite ferait demander autre chose à ce serveur.
+    const adressePage = (d, p) => {
+      const base = String((d && d.base) || '');
+      const url = String((p && p.url) || '');
+      if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/?$/.test(base) || !/^\/api\/pages\/[A-Za-z0-9_-]{1,64}\/\d{1,5}$/.test(url)) return '';
+      return base.replace(/\/$/, '') + url;
+    };
+    const formPagesOf = (d) => {
+      const toutes = (Array.isArray(d.pages) ? d.pages : []).filter((p) => p && typeof p === 'object' && adressePage(d, p));
+      const f = toutes.filter((p) => p.kind === 'form');
+      return f.length ? f : toutes.slice(0, 1);
+    };
     function renderForm() {
       if (!formPane) return;
       const d = dossiers.list.find((x) => x.id === dossiers.current) || dossiers.list[0] || null;
@@ -2657,12 +2671,12 @@
       formSelect.innerHTML = dossiers.list.map((x) => `<option value="${esc(x.id)}"${x.id === d.id ? ' selected' : ''}>${esc(x.filename || x.id)}</option>`).join('');
       formSelect.classList.toggle('hidden', dossiers.list.length < 2);
       const pages = formPagesOf(d);
-      const hasForm = (d.pages || []).some((p) => p.kind === 'form');
+      const hasForm = pages.some((p) => p.kind === 'form');
       // le volet se redessine à chaque enregistrement du décompte : les images ne sont refaites
       // que pour un autre dossier (sinon le volet sautait pendant qu'on le lit)
       const clePages = `${d.base || ''}|${pages.map((p) => p.url).join('|')}|${hasForm}`;
       if (formPages.dataset.cle !== clePages) formPages.innerHTML = pages.length
-        ? pages.map((p) => `<img src="${esc((d.base || '') + String(p.url || '').replace(/^\//, ''))}" alt="Page ${esc(p.number)}" data-page="${esc(p.number)}" title="Cliquer pour agrandir">`).join('') +
+        ? pages.map((p) => `<img src="${esc(adressePage(d, p))}" alt="Page ${esc(p.number)}" data-page="${esc(p.number)}" title="Cliquer pour agrandir">`).join('') +
           `<div class="legend">${hasForm ? `Page${pages.length > 1 ? 's' : ''} ${esc(pages.map((p) => p.number).join(', '))} du dossier (formulaire reconnu par Décompte DGEO)` : 'Première page du dossier (formulaire non reconnu par Décompte DGEO : vérifiez).'}</div>`
         : '<div class="empty">Aucune page dans ce dossier.</div>';
       formPages.dataset.cle = clePages;

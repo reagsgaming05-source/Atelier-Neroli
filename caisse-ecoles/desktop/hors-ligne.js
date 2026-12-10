@@ -1,4 +1,6 @@
 'use strict';
+const path = require('path');
+
 /*
  * Compta Blonay ne parle qu'au PC lui-même.
  *
@@ -58,7 +60,8 @@ const HOTES_LOCAUX = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 /**
  * Vrai si l'adresse reste sur ce PC. Une adresse illisible est traitée comme sortante.
  *  - les données en mémoire et les pages internes de Chromium ;
- *  - un fichier de CE PC : « file://serveur/partage/… » ferait ouvrir à Windows une session sur
+ *  - un fichier de CE PC (et, une fois le dossier du programme connu, seulement un fichier du
+ *    programme — voir fichierDuProgramme) : « file://serveur/partage/… » ferait ouvrir à Windows une session sur
  *    le serveur nommé — n'importe lequel — et lui présenterait l'identité de la personne ;
  *  - les serveurs locaux : Décompte DGEO et sa passerelle, qui n'écoutent que 127.0.0.1.
  */
@@ -68,6 +71,32 @@ function resteSurLePC(url) {
   if (SCHEMAS_LOCAUX.has(u.protocol)) return true;
   if (u.protocol === 'file:') return u.host === '';
   return HOTES_LOCAUX.has(u.hostname.toLowerCase());
+}
+
+/**
+ * Vrai si l'adresse désigne un fichier du PROGRAMME (sa page, sa police) — pas un autre fichier
+ * du disque. Dans Electron, une page ouverte depuis un fichier peut en afficher d'autres dans une
+ * fenêtre et les lire : un script arrivé dans la page par un document piégé aurait pu ouvrir
+ * « file:///C:/Users/… » et recopier ce qu'il y trouvait. Les seuls fichiers qu'une fenêtre a à
+ * charger sont ceux du programme ; tout le reste passe par les commandes du programme, qui
+ * vérifient chaque dossier (garde-fichiers.js).
+ */
+function fichierDuProgramme(url, dossier, win) {
+  let u;
+  try { u = new URL(String(url)); } catch (e) { return false; }
+  if (u.protocol !== 'file:' || u.host !== '' || !dossier) return false;
+  let chemin;
+  try { chemin = decodeURIComponent(u.pathname); } catch (e) { return false; }
+  if (/[\u0000-\u001f\\]/.test(chemin)) return false;
+  const p = win ? path.win32 : path.posix;
+  if (win) {
+    if (!/^\/[A-Za-z]:\//.test(chemin)) return false;
+    chemin = chemin.slice(1).replace(/\//g, '\\');
+  }
+  const norme = (x) => (win ? p.resolve(x).toLowerCase() : p.resolve(x));
+  const racine = norme(String(dossier));
+  const c = norme(chemin);
+  return c.startsWith(racine.endsWith(p.sep) ? racine : racine + p.sep);
 }
 
 /** L'origine d'une adresse refusée, pour le fichier de suivi (jamais l'adresse entière). */
@@ -80,7 +109,9 @@ function origineDe(url) {
  * suivi. Renvoie la fonction à appeler depuis le seul onBeforeRequest de la session (Electron n'en
  * garde qu'un par session : la passerelle DGEO s'y greffe).
  */
-function couperInternet(session, noter) {
+function couperInternet(session, noter, options) {
+  const programme = options && options.programme; // le dossier du programme : les seuls fichiers qu'une fenêtre charge
+  const win = !!(options && options.win);
   // Éteindre ne suffit pas : Chromium télécharge quand même le dictionnaire de la langue du poste
   // (vu : fr-fr-3-0.bdic). Sans aucune langue, il n'en demande aucun. L'adresse en .invalid est une
   // seconde ceinture : même demandé, un dictionnaire ne partirait pas chez Google.
@@ -88,8 +119,14 @@ function couperInternet(session, noter) {
   session.setSpellCheckerDictionaryDownloadURL(DICTIONNAIRES_NULLE_PART);
   try { session.setSpellCheckerLanguages([]); } catch (e) { /* macOS : le correcteur du système, rien à télécharger */ }
   const dejaNotes = new Set();
+  let fichierNote = false;
   return function refuserSiSortante(details) {
-    if (resteSurLePC(details.url)) return false;
+    if (resteSurLePC(details.url)) {
+      if (!programme || !/^file:/i.test(String(details.url)) || fichierDuProgramme(details.url, programme, win)) return false;
+      // un fichier du disque qui n'est pas au programme : jamais par une adresse (une ligne, sans le nom du fichier)
+      if (!fichierNote) { fichierNote = true; if (noter) noter('lecture d\'un fichier du disque par son adresse refusée : les fenêtres ne chargent que les fichiers du programme'); }
+      return true;
+    }
     const hote = origineDe(details.url).replace(/^https?:\/\//, '') || '?';
     // une ligne par adresse, pas une par requête — et pas sans fin si une page en invente mille
     if (!dejaNotes.has(hote) && dejaNotes.size < 200) { dejaNotes.add(hote); if (noter) noter(`connexion vers ${hote} refusée : Compta Blonay ne sort pas du PC`); }
@@ -104,4 +141,4 @@ const PERMISSIONS = new Set([
 ]);
 const permissionAccordee = (permission, estLaCaisse) => !!estLaCaisse && PERMISSIONS.has(String(permission));
 
-module.exports = { COMMUTATEURS, DICTIONNAIRES_NULLE_PART, resteSurLePC, origineDe, couperInternet, permissionAccordee };
+module.exports = { COMMUTATEURS, DICTIONNAIRES_NULLE_PART, resteSurLePC, fichierDuProgramme, origineDe, couperInternet, permissionAccordee };

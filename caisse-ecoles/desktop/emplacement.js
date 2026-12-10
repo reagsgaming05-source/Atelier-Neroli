@@ -45,6 +45,24 @@ function lireEmplacement(dossierReglage, env) {
 }
 
 /**
+ * Une adresse où la caisse ne s'ouvre jamais, quoi que dise « donnees.txt » :
+ *  - un périphérique ou un canal de Windows (« \\.\… », « \\?\… ») : ce n'est pas un dossier ;
+ *  - un serveur écrit « nom@SSL », « nom@8080 »… : Windows y va par le WEB (WebDAV), c'est-à-dire
+ *    possiblement hors de l'établissement, en présentant l'identité de la personne. Les données de
+ *    la caisse vivent sur un dossier partagé ordinaire (« \\SERVEUR\Partage\… ») ou sur un disque.
+ * Rend la raison du refus (une phrase), ou '' si l'adresse est admise.
+ */
+function adresseRefusee(chemin, win) {
+  const c = String(chemin == null ? '' : chemin);
+  if (!win) return '';
+  const d = c.replace(/\//g, '\\');
+  if (/^\\\\[?.]\\/.test(d)) return 'cette adresse désigne un périphérique de Windows, pas un dossier';
+  const m = /^\\\\([^\\]+)/.exec(d);
+  if (m && m[1].includes('@')) return `« ${m[1]} » désigne un serveur joint par le web (WebDAV) : la caisse ne s'ouvre que sur un dossier partagé ordinaire ou un disque`;
+  return '';
+}
+
+/**
  * Le dossier est-il utilisable : existe-t-il, ou peut-on le créer, et peut-on y écrire ?
  *
  * On ne se fie pas aux droits annoncés : on écrit vraiment un petit fichier, puis on l'efface.
@@ -54,6 +72,8 @@ function lireEmplacement(dossierReglage, env) {
  * dit « injoignable » plutôt que de laisser l'application muette.
  */
 async function verifierDossier(chemin, delaiMs) {
+  const refus = adresseRefusee(chemin, process.platform === 'win32');
+  if (refus) return { ok: false, raison: refus };
   const essai = (async () => {
     await fsp.mkdir(chemin, { recursive: true });
     const f = path.join(chemin, `.essai-ecriture-${process.pid}-${Date.now()}.tmp`);
@@ -160,4 +180,4 @@ function resumeCopie(copie) {
   return et(parts);
 }
 
-module.exports = { FICHIER, DOSSIERS, lireEmplacement, verifierDossier, ecrireEmplacement, copierSiVide, caisseEnUsage, anneesDe, resumeCopie };
+module.exports = { FICHIER, DOSSIERS, lireEmplacement, adresseRefusee, verifierDossier, ecrireEmplacement, copierSiVide, caisseEnUsage, anneesDe, resumeCopie };

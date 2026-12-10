@@ -203,3 +203,44 @@ test('la fiche produite pèse à peine plus qu\'avant la marque', async () => {
   const { bytes } = await F.buildPdf(pieces, reg, null, {});
   assert.ok(bytes.length < 120000, `${bytes.length} octets pour 20 fiches marquées`);
 });
+
+test('une page recopiée d\'un PDF reçu perd ses liens et ses actions, garde ce qui se voit', async () => {
+  const { PDFName, PDFString, PDFArray, PDFDict } = require('pdf-lib');
+  const src = await PDFDocument.create();
+  const page = src.addPage([300, 300]);
+  page.drawText('Ticket');
+  const ctx = src.context;
+  const annot = (dict) => ctx.register(ctx.obj(Object.assign({ Type: 'Annot', Rect: [0, 0, 300, 300] }, dict)));
+  const lien = annot({ Subtype: 'Link', A: { S: 'URI', URI: PDFString.of('http://pirate.example/?x') } });
+  const lance = annot({ Subtype: 'Link', A: { S: 'Launch', F: PDFString.of('cmd.exe') } });
+  const note = annot({ Subtype: 'FreeText', Contents: PDFString.of('vu le 10.12'), A: { S: 'JavaScript', JS: PDFString.of('app.alert(1)') }, AA: { E: { S: 'JavaScript', JS: PDFString.of('app.alert(2)') } } });
+  const piece = annot({ Subtype: 'FileAttachment', Contents: PDFString.of('x') });
+  page.node.set(PDFName.of('Annots'), ctx.obj([lien, lance, note, piece]));
+  page.node.set(PDFName.of('AA'), ctx.obj({ O: { S: 'JavaScript', JS: PDFString.of('app.alert(3)') } }));
+  // une seconde page aux annotations illisibles (pas un tableau) : aucune n'est gardée
+  const p2 = src.addPage([300, 300]);
+  p2.node.set(PDFName.of('Annots'), PDFString.of('pas un tableau'));
+  const octets = await src.save();
+
+  const reg = R.emptyRegister(2026);
+  const p = R.normalizePiece({ id: 'p1', no: 1, date: '2026-12-10', type: 'FACTURE', libelle: 'Piles', compte: '51000.3662.00', montant: 12, sens: 'debit', justificatifs: [{ name: 'ticket.pdf', size: octets.length, kind: 'pdf' }] });
+  const res = await F.buildPdf([p], reg, async () => octets);
+  const out = await PDFDocument.load(res.bytes);
+  assert.equal(out.getPageCount(), 3, 'la fiche, puis les deux pages du justificatif');
+  const texte = [];
+  for (const pg of out.getPages()) {
+    assert.equal(pg.node.has(PDFName.of('AA')), false, 'une action reste attachée à la page');
+    if (!pg.node.has(PDFName.of('Annots'))) continue;
+    const annots = pg.node.lookup(PDFName.of('Annots'), PDFArray);
+    for (let i = 0; i < annots.size(); i++) {
+      const a = annots.lookup(i, PDFDict);
+      texte.push(String(a.get(PDFName.of('Subtype'))));
+      for (const k of ['A', 'AA', 'PA']) assert.equal(a.has(PDFName.of(k)), false, `une action « ${k} » reste sur une annotation`);
+    }
+  }
+  assert.deepEqual(texte, ['/FreeText'], 'la note reste (elle se voit), les liens et la pièce jointe partent');
+  // rien de ce qui agit n'est resté dans le fichier, même hors des pages
+  const brut = Buffer.from(await out.save({ useObjectStreams: false })).toString('latin1');
+  for (const mot of ['pirate.example', 'cmd.exe', 'app.alert', '/Launch', '/URI', '/JavaScript']) assert.ok(!brut.includes(mot), `« ${mot} » est resté dans le PDF produit`);
+  assert.ok(brut.includes('vu le 10.12'), 'le texte de la note a disparu');
+});

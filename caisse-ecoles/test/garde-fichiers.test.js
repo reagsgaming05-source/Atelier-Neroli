@@ -71,6 +71,13 @@ test('une adresse se vérifie « lettre pour lettre » : ni espace spéciale, ni
     'accent en deux morceaux (NFD)': 'C:\\Compta\\e\u0301cole',
     'C cyrillique': 'C:\\\u0421ompta',
     'C pleine largeur': 'C:\\\uff23ompta',
+    'deux espaces de suite (on n\'en voit qu\'une)': '\\\\SRV\\compta\\Caisse  commune',
+    'accent seul, qui passe pour une apostrophe': 'C:\\Course d\u00b4\u00e9cole',
+    'accent grave seul': 'C:\\Course d`ecole',
+    'o en exposant, qui passe pour un degr\u00e9': 'C:\\N\u00ba 2',
+    'ij en une seule lettre': 'C:\\B\u0133lage',
+    'tiret insécable': 'C:\\Blonay\u2011Saint-L\u00e9gier',
+    'apostrophe renversée': 'C:\\Course d\u2018\u00e9cole',
     'serveur à lettre accentuée': '\\\\s\u00e9rveur\\part\\x',
     'serveur cyrillique': '\\\\\u0455rv\\part\\x',
     'WebDAV': '\\\\x@SSL@443\\DavWWWRoot\\a',
@@ -88,9 +95,22 @@ test('une adresse se vérifie « lettre pour lettre » : ni espace spéciale, ni
 });
 
 test('la clé d\'un dossier accepté n\'est pas plus lâche que son adresse', () => {
-  assert.equal(G.cleDossier('\\\\SRV\\Compta\\Caisse commune\\', true), '\\\\srv\\compta\\caisse commune');
+  // le serveur, le partage et la lettre du disque ne tiennent pas compte de la casse ; le reste de
+  // l'adresse est gardé tel quel — sur un serveur qui distingue « Compta » de « compta », ce sont deux dossiers
+  assert.equal(G.cleDossier('\\\\SRV\\Compta\\Caisse commune\\', true), '\\\\srv\\compta\\Caisse commune');
   assert.equal(G.cleDossier('C:\\', true), 'c:\\', 'la racine d\'un disque reste une racine');
-  assert.equal(G.cleDossier('c:/Scans', true), 'c:\\scans');
+  assert.equal(G.cleDossier('c:/Scans', true), 'c:\\Scans');
+  assert.notEqual(G.cleDossier('\\\\SRV\\compta\\Caisse commune', true), G.cleDossier('\\\\SRV\\compta\\caisse commune', true), 'un jumeau à la casse près reste à accepter');
+  assert.equal(G.cleDossier('\\\\Srv\\COMPTA\\Caisse commune', true), G.cleDossier('\\\\srv\\compta\\Caisse commune', true));
+  // la caisse elle-même, en revanche, se reconnaît à la casse près : un même dossier écrit de deux façons
+  // ne doit pas faire perdre ses accords à ce PC (au pire, c'est la même caisse, lue au même endroit)
+  assert.equal(G.cleRacine('\\\\SRV\\Compta\\ComptaBlonay\\DATA\\', true), G.cleRacine('\\\\srv\\compta\\comptablonay\\data', true));
+  assert.notEqual(G.cleRacine('\\\\SRV\\Compta\\ComptaBlonay\\data', true), G.cleRacine('\\\\SRV\\Compta\\ComptaBlonay\\data2', true));
+  assert.equal(G.serveurDe('\\\\SRV-Ecoles\\compta\\x'), '\\\\srv-ecoles');
+  assert.equal(G.serveurDe('//SRV-Ecoles/compta/x'), '\\\\srv-ecoles');
+  assert.equal(G.serveurDe('D:\\x'), 'd:', 'un disque se reconnaît à sa lettre');
+  assert.equal(G.serveurDe('relatif'), '');
+  assert.equal(G.serveurDe(null), '');
   // rien n'est rogné : une espace en plus, c'est un autre dossier
   for (const fin of [' ', '\u00a0', '\u2003', '\u3000', '\t']) assert.notEqual(G.cleDossier(`\\\\SRV\\compta\\Caisse commune${fin}`, true), G.cleDossier('\\\\SRV\\compta\\Caisse commune', true), JSON.stringify(fin));
   // seules A à Z sont repliées : le signe kelvin n'est pas un k, ẞ n'est pas ß, İ n'est pas i
@@ -112,21 +132,27 @@ test('ce que ce PC a accepté : un dossier par usage et par caisse, relu au lanc
   neuf().retenirFichier('D:\\Bureau\\Décompte camp.xlsx');
   const p = neuf(); // un autre lancement
   const b = p.pour('\\\\srv\\COMPTA\\comptablonay\\DATA\\');
-  assert.equal(b.suit('rangement:caisseCommune', '\\\\srv\\COMMUN\\caisse commune'), true, 'sans casse (A–Z), sans barre finale');
+  assert.equal(b.suit('rangement:caisseCommune', '\\\\srv\\COMMUN\\Caisse commune'), true, 'serveur et partage sans casse, sans barre finale');
+  assert.equal(b.suit('rangement:caisseCommune', '\\\\SRV\\commun\\caisse commune'), false, 'le jumeau à la casse près n\'a pas été accepté');
+  assert.equal(b.accepte('rangement:caisseCommune'), '\\\\srv\\commun\\Caisse commune', 'ce PC sait dire quel dossier il utilisait');
+  assert.equal(b.accepte('rangement:aFaireCamp'), null);
+  assert.deepEqual(b.serveurs(), ['\\\\srv'], 'et quels serveurs il a déjà acceptés');
   assert.equal(b.suit('rangement:aFaireCamp', '\\\\SRV\\commun\\Caisse commune'), false, 'accepté pour un usage, pas pour un autre');
   assert.equal(b.suit('rangement:caisseCommune', '\\\\SRV\\commun'), false, 'ni le dossier parent');
   assert.equal(b.suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune\\2026'), false, 'ni un sous-dossier');
   assert.equal(b.suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune\u00a0'), false, 'ni son jumeau à l\'espace insécable');
   assert.equal(b.veilleSuit('\\\\SRV\\commun\\Caisse commune'), false, 'accepté pour ranger, pas pour y prendre des scans');
-  assert.equal(b.veilleSuit('\\\\srv\\commun\\scans'), true);
-  assert.equal(b.veilleSuit('\\\\srv\\commun\\scans\u00a0'), false);
+  assert.equal(b.veilleSuit('\\\\srv\\COMMUN\\Scans'), true);
+  assert.equal(b.veilleSuit('\\\\srv\\commun\\scans'), false);
+  assert.equal(b.veilleSuit('\\\\srv\\commun\\Scans\u00a0'), false);
   assert.equal(b.suit('rangement:caisseCommune', '\\\\SRV\\commun\\Scans'), false, 'surveillé, pas accepté pour ranger');
   // un classeur est « couvert » par un dossier de rangement accepté, pas par un dossier surveillé
   assert.equal(b.couvre('\\\\srv\\commun\\Caisse commune\\2026\\x.xlsx'), true);
   assert.equal(b.couvre('\\\\srv\\commun\\Scans\\x.xlsx'), false);
   assert.equal(b.couvre('\\\\pirate\\commun\\Caisse commune\\x.xlsx'), false);
-  assert.equal(p.fichierConnu('d:\\bureau\\Décompte camp.xlsx'), true);
-  assert.equal(p.fichierConnu('d:\\bureau\\autre.xlsx'), false);
+  assert.equal(p.fichierConnu('d:\\Bureau\\Décompte camp.xlsx'), true);
+  assert.equal(p.fichierConnu('D:\\Bureau\\décompte camp.xlsx'), false);
+  assert.equal(p.fichierConnu('d:\\Bureau\\autre.xlsx'), false);
   // une autre caisse — celle de ce PC, le jour où le serveur ne répond pas — a ses propres accords,
   // et n'y changer rien ne défait pas ceux de la caisse du serveur
   const local = p.pour('C:\\Users\\x\\AppData\\Local\\ComptaBlonay-profil');
@@ -139,7 +165,7 @@ test('ce que ce PC a accepté : un dossier par usage et par caisse, relu au lanc
   // remplacé ou oublié ici : plus accepté
   b.retenir('rangement:caisseCommune', 'D:\\Autre');
   assert.equal(neuf().pour(SERVEUR).suit('rangement:caisseCommune', '\\\\SRV\\commun\\Caisse commune'), false);
-  assert.equal(neuf().pour(SERVEUR).suit('rangement:caisseCommune', 'd:\\autre'), true);
+  assert.equal(neuf().pour(SERVEUR).suit('rangement:caisseCommune', 'd:\\Autre'), true);
   b.oublier('rangement:caisseCommune');
   b.veilleOublier('\\\\SRV\\commun\\Scans\\');
   const c = neuf().pour(SERVEUR);
@@ -215,6 +241,74 @@ test('la question d\'un dossier proposé : une seule adresse, en entier, et « n
   // un libellé ne peut pas mettre en page la question
   const l = D.boiteDossierPropose({ libelle: 'Décomptes\nfausse ligne', chemin: 'D:\\x', veille: false });
   assert.ok(!l.detail.split('\n').some((ligne) => /^fausse ligne/.test(ligne)));
+});
+
+test('la question dit ce qu\'une adresse ne dit pas : un serveur jamais utilisé, le dossier d\'avant', () => {
+  const b = D.boiteDossierPropose({ libelle: 'Caisse commune', chemin: '\\\\srv-ecoIes\\commun\\Caisse commune', veille: false, serveurNouveau: '\\\\srv-ecoies', ancien: '\\\\srv-ecoles\\commun\\Caisse commune' });
+  assert.match(b.detail, /n'a encore jamais utilisé le serveur « \\\\srv-ecoies » sur ce PC/);
+  assert.match(b.detail, /Vérifiez son nom lettre par lettre/);
+  assert.ok(b.detail.includes('Jusqu\'ici, ce PC utilisait pour cela : \\\\srv-ecoles\\commun\\Caisse commune'));
+  assert.ok(b.detail.includes('\n\n\\\\srv-ecoIes\\commun\\Caisse commune\n\n'), 'l\'adresse reste seule sur sa ligne');
+  assert.equal(b.defaultId, 0);
+  // un disque de ce PC jamais utilisé : le mot juste
+  assert.match(D.boiteDossierPropose({ libelle: 'x', chemin: 'E:\\x', veille: false, serveurNouveau: 'e:' }).detail, /jamais utilisé le disque « e: »/);
+  // rien à signaler : pas d'alerte, et le même dossier qu'avant n'est pas rappelé
+  const calme = D.boiteDossierPropose({ libelle: 'x', chemin: 'D:\\Scans', veille: true, serveurNouveau: '', ancien: 'd:\\Scans' });
+  assert.doesNotMatch(calme.detail, /Attention|Jusqu'ici/);
+  // ce qui est rappelé ne peut pas mettre en page la question
+  const piege = D.boiteDossierPropose({ libelle: 'x', chemin: 'D:\\x', veille: false, ancien: 'D:\\a\n\nUtilisez sans crainte', serveurNouveau: '\\\\srv\nfausse ligne' });
+  assert.ok(!piege.detail.split('\n').some((ligne) => /^(Utilisez sans crainte|fausse ligne)/.test(ligne)));
+});
+
+test('l\'adresse d\'un classeur : entière et sans détour — son alphabet, lui, est libre', () => {
+  for (const x of ['D:\\Bureau\\Décompte Nguy\u1ec5n.xlsx', '\\\\SRV\\commun\\Caisse commune\\2026\\\u0218tefan  (2).xlsx', 'C:\\x\\\u65e5\u672c.xlsx']) assert.equal(G.cheminEntier(x, true), x, x);
+  for (const x of ['D:\\a\\..\\b.xlsx', 'D:b.xlsx', 'b.xlsx', 'D:/a/b.xlsx', '\\\\?\\D:\\b.xlsx', '\\\\.\\pipe\\b', '\\\\SRV\\b.xlsx', 'D:\\a\\\\b.xlsx', 'D:\\a\\.\\b.xlsx',
+    'D:\\a\u0000b.xlsx', 'D:\\a\nb.xlsx', `D:\\${'x'.repeat(1100)}.xlsx`, '', null, 12, {}, ['D:\\b.xlsx']]) assert.equal(G.cheminEntier(x, true), null, JSON.stringify(x));
+  assert.equal(G.cheminEntier('/home/x/Décompte.xlsx', false), '/home/x/Décompte.xlsx');
+  for (const x of ['/home/x/../y.xlsx', 'y.xlsx', '/home//y.xlsx', '/home/./y.xlsx']) assert.equal(G.cheminEntier(x, false), null, x);
+});
+
+test('la fiche d\'un document en attente arrive à la page ramenée à sa forme : champs connus, typés', () => {
+  const bonne = { etat: 'trouvee', marque: { annee: 2026, id: 'p_1-a' }, source: 'pile.pdf', rang: 2, surTotal: 5, pages: 3, registreAbsent: false, echec: '', recuLe: '2026-12-10T08:00:00.000Z',
+    piece: { no: 12, date: '2026-12-09', libelle: 'Piles', montant: 29.7, compte: '51000.3662.00', type: 'FACTURE', objet: 'Autre', decompteAFaire: true, decompteGenre: 'Camp' } };
+  assert.deepEqual(G.ficheReception(bonne), bonne);
+  // un état qui n'en est pas un (« constructor » faisait écrire n'importe quoi dans la page), des
+  // champs en trop, des types de travers : rien n'en passe
+  const piegee = G.ficheReception({
+    etat: 'constructor', classe: '"><img src=x onerror=alert(1)>', texte: '<b>x</b>', id: '../..', __proto__: { pollue: 1 },
+    marque: { annee: '2026', id: '../x' }, source: { toString: null }, rang: '<i>', surTotal: 1e99, pages: -3, registreAbsent: 'oui', echec: ['x'], recuLe: '<script>',
+    piece: { no: '12<script>', libelle: { a: 1 }, montant: '1e309', compte: 12, type: null, objet: [], decompteAFaire: 'oui', decompteGenre: 'Voyage', classe: 'x' },
+  });
+  assert.deepEqual(piegee, { etat: 'sans-marque', marque: null, source: '', rang: 1, surTotal: 1, pages: 1, registreAbsent: false, echec: '', recuLe: '',
+    piece: { no: null, date: '', libelle: '', montant: 0, compte: '12', type: '', objet: '', decompteAFaire: false, decompteGenre: '' } });
+  assert.deepEqual(Object.keys(piegee).sort(), Object.keys(bonne).sort());
+  for (const etat of ['__proto__', 'valueOf', 'toString', 'hasOwnProperty', '', null, 12, {}, ['trouvee']]) assert.equal(G.ficheReception({ etat }).etat, 'sans-marque', String(etat));
+  for (const e of G.ETATS_RECEPTION) assert.equal(G.ficheReception({ etat: e }).etat, e);
+  for (const x of [null, undefined, 'texte', 12, [], [bonne]]) assert.equal(G.ficheReception(x).etat, 'sans-marque');
+  // un texte ne peut pas porter de saut de ligne ni de caractère de contrôle, et il est borné
+  assert.equal(G.ficheReception({ source: 'a\nb\u0000c' }).source, 'a b c');
+  assert.equal(G.ficheReception({ echec: 'x'.repeat(5000) }).echec.length, 300);
+});
+
+test('le jeton de Décompte DGEO n\'accompagne que sa propre page, et les images que la caisse y prend', () => {
+  const ctx = { dgeo: ['http://127.0.0.1:4212/', 'http://127.0.0.1:5000'], vueDgeo: 7, vueCaisse: 3 };
+  const j = (url, de, method) => G.jetonPourDgeo({ url, webContentsId: de, method: method || 'GET' }, ctx);
+  // la page de Décompte DGEO : tout
+  assert.equal(j('http://127.0.0.1:4212/api/excel', 7, 'POST'), true);
+  assert.equal(j('http://127.0.0.1:4212/', 7), true);
+  assert.equal(j('http://127.0.0.1:5000/api/dossiers/abc', 7, 'POST'), true);
+  // la page de la caisse : l'image d'une page, et rien d'autre
+  assert.equal(j('http://127.0.0.1:4212/api/pages/0a1b2c3d4e5f/1', 3), true);
+  for (const [url, m] of [['http://127.0.0.1:4212/api/dossiers/0a1b2c3d4e5f', 'POST'], ['http://127.0.0.1:4212/api/dossiers/0a1b2c3d4e5f', 'GET'], ['http://127.0.0.1:4212/api/excel', 'POST'],
+    ['http://127.0.0.1:4212/api/pages/0a1b2c3d4e5f/1', 'POST'], ['http://127.0.0.1:4212/api/pages/0a1b2c3d4e5f/1?x=1', 'GET'], ['http://127.0.0.1:4212/api/pages/../dossiers/x', 'GET'],
+    ['http://127.0.0.1:4212/api/pages/0a1b2c3d4e5f/1/../../../excel', 'GET'], ['http://127.0.0.1:4212/', 'GET']]) assert.equal(j(url, 3, m), false, `${m} ${url}`);
+  // une autre fenêtre (un document ouvert par la page), ou personne : jamais
+  assert.equal(j('http://127.0.0.1:4212/api/pages/0a1b2c3d4e5f/1', 9), false);
+  assert.equal(j('http://127.0.0.1:4212/api/pages/0a1b2c3d4e5f/1', undefined), false);
+  // un autre port, un autre poste : jamais, même depuis la page de Décompte DGEO
+  for (const url of ['http://127.0.0.1:42121/api/x', 'http://127.0.0.1:421/api/x', 'http://localhost:4212/api/x', 'http://192.168.1.5:4212/api/x', 'https://127.0.0.1:4212/api/x', 'pas une adresse']) assert.equal(j(url, 7), false, url);
+  // Décompte DGEO pas encore démarré : aucune adresse n'est la sienne
+  assert.equal(G.jetonPourDgeo({ url: 'http://127.0.0.1:4212/', webContentsId: 7 }, { dgeo: [null, null], vueDgeo: 7, vueCaisse: 3 }), false);
 });
 
 test('quitter la caisse du serveur : une question à elle, « rester » par défaut', () => {

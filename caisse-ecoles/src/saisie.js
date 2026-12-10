@@ -1667,10 +1667,10 @@
     const c = lireJson(cleCopie(annee));
     const lignes = [];
     lignes.push(s
-      ? `Dernière sauvegarde de ${annee} faite sur ce poste : le ${quandLisible(s.quand)} (${plur(s.pieces || 0, 'pièce')}${s.justificatifs ? `, ${plur(s.justificatifs, 'justificatif')}` : ''}).` +
-        (state.reg.pieces.length !== s.pieces ? ` <b>Depuis : ${plur(state.reg.pieces.length, 'pièce')} dans le journal</b> — pensez à en refaire une.` : '')
+      ? `Dernière sauvegarde de ${annee} faite sur ce poste : le ${quandLisible(s.quand)} (${plur(Number(s.pieces) || 0, 'pièce')}${Number(s.justificatifs) > 0 ? `, ${plur(Number(s.justificatifs), 'justificatif')}` : ''}).` +
+        (state.reg.pieces.length !== Number(s.pieces) ? ` <b>Depuis : ${plur(state.reg.pieces.length, 'pièce')} dans le journal</b> — pensez à en refaire une.` : '')
       : `<b>Aucune sauvegarde de ${annee} faite sur ce poste.</b>`);
-    if (c) lignes.push(`Copie de sécurité du journal ${annee} gardée avant la restauration du ${quandLisible(c.quand)} (${plur(c.pieces || 0, 'pièce')}) : <button type="button" class="small" data-annuler-restauration="${annee}">Remettre ce journal</button>`);
+    if (c) lignes.push(`Copie de sécurité du journal ${annee} gardée avant la restauration du ${quandLisible(c.quand)} (${plur(Number(c.pieces) || 0, 'pièce')}) : <button type="button" class="small" data-annuler-restauration="${Number(annee)}">Remettre ce journal</button>`);
     box.innerHTML = lignes.map((l) => `<div>${l}</div>`).join('');
   }
 

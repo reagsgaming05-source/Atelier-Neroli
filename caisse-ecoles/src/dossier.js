@@ -8,9 +8,9 @@
  * (tests) : require avec pdfjs-dist, pdf-lib et l'analyseur.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('pdfjs-dist/legacy/build/pdf.js'), require('pdf-lib'), require('./parser.js'));
-  else root.CaisseDossier = factory(root.pdfjsLib, root.PDFLib, root.CaisseParser);
-})(typeof self !== 'undefined' ? self : this, function (pdfjsLib, PDFLib, P) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('pdfjs-dist/legacy/build/pdf.js'), require('pdf-lib'), require('./parser.js'), require('./pdfpiece.js'));
+  else root.CaisseDossier = factory(root.pdfjsLib, root.PDFLib, root.CaisseParser, root.CaissePdf);
+})(typeof self !== 'undefined' ? self : this, function (pdfjsLib, PDFLib, P, Pdf) {
   'use strict';
 
   const { PDFDocument } = PDFLib;
@@ -94,7 +94,8 @@
     const out = await PDFDocument.create();
     const keep = pages.map((p) => p.index).filter((i) => !removed.includes(i));
     const copied = await out.copyPages(src, keep);
-    copied.forEach((p) => out.addPage(p));
+    // sans les liens ni les actions que le PDF reçu portait (pdfpiece.js, neutraliser)
+    copied.forEach((p) => out.addPage(Pdf.neutraliser(p)));
     const outBytes = await out.save();
     return { bytes: outBytes, removed: removed.map((i) => i + 1), total, reason, supposee };
   }

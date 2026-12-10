@@ -22,8 +22,21 @@ function safeScript(code) {
   return code.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
 }
 
+/*
+ * La page n'exécute QUE les scripts que cette construction y a mis : chacun est inscrit, par son
+ * empreinte SHA-256, dans la règle de sécurité de la page (Content-Security-Policy, index.html).
+ * Du code arrivé autrement — un texte de document piégé qui se retrouverait dans la page avec un
+ * « onerror= », un lien « javascript: », une balise script — n'a pas d'empreinte : Chromium ne
+ * l'exécute pas. L'empreinte porte sur le texte tel que le navigateur le lit : les fins de ligne
+ * y sont ramenées à « \n » (le navigateur le fait de lui-même en lisant la page).
+ */
+const crypto = require('crypto');
+const empreintes = [];
 function scriptTag(code, attrs) {
-  return `<script${attrs ? ' ' + attrs : ''}>\n${safeScript(code)}\n</script>`;
+  const texte = `\n${safeScript(code).replace(/\r\n?/g, '\n')}\n`;
+  // un bloc « text/plain » est une donnée (le code d'un worker, lancé plus tard depuis un blob) : rien à inscrire
+  if (!/type="text\/plain"/.test(attrs || '')) empreintes.push(`'sha256-${crypto.createHash('sha256').update(texte, 'utf8').digest('base64')}'`);
+  return `<script${attrs ? ' ' + attrs : ''}>${texte}</script>`;
 }
 
 const pdfjs = read(vendor('pdfjs-dist/legacy/build/pdf.min.js'));
@@ -115,6 +128,31 @@ inline('<!--INLINE_DONNEES-->', scriptTag(read(src('donnees.js'))));
 inline('<!--INLINE_PILE-->', scriptTag(read(src('pile.js'))));
 inline('<!--INLINE_RECEPTION-->', scriptTag(read(src('reception.js'))));
 if (/<!--INLINE_[A-Z_]+-->/.test(html)) throw new Error('Marqueur non remplacé dans index.html');
+
+// Fins de ligne : celles que le navigateur lira (une feuille de style ou un gabarit en « \r\n » n'y change rien).
+html = html.replace(/\r\n?/g, '\n');
+// La règle de sécurité de la page : la liste des scripts admis, et rien d'autre.
+const REGLE_SCRIPTS = "script-src 'EMPREINTES-DES-SCRIPTS'";
+if (html.split(REGLE_SCRIPTS).length !== 2) throw new Error('index.html : la règle « script-src \'EMPREINTES-DES-SCRIPTS\' » doit figurer une fois, dans la balise Content-Security-Policy');
+html = html.replace(REGLE_SCRIPTS, () => `script-src ${[...new Set(empreintes)].join(' ')}`);
+// Contrôle sur la page finie, relue comme le fera le navigateur : chaque script qui s'exécute a son
+// empreinte dans la règle, la règle n'admet aucun script « en ligne » sans empreinte, et aucun
+// attribut de la page ne porte de code.
+{
+  const regle = (/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html) || [])[1] || '';
+  const scripts = (/(?:^|;)\s*script-src ([^;]*)/.exec(regle) || [])[1] || '';
+  if (!scripts || /unsafe-inline|unsafe-eval'|unsafe-hashes|\*|https?:/.test(scripts.replace("'wasm-unsafe-eval'", ''))) throw new Error(`règle des scripts trop large : ${scripts.slice(0, 200)}`);
+  if (html.indexOf('<meta http-equiv="Content-Security-Policy"') > html.indexOf('<script')) throw new Error('la règle de sécurité doit précéder le premier script');
+  let n = 0;
+  for (const m of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+    if (/type="text\/plain"/.test(m[1])) continue;
+    if (/\bsrc=/.test(m[1])) throw new Error('un script de la page est chargé par une adresse');
+    const e = `'sha256-${crypto.createHash('sha256').update(m[2], 'utf8').digest('base64')}'`;
+    if (!scripts.includes(e)) throw new Error(`un script de la page n'a pas son empreinte dans la règle (${m[2].slice(0, 60).trim()}…)`);
+    n += 1;
+  }
+  if (n !== empreintes.length) throw new Error(`${n} scripts dans la page, ${empreintes.length} empreintes`);
+}
 
 const outDir = path.join(root, 'dist');
 fs.mkdirSync(outDir, { recursive: true });

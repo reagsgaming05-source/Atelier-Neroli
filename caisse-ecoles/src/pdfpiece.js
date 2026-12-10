@@ -157,10 +157,50 @@
     page.drawImage(img, { x: (A4[0] - w) / 2, y: A4[1] - m - h, width: w, height: h });
   }
 
+  /**
+   * Une page recopiée d'un PDF reçu emporte ce qu'on y a posé : des zones cliquables (un lien vers
+   * un site, le lancement d'un programme), un script déclenché quand la page s'affiche. Recopiées
+   * dans « Pièces caisse 2026.pdf » ou dans un dossier remis à Décompte DGEO, elles suivraient le
+   * document jusqu'à la personne qui l'ouvre ensuite. On garde ce qui se VOIT (une note, un tampon,
+   * le contenu d'un champ rempli) et on retire ce qui AGIT : les liens et les annotations
+   * multimédia, et toute action attachée à la page ou à ce qui reste.
+   */
+  const ANNOTATIONS_QUI_AGISSENT = ['Link', 'Screen', 'Movie', 'Sound', 'FileAttachment', 'RichMedia', '3D'];
+  function neutraliser(page) {
+    const { PDFName, PDFArray, PDFDict, PDFRef } = PDFLib;
+    const noeud = page.node;
+    const contexte = page.doc.context;
+    const cle = (n) => PDFName.of(n);
+    // retirer une entrée, et l'objet qu'elle désignait : sinon il resterait dans le fichier, hors d'atteinte mais lisible
+    const retirer = (dict, k) => { const v = dict.get(cle(k)); if (v instanceof PDFRef) contexte.delete(v); dict.delete(cle(k)); };
+    for (const k of ['AA', 'A', 'PA']) retirer(noeud, k);
+    if (!noeud.has(cle('Annots'))) return page;
+    try {
+      const annots = noeud.lookup(cle('Annots'), PDFArray);
+      const gardees = [];
+      for (let i = 0; i < annots.size(); i++) {
+        const ref = annots.get(i);
+        const a = annots.lookup(i, PDFDict);
+        const genre = a.get(cle('Subtype'));
+        if (ANNOTATIONS_QUI_AGISSENT.some((g) => genre === cle(g))) {
+          for (const k of ['A', 'AA', 'PA', 'FS']) retirer(a, k);
+          if (ref instanceof PDFRef) contexte.delete(ref);
+          continue;
+        }
+        for (const k of ['A', 'AA', 'PA']) retirer(a, k);
+        gardees.push(ref);
+      }
+      if (gardees.length) noeud.set(cle('Annots'), contexte.obj(gardees)); else noeud.delete(cle('Annots'));
+    } catch (e) {
+      noeud.delete(cle('Annots')); // des annotations qu'on ne sait pas lire : aucune n'est gardée
+    }
+    return page;
+  }
+
   async function addPdfPages(doc, bytes) {
     const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
     const pages = await doc.copyPages(src, src.getPageIndices());
-    for (const p of pages) doc.addPage(p);
+    for (const p of pages) doc.addPage(neutraliser(p));
   }
 
   /**
@@ -461,5 +501,5 @@
     return { bytes, pages: doc.getPageCount(), total: comptage.total };
   }
 
-  return { buildPdf, buildRecapPdf, buildReleveCaissePdf, recapDescription, drawPiece, fmtCHF, A4, MARQUE, L };
+  return { buildPdf, buildRecapPdf, buildReleveCaissePdf, recapDescription, drawPiece, fmtCHF, A4, MARQUE, L, neutraliser };
 });

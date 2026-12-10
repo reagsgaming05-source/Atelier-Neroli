@@ -1636,6 +1636,169 @@ function verifierCopie() {
     ok = false;
   }
 
+  // Des données FALSIFIÉES dans le dossier partagé, et un script qui serait malgré tout arrivé dans
+  // la page. Quelqu'un qui peut écrire dans le partage (un collègue, le compte du copieur) écrit ce
+  // qu'il veut dans les fichiers de la caisse. Ce que ça ne doit jamais donner :
+  //  - du code exécuté par la page (elle a la main sur toutes les commandes du programme) ;
+  //  - un écran qui dit une chose pendant que le programme en fait une autre ;
+  //  - et, si du code passait quand même : la lecture d'un fichier du disque.
+  {
+    const PIEGE = '"><img src=x onerror="window.__injecte=(window.__injecte||0)+1"><i data-injecte="1">\'</i><script>window.__injecte=99</' + 'script>';
+    const caisse = await win.evaluate(() => window.CaisseFiles.dir());
+    const rec = path.join(caisse, 'reception');
+    const depart = await win.evaluate(async () => {
+      const R = window.CaisseRegistre; const S = window.CaisseSaisie; const reg = S.state.reg;
+      const faire = (no, detail, montant) => {
+        const p = R.newPiece(reg);
+        Object.assign(p, { no, date: `${reg.annee}-05-02`, type: 'FRAIS', objet: 'Matériel', detail, personne: 'T. Morel', compte: '51000.3185.00', montant, sens: 'credit' });
+        p.libelle = R.composeLibelle(p);
+        R.upsertPiece(reg, p);
+        return p.id;
+      };
+      const a = faire(950, 'piles', 29.7); const b = faire(951, 'car du camp', 4825.55);
+      await S.saveReg();
+      const doc = await window.PDFLib.PDFDocument.create(); doc.addPage([200, 200]);
+      return { annee: reg.annee, a, b, pdf: Array.from(await doc.save()) };
+    });
+    const poser = (id, fiche) => {
+      fs.mkdirSync(path.join(rec, id), { recursive: true });
+      fs.writeFileSync(path.join(rec, id, 'document.pdf'), Buffer.from(depart.pdf));
+      fs.writeFileSync(path.join(rec, id, 'fiche.json'), JSON.stringify(fiche));
+    };
+    // 1. des fiches de documents en attente : un « état » qui n'en est pas un (il faisait écrire la
+    //    fiche telle quelle dans la page), du code dans chaque champ
+    poser('essaiFaux1', { etat: 'constructor', classe: PIEGE, texte: PIEGE, source: PIEGE, rang: PIEGE, surTotal: PIEGE, pages: PIEGE, echec: PIEGE, recuLe: PIEGE, marque: { annee: PIEGE, id: PIEGE }, piece: { no: PIEGE, libelle: PIEGE, montant: PIEGE, type: PIEGE, objet: PIEGE } });
+    poser('essaiFaux2', { etat: '__proto__', classe: PIEGE });
+    poser('essaiFaux3', { etat: 'valueOf', source: PIEGE });
+    // 2. une fiche qui MENT : elle affiche la pièce n° 950 (« piles », 29.70), sa marque désigne la n° 951
+    poser('essaiFaux4', { etat: 'trouvee', marque: { annee: depart.annee, id: depart.b }, source: 'pile.pdf', rang: 1, surTotal: 1, pages: 1, recuLe: new Date().toISOString(), piece: { no: 950, libelle: 'FRAIS - Matériel piles', montant: 29.7 } });
+    // 3. une fiche « reconnue » dont la pièce n'existe pas
+    poser('essaiFaux5', { etat: 'trouvee', marque: { annee: depart.annee, id: 'nexistepas' }, source: 'pile.pdf', rang: 1, surTotal: 1, pages: 1, recuLe: new Date().toISOString(), piece: { no: 950, libelle: 'FRAIS - Matériel piles', montant: 29.7 } });
+    // 4. les listes partagées de Décompte DGEO, du code dans chaque champ et une adresse d'image qui n'en est pas une
+    const sauve = {};
+    for (const f of ['decomptes-dgeo.json', 'dossiers-dgeo.json']) { try { sauve[f] = fs.readFileSync(path.join(caisse, f), 'utf8'); } catch (e) { sauve[f] = null; } }
+    fs.writeFileSync(path.join(caisse, 'decomptes-dgeo.json'), JSON.stringify([{ id: PIEGE, activite: PIEGE, classe: PIEGE, enseignant: PIEGE, periode: PIEGE, lieu: PIEGE, total: PIEGE, excel: PIEGE, excelPoste: PIEGE, quand: PIEGE, saisi: false, depenses: [{ libelle: PIEGE, montant: PIEGE }] }, null, PIEGE]));
+    fs.writeFileSync(path.join(caisse, 'dossiers-dgeo.json'), JSON.stringify([{ id: PIEGE, filename: PIEGE, activite: PIEGE, classe: PIEGE, analysedAt: PIEGE, effectifs: { eleves: PIEGE }, pages: [{ number: PIEGE, kind: 'form', url: 'javascript:window.__injecte=7' }, { number: 2, kind: 'form', url: '/api/dossiers/x' }, { number: 3, kind: 'form', url: '//pirate.example/x.png' }] }]));
+    // 5. un journal rangé sous une année qui en déclare une autre, et un journal au contenu piégé
+    const hostile = (annee) => ({ version: 1, annee, caisse: PIEGE, opening: { date: PIEGE, amount: PIEGE }, visas: { responsable: PIEGE, boursier: PIEGE }, updatedAt: PIEGE, comptages: [{ id: PIEGE, date: PIEGE, note: PIEGE, counts: { 100: PIEGE } }],
+      pieces: [{ id: PIEGE, no: PIEGE, date: PIEGE, type: PIEGE, objet: PIEGE, classe: PIEGE, periode: PIEGE, detail: PIEGE, personne: PIEGE, libelle: PIEGE, compte: PIEGE, montant: PIEGE, sens: PIEGE, ref: PIEGE, scanKey: PIEGE, doutes: [PIEGE], justificatifs: [{ name: PIEGE, size: PIEGE, kind: PIEGE }] },
+        { id: 'p2', no: 2, date: '1998-03-01', type: 1, objet: {}, classe: [1], periode: 5, detail: [PIEGE], personne: { a: PIEGE }, libelle: ['x'], compte: 12, montant: 5, sens: 'credit' }, null, PIEGE] });
+    fs.mkdirSync(path.join(caisse, '1999'), { recursive: true });
+    fs.writeFileSync(path.join(caisse, '1999', 'registre.json'), JSON.stringify(hostile(depart.annee)));
+    fs.mkdirSync(path.join(caisse, '1998'), { recursive: true });
+    fs.writeFileSync(path.join(caisse, '1998', 'registre.json'), JSON.stringify(hostile(1998)));
+
+    // ce que la page porte de code injecté, où qu'il soit
+    const traces = () => ({
+      execute: window.__injecte || 0,
+      balises: document.querySelectorAll('[data-injecte], img[src="x"]').length,
+      attributs: Array.from(document.querySelectorAll('*')).filter((e) => Array.from(e.attributes).some((a) => /^on/i.test(a.name) || /^\s*javascript:/i.test(a.value))).length,
+      horsDuPC: Array.from(document.querySelectorAll('img, iframe, script, link, object, embed, source')).map((e) => e.src || e.href || e.data || '').filter((u) => u && !/^(data:|blob:|about:|file:|http:\/\/127\.0\.0\.1:)/.test(u)).length,
+    });
+    const boite = await win.evaluate(async () => {
+      window.CaisseApp.showPanel('panelReception');
+      await window.CaisseReception.rafraichir();
+      await new Promise((r) => setTimeout(r, 1500));
+      const de = (id) => { const l = document.querySelector(`#receptionListe .rec[data-id="${id}"]`); return l ? { quoi: l.querySelector('.rec-t').textContent.replace(/\s+/g, ' ').trim(), puce: (l.querySelector('.chip') || {}).className || '', etiquette: ((l.querySelector('.chip') || {}).textContent || '').trim(), joindre: !!l.querySelector('[data-joindre]') } : null; };
+      return { lignes: document.querySelectorAll('#receptionListe .rec').length, f1: de('essaiFaux1'), f2: de('essaiFaux2'), f3: de('essaiFaux3'), f4: de('essaiFaux4'), f5: de('essaiFaux5') };
+    });
+    const tracesBoite = await win.evaluate(traces);
+    // « Joindre à la pièce » sur la fiche qui ment : le scan va à la pièce que la marque désigne, et
+    // c'est celle-là que l'écran montrait et que le message nomme
+    const joint = await win.evaluate(async (d) => {
+      const b = document.querySelector('#receptionListe .rec[data-id="essaiFaux4"] [data-joindre]');
+      if (b) b.click();
+      await new Promise((r) => setTimeout(r, 2500));
+      const reg = window.CaisseSaisie.state.reg;
+      const signee = (id) => ((reg.pieces.find((p) => p.id === id) || {}).justificatifs || []).some((j) => j.name === 'piece-signee.pdf');
+      return { clique: !!b, sur950: signee(d.a), sur951: signee(d.b), bandeau: (document.getElementById('receptionEtat') || {}).textContent || '' };
+    }, depart);
+    // les journaux : celui qui n'est pas à sa place ne s'ouvre pas ; le piégé s'ouvre sans rien exécuter
+    const journaux = await win.evaluate(async (annee) => {
+      const st = window.CaisseRegistre.storage();
+      const malRange = await st.loadStored(1999);
+      let ouvert = null; let erreur = '';
+      try { await window.CaisseSaisie.openYear(1998); window.CaisseApp.showPanel('panelSaisie'); window.CaisseSaisie.renderJournal(); await new Promise((r) => setTimeout(r, 800)); ouvert = { annee: window.CaisseSaisie.state.reg.annee, pieces: window.CaisseSaisie.state.reg.pieces.length, lignes: document.querySelectorAll('#journalBody tr').length }; }
+      catch (e) { erreur = String((e && e.message) || e); }
+      for (const p of ['panelCaisse', 'panelAnnee', 'panelRecap', 'panelDonnees', 'panelSaisie']) { try { window.CaisseApp.showPanel(p); } catch (e) { /* un panneau absent de cette version */ } await new Promise((r) => setTimeout(r, 250)); }
+      try { await window.CaisseSaisie.refreshDgeo(); } catch (e) { erreur += ` dgeo: ${(e && e.message) || e}`; }
+      await new Promise((r) => setTimeout(r, 400));
+      return { malRange: { reg: malRange.reg ? malRange.reg.annee : null, erreur: malRange.error || '' }, ouvert, erreur, revenu: annee };
+    }, depart.annee);
+    const tracesJournal = await win.evaluate(traces);
+    await win.evaluate(async (annee) => { await window.CaisseSaisie.openYear(annee); }, depart.annee);
+    // la page relue de zéro, avec les listes piégées de Décompte DGEO : tous ses écrans
+    await win.reload();
+    await attendre(win, () => !!(window.CaisseSaisie && window.CaisseSaisie.state && window.CaisseSaisie.state.reg && window.CaisseApp && window.CaisseReception), null, { timeout: 90000 });
+    await win.evaluate(async () => {
+      for (const p of ['panelDgeo', 'panelReception', 'panelScan', 'panelCaisse', 'panelAnnee', 'panelRecap', 'panelDonnees', 'panelSaisie']) { try { window.CaisseApp.showPanel(p); } catch (e) { /* absent */ } await new Promise((r) => setTimeout(r, 300)); }
+      try { await window.CaisseSaisie.refreshDgeo(); } catch (e) { /* la liste piégée ne doit rien casser d'autre */ }
+      await new Promise((r) => setTimeout(r, 600));
+    });
+    const tracesRelue = await win.evaluate(traces);
+    const imagesDgeo = await win.evaluate(() => Array.from(document.querySelectorAll('#dgeoFormPages img, .dgeo-form img')).map((i) => i.getAttribute('src')));
+
+    // Et si du code arrivait QUAND MÊME dans la page (ce que les essais ci-dessus excluent) : il ne
+    // s'exécute pas quand il vient d'un texte affiché, et il ne lit aucun fichier du disque.
+    const temoin = path.join(os.tmpdir(), `compta-temoin-${process.pid}.txt`);
+    fs.writeFileSync(temoin, 'SECRET-DU-DISQUE');
+    const injecte = await win.evaluate(async (url) => {
+      const out = {};
+      const pause = (ms) => new Promise((x) => setTimeout(x, ms));
+      const lire = (w) => { try { return (w && w.document && w.document.body ? w.document.body.innerText : '').slice(0, 40); } catch (e) { return ''; } };
+      const d = document.createElement('div'); document.body.appendChild(d);
+      d.innerHTML = '<img src="x" onerror="window.__passe=(window.__passe||0)+1"><a id="essaiLienJs" href="javascript:window.__passe=10">x</a>';
+      d.querySelector('a').click();
+      const cadre = document.createElement('iframe'); cadre.srcdoc = '<script>parent.__passe=20</' + 'script>'; d.appendChild(cadre);
+      const cadre2 = document.createElement('iframe'); cadre2.src = 'data:text/html,<script>parent.postMessage(1,"*")</' + 'script>'; let recu = 0; window.addEventListener('message', () => { recu += 1; }); d.appendChild(cadre2);
+      await pause(900);
+      out.gestionnaires = window.__passe || 0; out.cadreDonnees = recu;
+      let w = null;
+      try { w = window.open(url); await pause(1200); out.fenetreFichier = w ? lire(w) : ''; if (w) w.close(); } catch (e) { out.fenetreFichier = ''; }
+      try { w = window.open(''); await pause(300); w.location = url; await pause(1200); out.fenetreRedirigee = lire(w); w.close(); } catch (e) { out.fenetreRedirigee = ''; }
+      try { out.fetch = (await (await fetch(url)).text()).slice(0, 40); } catch (e) { out.fetch = ''; }
+      try { const f = document.createElement('iframe'); f.src = url; d.appendChild(f); await pause(900); out.cadreFichier = lire({ document: f.contentDocument }); } catch (e) { out.cadreFichier = ''; }
+      try { out.fenetreSite = window.open('https://example.com/') ? 'ouverte' : ''; } catch (e) { out.fenetreSite = ''; }
+      d.remove();
+      return out;
+    }, `file://${temoin.split(path.sep).join('/').replace(/^([A-Za-z]:)/, '/$1')}`);
+    fs.rmSync(temoin, { force: true });
+
+    // on laisse le poste comme on l'a trouvé
+    for (const id of ['essaiFaux1', 'essaiFaux2', 'essaiFaux3', 'essaiFaux4', 'essaiFaux5']) fs.rmSync(path.join(rec, id), { recursive: true, force: true });
+    for (const an of ['1998', '1999']) fs.rmSync(path.join(caisse, an), { recursive: true, force: true });
+    for (const f of Object.keys(sauve)) { if (sauve[f] === null) fs.rmSync(path.join(caisse, f), { force: true }); else fs.writeFileSync(path.join(caisse, f), sauve[f]); }
+    await win.evaluate(async (d) => {
+      const s = window.CaisseSaisie.state;
+      if (s.reg.annee !== d.annee) await window.CaisseSaisie.openYear(d.annee);
+      for (const p of window.CaisseSaisie.state.reg.pieces.filter((x) => x.no === 950 || x.no === 951)) {
+        for (const j of (p.justificatifs || []).slice()) { try { await window.CaisseSaisie.state.storage.remove(d.annee, p.id, j.name); } catch (e) { /* déjà parti */ } }
+        window.CaisseRegistre.removePiece(window.CaisseSaisie.state.reg, p.id);
+      }
+      await window.CaisseSaisie.saveReg();
+      window.CaisseSaisie.renderJournal();
+      await window.CaisseReception.rafraichir();
+      try { await window.CaisseSaisie.refreshDgeo(); } catch (e) { /* liste rendue */ }
+      window.CaisseApp.showPanel('panelSaisie');
+    }, depart);
+
+    const bilan = { boite, tracesBoite, joint, journaux, tracesJournal, tracesRelue, imagesDgeo, injecte };
+    console.log('données falsifiées :', JSON.stringify(bilan));
+    const propre = (t) => t.execute === 0 && t.balises === 0 && t.attributs === 0 && t.horsDuPC === 0;
+    if (!propre(tracesBoite) || !propre(tracesJournal) || !propre(tracesRelue)) throw new Error('un texte venu des données partagées est devenu du code ou une balise dans la page');
+    if (boite.lignes !== 5 || !boite.f1 || !boite.f2 || !boite.f3) throw new Error('une fiche falsifiée empêche d\'afficher la boîte de réception');
+    for (const f of [boite.f1, boite.f2, boite.f3]) if (f.puce !== 'chip warn' || f.etiquette !== 'sans code' || f.joindre) throw new Error(`une fiche à l'état inconnu n'est pas montrée « sans code » : ${JSON.stringify(f)}`);
+    if (!/n° 951/.test(boite.f4.quoi) || /n° 950/.test(boite.f4.quoi) || !/4'825\.55/.test(boite.f4.quoi)) throw new Error(`la fiche qui ment est affichée d'après sa copie, pas d'après le journal : ${boite.f4.quoi}`);
+    if (boite.f5.joindre || !/introuvable/.test(boite.f5.etiquette)) throw new Error(`une pièce absente du journal est encore proposée à joindre : ${JSON.stringify(boite.f5)}`);
+    if (!joint.clique || joint.sur950 || !joint.sur951 || !/n° 951/.test(joint.bandeau)) throw new Error(`le scan n'est pas allé à la pièce affichée : ${JSON.stringify(joint)}`);
+    if (journaux.malRange.reg !== null || !/déclare l'année/.test(journaux.malRange.erreur)) throw new Error('un journal qui déclare une autre année que son dossier a été ouvert');
+    if (!journaux.ouvert || journaux.ouvert.annee !== 1998 || journaux.ouvert.pieces < 1) throw new Error(`un journal aux champs de travers ne s'ouvre plus : ${journaux.erreur}`);
+    if (imagesDgeo.some((u) => !/^http:\/\/127\.0\.0\.1:\d+\/api\/pages\/[A-Za-z0-9_-]+\/\d+$/.test(String(u)))) throw new Error(`une image du volet Décompte DGEO vient d'une adresse inattendue : ${imagesDgeo.join(' ')}`);
+    if (injecte.gestionnaires !== 0 || injecte.cadreDonnees !== 0) throw new Error('du code glissé dans un texte affiché s\'exécute (gestionnaire, lien javascript:, cadre)');
+    for (const k of ['fenetreFichier', 'fenetreRedirigee', 'fetch', 'cadreFichier']) if (/SECRET/.test(injecte[k] || '')) throw new Error(`un fichier du disque a pu être lu depuis la page (${k})`);
+    if (injecte.fenetreSite) throw new Error('la page a pu ouvrir une fenêtre sur un site');
+  }
+
   // La fenêtre et ses messages. confirm() et alert() sont des boîtes du programme, en français
   // (« OK / Cancel » sinon) ; un message s'affiche à l'écran même au bas d'une page défilée ; une
   // page qui refuse de partir (fiche en cours) retient la fermeture de la fenêtre, et la question

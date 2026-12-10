@@ -94,3 +94,24 @@ test('les versions précédentes partent, la version gardée et une copie en cou
   assert.equal(C.nettoyer(racine, 'actuelle-2'), 2);
   assert.deepEqual(fs.readdirSync(racine).sort(), ['actuelle-2', 'actuelle-3.partielle-1-2-abc']);
 });
+
+test('« serveur.txt » : écrit par le programme dans sa copie du poste, jamais repris du serveur', () => {
+  // posé sur le serveur, il ne descend pas sur les postes…
+  assert.equal(C.aCopier('serveur.txt'), false);
+  assert.equal(C.aCopier('Serveur.TXT'), false);
+  // … et il n'est cru que dans la copie que demarrage.js pose sur le poste
+  const LOCAL = 'C:\\Users\\x\\AppData\\Local';
+  assert.equal(C.copieDuPoste(`${LOCAL}\\ComptaBlonay-programme\\2a85c9d`, LOCAL, true), true);
+  assert.equal(C.copieDuPoste('c:\\users\\X\\appdata\\local\\comptablonay-programme\\2a85c9d\\', LOCAL, true), true, 'sans casse, comme Windows');
+  for (const p of [`${LOCAL}\\ComptaBlonay`, `${LOCAL}\\ComptaBlonay-programme`, `${LOCAL}\\ComptaBlonay-programme-bis\\v`, `${LOCAL}\\ComptaBlonay-programme\\..\\ComptaBlonay`,
+    '\\\\SRV\\Partage\\ComptaBlonay', 'D:\\ComptaBlonay-programme\\v', '', null]) assert.equal(C.copieDuPoste(p, LOCAL, true), false, String(p));
+  assert.equal(C.copieDuPoste(`${LOCAL}\\ComptaBlonay-programme\\v`, '', true), false, 'sans dossier du poste connu, rien n\'est cru');
+  assert.equal(C.copieDuPoste('/home/x/AppData/Local/ComptaBlonay-programme/v', '/home/x/AppData/Local', false), true);
+  // le lanceur de l'installation par poste ne le recopie pas non plus, et le retire s'il y est
+  const lanceur = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'build', 'lanceur.cmd'), 'utf8');
+  assert.match(lanceur, /robocopy [^\r\n]*"!SERVEUR!\\serveur\.txt" "!ICI!\\serveur\.txt"/);
+  assert.match(lanceur, /if exist "!ICI!\\serveur\.txt" del /);
+  // et le programme ne le lit que là (main.js)
+  const main = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'main.js'), 'utf8');
+  assert.match(main, /copieDuPoste\(PORTABLE_DIR, [^)]*\)\) return null;\s*\n\s*try \{ return fs\.readFileSync\(path\.join\(PORTABLE_DIR, 'serveur\.txt'\)/);
+});

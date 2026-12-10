@@ -46,6 +46,63 @@
   const choixDe = (d, piece) => (etat.choix.has(d.id) ? etat.choix.get(d.id) : L.choixParDefaut(piece || d.piece));
   const GENRES = ['Camp', "Course d'école"];
 
+  /* ---------------- Le journal fait foi, pas la fiche d'un document en attente ---------------- */
+
+  /** Les états qu'un document en attente peut avoir. Tout autre vaut « sans code ». */
+  const ETATS = ['trouvee', 'doublon', 'inconnue', 'code-illisible', 'sans-marque'];
+  const marqueOk = (m) => !!m && typeof m === 'object' && Number.isInteger(m.annee) && typeof m.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(m.id);
+  // un journal qui n'est pas celui de l'année ouverte : relu, puis gardé quelques secondes (la
+  // liste se rafraîchit toutes les cinq secondes — pas une lecture du serveur à chaque fois)
+  const journaux = new Map();
+  async function journalDe(annee, frais) {
+    const ouvert = registreOuvert();
+    if (ouvert && ouvert.annee === annee) return ouvert;
+    const garde = journaux.get(annee);
+    if (!frais && garde && Date.now() - garde.quand < 15000) return garde.reg;
+    const storage = R.storage();
+    let reg = null;
+    if (storage) { try { reg = await storage.load(annee); } catch (e) { reg = null; } }
+    journaux.set(annee, { reg, quand: Date.now() });
+    return reg;
+  }
+  /**
+   * La pièce qu'une marque désigne, telle qu'elle est DANS LE JOURNAL. Rend { piece } (null si elle
+   * n'y est pas), ou null si le journal de cette année manque. `frais` : relire le journal maintenant.
+   */
+  async function pieceDuJournal(marque, frais) {
+    if (!marqueOk(marque)) return null;
+    const reg = await journalDe(marque.annee, frais);
+    if (!reg) return null;
+    return { piece: (reg.pieces || []).find((p) => p.id === marque.id) || null };
+  }
+  /**
+   * Un document en attente tel qu'il sera montré. Sa fiche (fiche.json, dans les données partagées)
+   * garde une copie de la pièce prise à l'arrivée du scan : n°, libellé, montant. Cette copie peut
+   * avoir vieilli — pièce renumérotée, corrigée ou supprimée depuis — ou avoir été modifiée par
+   * quelqu'un sur le partage. Or « Joindre » range le scan sous la pièce que la MARQUE désigne :
+   * l'écran affichait le n° 12 et le scan partait sous le n° 7. On montre donc la pièce du journal,
+   * et un document dont la pièce n'y est plus redevient « pièce introuvable ».
+   */
+  async function auClair(d) {
+    const v = Object.assign({}, d);
+    v.etat = ETATS.includes(d.etat) ? d.etat : 'sans-marque';
+    v.pages = Math.max(1, Math.floor(Number(d.pages)) || 1);
+    v.marque = marqueOk(d.marque) ? { annee: d.marque.annee, id: d.marque.id } : null;
+    v.piece = null;
+    v.registreAbsent = d.registreAbsent === true;
+    if (v.etat === 'trouvee' || v.etat === 'doublon') {
+      const vu = await pieceDuJournal(v.marque);
+      if (!v.marque) v.etat = 'sans-marque';
+      else if (!vu) { v.etat = 'inconnue'; v.registreAbsent = true; }
+      else if (!vu.piece) { v.etat = 'inconnue'; v.registreAbsent = false; }
+      else {
+        const p = vu.piece;
+        v.piece = { no: p.no, date: p.date, libelle: p.libelle, montant: p.montant, compte: p.compte, type: p.type, objet: p.objet, decompteAFaire: !!p.decompteAFaire, decompteGenre: p.decompteGenre || '' };
+      }
+    } else if (v.etat !== 'inconnue') v.marque = null;
+    return v;
+  }
+
   /* ---------------- Lire une pile ---------------- */
 
   /**
@@ -93,7 +150,8 @@
     const src = await PDFLib.PDFDocument.load(octets, { ignoreEncryption: true });
     const out = await PDFLib.PDFDocument.create();
     const copiees = await out.copyPages(src, pages);
-    for (const p of copiees) out.addPage(p);
+    // sans les liens ni les actions que le scan portait (pdfpiece.js, neutraliser)
+    for (const p of copiees) out.addPage(window.CaissePdf.neutraliser(p));
     return out.save();
   }
 
@@ -199,7 +257,7 @@
     if (Sa && Sa.state && Sa.state.reg && Sa.state.reg.annee === annee) {
       try { await Sa.openYear(annee); } catch (e) { /* l'affichage suivra */ }
     }
-    return { ok: true, nom: saved.name, range };
+    return { ok: true, nom: saved.name, range, no: piece.no };
   }
 
   /* ---------------- Ce que le processus principal nous confie ---------------- */
@@ -229,10 +287,15 @@
     for (const doc of documents) {
       // « Joindre tout seul » ne vaut que pour ce qui ne laisse aucun doute : une marque
       // lisible, une pièce trouvée, et pas un second exemplaire.
+      // Et jamais pour REMPLACER : une pièce qui a déjà son scan signé attend qu'une personne décide,
+      // comme elle le fait pour « Joindre à la pièce » (une question) et « Joindre tout » (laissée de côté).
       if (auto && doc.etat === 'trouvee') {
-        const r = await joindre(Object.assign({}, doc, { genre: L.choixParDefaut(doc.piece) }));
-        if (r.ok) { ranges += 1; continue; }
-        doc.echec = r.raison;
+        if (await scanDejaJoint(doc.marque)) doc.echec = 'la pièce a déjà un scan signé — à remplacer vous-même si celui-ci est le bon';
+        else {
+          const r = await joindre(Object.assign({}, doc, { genre: L.choixParDefaut(doc.piece) }));
+          if (r.ok) { ranges += 1; continue; }
+          doc.echec = r.raison;
+        }
       }
       await deposer(doc);
     }
@@ -327,13 +390,27 @@
   /** Nombre de petites vignettes de pages en plus de la première. */
   const PAGES_VUES = 5;
 
+  /**
+   * L'étiquette d'un document. La table n'est lue que par ses propres clés : « constructor » ou
+   * « __proto__ », écrits dans une fiche, désignaient autre chose qu'une étiquette — et ce qui en
+   * sortait était écrit tel quel dans la page. La classe est l'une des deux connues, rien d'autre.
+   */
+  function etiquetteDe(d) {
+    const f = Object.prototype.hasOwnProperty.call(ETIQUETTE, d.etat) ? ETIQUETTE[d.etat] : ETIQUETTE['sans-marque'];
+    const e = f(d) || {};
+    return { texte: String(e.texte == null ? '' : e.texte), classe: e.classe === 'ok' ? 'ok' : 'warn' };
+  }
+
   function ligne(d) {
-    const e = (ETIQUETTE[d.etat] || ETIQUETTE['sans-marque'])(d);
+    const e = etiquetteDe(d);
     const p = d.piece;
     const id = escapeHtml(d.id);
     const annee = escapeHtml((d.marque && d.marque.annee) || '?');
+    // une pièce d'un autre journal que celui qui est ouvert : on le dit, le n° seul tromperait
+    const ouvert = registreOuvert();
+    const ailleurs = p && d.marque && ouvert && ouvert.annee !== d.marque.annee ? ` <span class="legend">(journal ${annee})</span>` : '';
     const quoi = p
-      ? `<b>n° ${escapeHtml(p.no)}</b> · ${escapeHtml(p.libelle || '')} · ${escapeHtml(fmtCHF(p.montant))}`
+      ? `<b>n° ${escapeHtml(p.no)}</b>${ailleurs} · ${escapeHtml(p.libelle || '')} · ${escapeHtml(fmtCHF(p.montant))}`
       : '<i>aucune pièce désignée</i>';
     // Ce qu'il faut faire, et pas seulement pourquoi.
     const detail = d.etat === 'sans-marque'
@@ -407,6 +484,10 @@
   async function rafraichirUneFois() {
     let liste = [];
     try { liste = await S.liste(); } catch (e) { liste = []; }
+    if (!Array.isArray(liste)) liste = [];
+    const clairs = [];
+    for (const d of liste) { if (d && typeof d === 'object' && typeof d.id === 'string') clairs.push(await auClair(d)); }
+    liste = clairs;
     liste.sort((a, b) => String(a.recuLe || '').localeCompare(String(b.recuLe || '')) || String(a.rang).localeCompare(String(b.rang)));
     etat.documents = liste;
     const compteur = $('receptionCompte');
@@ -429,7 +510,7 @@
     }
     // La liste n'est refaite que si elle a changé : refaite toutes les cinq secondes, elle remettait
     // à zéro le défilement et les listes ouvertes, et redessinait tout pour rien.
-    const signature = JSON.stringify([registreOuvert() ? registreOuvert().annee : null, liste.map((d) => [d.id, d.etat, d.pages, d.piece && d.piece.no, d.echec])]);
+    const signature = JSON.stringify([registreOuvert() ? registreOuvert().annee : null, liste.map((d) => [d.id, d.etat, d.pages, d.piece && [d.piece.no, d.piece.libelle, d.piece.montant], d.marque && d.marque.annee, d.echec])]);
     if (signature !== etat.signature || !hote.firstChild) {
       etat.signature = signature;
       hote.innerHTML = liste.length
@@ -557,7 +638,8 @@
       const ou = r.range && !r.range.echec
         ? ` Posé aussi dans « ${r.range.dossier} ».`
         : (r.range && r.range.echec ? ` Non posé dans ${r.range.dossier} : ${r.range.echec}` : '');
-      majBandeau(`Pièce n° ${piece && piece.no != null ? piece.no : ''} : le scan signé est joint à la ligne du journal.${ou}`, r.range && r.range.echec ? 'warn' : 'ok');
+      // le n° est celui de la pièce où le scan vient d'être rangé (rendu par joindre), pas un n° qu'on nous aurait donné
+      majBandeau(`Pièce n° ${r.no != null ? r.no : ''} : le scan signé est joint à la ligne du journal.${ou}`, r.range && r.range.echec ? 'warn' : 'ok');
       await rafraichir();
     }
     return r;
@@ -566,10 +648,32 @@
   async function valider(id) {
     const d = etat.documents.find((x) => x.id === id);
     if (!d) return;
+    const piece = await pieceEncoreLa(d);
+    if (!piece) return;
     const deja = await scanDejaJoint(d.marque);
-    if (deja && !window.confirm(`La pièce n° ${d.piece ? d.piece.no : '?'} a déjà un scan signé${deja.pages ? ` (${plur(deja.pages, 'page')})` : ''}.\n\n` +
+    if (deja && !window.confirm(`La pièce n° ${piece.no} du journal ${d.marque.annee} a déjà un scan signé${deja.pages ? ` (${plur(deja.pages, 'page')})` : ''}.\n\n` +
       `Le remplacer par celui-ci (${plur(Number(d.pages) || 1, 'page')}) ? L'ancien scan sera retiré de la pièce.`)) return;
-    await joindreEtRetirer(d, d.marque, d.piece);
+    await joindreEtRetirer(d, d.marque, piece);
+  }
+
+  /**
+   * Au moment d'agir : la pièce que le document désigne, relue dans le journal. Elle doit être
+   * celle que l'écran montre — même n° — sinon on ne joint rien : on redessine, et la personne décide
+   * sur ce qui est vrai maintenant. Rend la pièce du journal, ou null (et dit pourquoi, sauf `muet`).
+   */
+  async function pieceEncoreLa(d, muet) {
+    const vu = await pieceDuJournal(d.marque, true);
+    const piece = vu && vu.piece;
+    const pareil = !!piece && !!d.piece && piece.no === d.piece.no;
+    if (pareil) return piece;
+    if (!muet) {
+      majBandeau(!piece
+        ? 'La pièce que ce document désigne n\'est plus dans le journal : rien n\'a été joint.'
+        : `La pièce que ce document désigne porte maintenant le n° ${piece.no} : rien n'a été joint, vérifiez la ligne et recommencez.`, 'warn');
+      etat.signature = '';
+      await rafraichir();
+    }
+    return null;
   }
 
   /** « Joindre les N pièces reconnues » : celles qui n'ont pas encore de scan signé. */
@@ -581,10 +685,13 @@
       'Une pièce qui a déjà un scan signé est laissée de côté : elle se remplace une par une.')) return;
     let joints = 0; const laisses = []; const echecs = [];
     for (const d of trouvees) {
-      if (await scanDejaJoint(d.marque)) { laisses.push(d.piece ? d.piece.no : '?'); continue; }
-      const r = await joindreEtRetirer(d, d.marque, d.piece, true);
-      if (r.ok) joints += 1; else echecs.push(`n° ${d.piece ? d.piece.no : '?'} (${r.raison})`);
+      const piece = await pieceEncoreLa(d, true);
+      if (!piece) { echecs.push(`n° ${d.piece ? d.piece.no : '?'} (la pièce a changé dans le journal : à regarder)`); continue; }
+      if (await scanDejaJoint(d.marque)) { laisses.push(piece.no); continue; }
+      const r = await joindreEtRetirer(d, d.marque, piece, true);
+      if (r.ok) joints += 1; else echecs.push(`n° ${piece.no} (${r.raison})`);
     }
+    etat.signature = '';
     majBandeau(`${plur(joints, 'scan signé joint', 'scans signés joints')} à leur pièce.` +
       (laisses.length ? ` Déjà signées, laissées de côté : n° ${laisses.join(', ')}.` : '') +
       (echecs.length ? ` Non joints : ${echecs.join(' ; ')}.` : ''), echecs.length ? 'warn' : 'ok');

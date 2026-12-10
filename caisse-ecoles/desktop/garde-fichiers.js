@@ -64,19 +64,36 @@ function estDans(racine, chemin, win) {
 }
 
 /**
- * La clé sous laquelle un dossier est retenu : sans barre finale ; sous Windows, sans casse — pour
- * A à Z seulement. La clé ne doit jamais être plus lâche que l'adresse : rogner les espaces ou
- * replier tout l'alphabet faisait passer « Caisse commune » suivi d'une espace insécable, ou écrit
- * avec le signe kelvin à la place d'un k, pour le dossier déjà accepté — un dossier jumeau, créé
- * à côté du vrai, suivi sans aucune question.
+ * La clé sous laquelle un dossier est retenu : son adresse, lettre pour lettre, sans barre finale.
+ * Sous Windows, seuls la lettre du disque et « \\serveur\partage » sont sans casse (ils le sont
+ * partout). La clé ne doit jamais être plus lâche que l'adresse :
+ *  - rogner les espaces faisait passer « Caisse commune » suivi d'une espace insécable pour le
+ *    dossier déjà accepté — un dossier jumeau, créé à côté du vrai, suivi sans aucune question ;
+ *  - replier la casse du dossier faisait de même, sur un serveur où « Caisse commune » et
+ *    « caisse commune » peuvent être deux dossiers (un NAS, pas un serveur Windows).
+ * Au pire, une adresse écrite autrement se redemande ; jamais un autre dossier n'est suivi.
  */
 function cleDossier(chemin, win) {
   let k = String(chemin == null ? '' : chemin).replace(/[\\/]+$/, '');
   if (win) {
-    k = k.replace(/\//g, '\\').replace(/[A-Z]/g, (c) => c.toLowerCase());
+    k = k.replace(/\//g, '\\');
+    const tete = /^(\\\\[^\\]+\\[^\\]+|[A-Za-z]:)/.exec(k);
+    if (tete) k = tete[1].replace(/[A-Z]/g, (c) => c.toLowerCase()) + k.slice(tete[1].length);
     if (/^[a-z]:$/.test(k)) k += '\\'; // la racine d'un disque reste une racine
   }
   return k;
+}
+/** La clé d'une caisse (la racine de ses données) : sans casse pour A–Z sous Windows — c'est le même PC qui l'écrit d'un jour à l'autre. */
+function cleRacine(chemin, win) {
+  const k = cleDossier(chemin, win);
+  return win ? k.replace(/[A-Z]/g, (c) => c.toLowerCase()) : k;
+}
+
+/** Le serveur d'une adresse (« \\serveur », en minuscules) ou son disque (« c: ») ; '' si on ne sait pas. */
+function serveurDe(chemin) {
+  const m = /^\\\\([^\\]+)\\|^([A-Za-z]):\\/.exec(String(chemin == null ? '' : chemin).replace(/\//g, '\\'));
+  if (!m) return '';
+  return m[1] ? `\\\\${m[1].toLowerCase()}` : `${m[2].toLowerCase()}:`;
 }
 
 // caractères qui ne se voient pas ou qui changent le sens de lecture : une adresse qui en contient
@@ -85,11 +102,12 @@ const INVISIBLES = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u
 const CHEMIN_MAX = 240;
 /** Combien de dossiers de scans la liste commune peut porter. */
 const DOSSIERS_MAX = 10;
-// Ce dont un nom de dossier peut être fait pour être proposé : l'alphabet latin, accents compris
-// (français et voisins), les chiffres, la ponctuation courante, l'espace ordinaire. Ni espace
-// spéciale (insécable, cadratin…), ni lettre d'un autre alphabet qui ressemblerait à une des
-// nôtres : on doit pouvoir vérifier l'adresse « lettre pour lettre » en la lisant.
-const NOM_LISIBLE = /^[\u0020-\u007e\u00a1-\u00ff\u0100-\u017f\u2013\u2014\u2018\u2019\u201c\u201d\u2026\u20ac]+$/;
+// Ce dont un nom de dossier peut être fait pour être proposé : l'alphabet latin et ses accents
+// (français, allemand, italien, et Œ, Ÿ, Š, Ž), les chiffres, la ponctuation courante, l'espace
+// ordinaire. Ni espace spéciale (insécable, cadratin…), ni lettre d'un autre alphabet, ni signe qui
+// en imite un autre (´ ou ` pour ', º pour °, ĳ pour ij, ı pour i, ſ pour f) : on doit pouvoir vérifier
+// l'adresse « lettre pour lettre » en la lisant. Deux espaces de suite ne se voient pas non plus.
+const NOM_LISIBLE = /^[\u0020-\u005f\u0061-\u007e\u00ab\u00b0\u00bb\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u2013\u2014\u2019\u2026\u20ac]+$/;
 const INTERDITS_WINDOWS = /[<>:"|?*]/;
 // noms que Windows réserve à des périphériques, avec ou sans extension
 const PERIPHERIQUE = /^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3]|conin\$|conout\$)(\.|$)/i;
@@ -132,9 +150,25 @@ function cheminNet(x, win) {
   if (sansFin(p.resolve(x)) !== sansFin(x)) return null;
   for (const seg of segments) {
     if (!seg) continue; // la barre finale
-    if (!NOM_LISIBLE.test(seg) || INTERDITS_WINDOWS.test(seg) || PERIPHERIQUE.test(seg) || /[. ]$/.test(seg) || seg.startsWith(' ')) return null;
+    if (!NOM_LISIBLE.test(seg) || INTERDITS_WINDOWS.test(seg) || PERIPHERIQUE.test(seg) || /[. ]$/.test(seg) || seg.startsWith(' ') || seg.includes('  ')) return null;
   }
   return sansFin(x);
+}
+
+/**
+ * Une adresse de FICHIER dont la structure est saine : complète, déjà dans sa forme finale, sans
+ * barre à l'envers ni préfixe de périphérique, sans caractère de contrôle. Rien sur l'alphabet :
+ * un classeur porte le nom d'une personne (« Nguyễn », « Ștefan ») et ce nom n'est pas montré
+ * pour être accepté — on vérifie ensuite OÙ est le fichier, pas comment il s'appelle.
+ */
+function cheminEntier(x, win) {
+  if (typeof x !== 'string' || !x || x.length > 1024 || /[\u0000-\u001f\u007f]/.test(x)) return null;
+  const p = win ? path.win32 : path.posix;
+  if (win) {
+    if (x.includes('/')) return null;
+    if (!/^[A-Za-z]:\\/.test(x) && !/^\\\\[^\\?.][^\\]*\\[^\\]+\\/.test(x)) return null;
+  } else if (!x.startsWith('/')) return null;
+  return p.resolve(x) === x ? x : null;
 }
 
 /**
@@ -165,7 +199,7 @@ function creerPoste({ lire, ecrire, win }) {
           for (const u of Object.keys(c.usages).slice(0, 200)) if (typeof c.usages[u] === 'string' && c.usages[u]) une.usages.set(u, cle(c.usages[u]));
         }
         for (const x of Array.isArray(c.veille) ? c.veille : []) if (typeof x === 'string' && x) une.veille.add(cle(x));
-        etat.caisses.set(cle(racine), une);
+        etat.caisses.set(cleRacine(racine, win), une);
       }
       for (const x of Array.isArray(j && j.fichiers) ? j.fichiers : []) if (typeof x === 'string' && x) etat.fichiers.add(cle(x));
     } catch (e) { /* fichier absent ou abîmé : rien n'est accepté */ }
@@ -180,11 +214,15 @@ function creerPoste({ lire, ecrire, win }) {
   };
   /** Ce que ce PC a accepté pour la caisse dont les données sont à `racine`. */
   const pour = (racine) => {
-    const r = cle(racine);
+    const r = cleRacine(racine, win);
     const une = () => { charger(); if (!etat.caisses.has(r)) etat.caisses.set(r, { usages: new Map(), veille: new Set() }); return etat.caisses.get(r); };
     return {
       /** Ce PC suit-il `chemin` pour cet usage ? (l'adresse exacte, pas un dossier voisin ni un parent) */
       suit: (usage, chemin) => { const k = cle(chemin); return !!k && une().usages.get(String(usage)) === k; },
+      /** Le dossier accepté sur ce PC pour cet usage (sa clé), ou null. */
+      accepte: (usage) => une().usages.get(String(usage)) || null,
+      /** Les serveurs (ou disques) des dossiers acceptés sur ce PC pour cette caisse. */
+      serveurs: () => [...new Set([...une().usages.values(), ...une().veille].map(serveurDe).filter(Boolean))],
       retenir(usage, chemin) { const k = cle(chemin); if (!k) return; une().usages.set(String(usage), k); garder(); },
       oublier(usage) { if (une().usages.delete(String(usage))) garder(); },
       veilleSuit: (chemin) => { const k = cle(chemin); return !!k && une().veille.has(k); },
@@ -238,4 +276,58 @@ function ligneDeSuivi(msg, max) {
   return String(msg == null ? '' : msg).replace(/\r\n?|\n/g, ' ⏎ ').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max || 4000);
 }
 
-module.exports = { PDF, JUSTIFICATIFS, CHEMIN_MAX, DOSSIERS_MAX, nomPropre, nomAdmis, estDans, cleDossier, cheminNet, creerPoste, reglagesPropres, ligneDeSuivi };
+/**
+ * Faut-il joindre le jeton de Décompte DGEO à cette requête ? Oui si elle va à Décompte DGEO ou à
+ * sa passerelle (même poste ET même port), et qu'elle vient :
+ *  - de la page de Décompte DGEO : tout ce qu'elle demande ;
+ *  - de la page de la caisse : seulement l'image d'une page de dossier (GET /api/pages/<id>/<n>).
+ * Toute autre fenêtre, toute autre demande : pas de jeton — Décompte DGEO la refusera.
+ */
+function jetonPourDgeo(details, ctx) {
+  let u;
+  try { u = new URL(String(details && details.url)); } catch (e) { return false; }
+  const origines = ((ctx && ctx.dgeo) || []).map((x) => { try { return new URL(String(x)).origin; } catch (e) { return ''; } }).filter(Boolean);
+  if (u.protocol !== 'http:' || !origines.includes(u.origin)) return false;
+  const de = details.webContentsId;
+  if (de == null) return false;
+  if (ctx.vueDgeo != null && de === ctx.vueDgeo) return true;
+  if (ctx.vueCaisse != null && de === ctx.vueCaisse) return String(details.method || 'GET').toUpperCase() === 'GET' && /^\/api\/pages\/[A-Za-z0-9_-]{1,64}\/\d{1,5}$/.test(u.pathname) && !u.search;
+  return false;
+}
+
+/**
+ * La fiche d'un document en attente (caisse/reception/<id>/fiche.json), ramenée à sa forme avant
+ * d'être donnée à la page : les champs connus, chacun de son type, et rien d'autre. Ce fichier est
+ * dans les données partagées — n'importe qui peut y écrire n'importe quoi ; la page, elle, ne doit
+ * recevoir que ce qu'elle sait afficher. (La pièce qu'elle montre vient ensuite du journal, pas de
+ * cette copie : voir src/reception.js, auClair.)
+ */
+const ETATS_RECEPTION = ['trouvee', 'doublon', 'inconnue', 'code-illisible', 'sans-marque'];
+function ficheReception(brut) {
+  const o = brut && typeof brut === 'object' && !Array.isArray(brut) ? brut : {};
+  const texte = (v, max) => (typeof v === 'string' ? v : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '')).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max);
+  const entier = (v, min, max) => (Number.isInteger(v) && v >= min && v <= max ? v : null);
+  const m = o.marque && typeof o.marque === 'object' && !Array.isArray(o.marque) ? o.marque : null;
+  const annee = m ? entier(m.annee, 1990, 2100) : null;
+  const idPiece = m && typeof m.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(m.id) ? m.id : null;
+  const p = o.piece && typeof o.piece === 'object' && !Array.isArray(o.piece) ? o.piece : null;
+  const montant = p && typeof p.montant === 'number' && Number.isFinite(p.montant) ? p.montant : 0;
+  return {
+    etat: ETATS_RECEPTION.includes(o.etat) ? o.etat : 'sans-marque',
+    marque: annee && idPiece ? { annee, id: idPiece } : null,
+    source: texte(o.source, 200),
+    rang: entier(o.rang, 1, 100000) || 1,
+    surTotal: entier(o.surTotal, 1, 100000) || 1,
+    pages: entier(o.pages, 1, 100000) || 1,
+    registreAbsent: o.registreAbsent === true,
+    echec: texte(o.echec, 300),
+    recuLe: typeof o.recuLe === 'string' && /^\d{4}-\d{2}-\d{2}T[0-9:.]{5,12}Z?$/.test(o.recuLe) ? o.recuLe : '',
+    piece: p ? {
+      no: entier(p.no, 0, 100000000), date: typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date : '',
+      libelle: texte(p.libelle, 500), montant, compte: texte(p.compte, 40), type: texte(p.type, 60), objet: texte(p.objet, 60),
+      decompteAFaire: p.decompteAFaire === true, decompteGenre: p.decompteGenre === 'Camp' || p.decompteGenre === "Course d'école" ? p.decompteGenre : '',
+    } : null,
+  };
+}
+
+module.exports = { PDF, JUSTIFICATIFS, CHEMIN_MAX, DOSSIERS_MAX, nomPropre, nomAdmis, estDans, cleDossier, cleRacine, serveurDe, cheminNet, cheminEntier, creerPoste, reglagesPropres, ligneDeSuivi, ficheReception, ETATS_RECEPTION, jetonPourDgeo };
