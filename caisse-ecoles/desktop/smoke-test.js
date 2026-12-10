@@ -1645,8 +1645,13 @@ function verifierCopie() {
   {
     let brut = null;
     for (let i = 0; i < 20 && brut === null; i++) { try { brut = fs.readFileSync(journalReseau, 'utf8'); } catch (e) { await new Promise((r) => setTimeout(r, 250)); } }
-    const dehors = brut === null ? null : require('./journal-reseau.js').horsDuPoste(brut);
+    const vu = brut === null ? null : require('./journal-reseau.js').analyser(brut);
+    const dehors = vu ? vu.dehors : null;
     console.log('réseau :', dehors === null ? 'journal réseau illisible' : (dehors.length ? `tentatives hors du PC : ${dehors.join(', ')}` : 'rien hors du PC, aucune tentative'));
+    // Chromium peut demander au système s'il a une route IPv6 en « visant » une adresse témoin par
+    // une prise UDP, sans rien envoyer : rien ne part, mais on l'écrit ici plutôt que de le taire.
+    if (vu && vu.sondes.length) console.log(`réseau : route seulement interrogée, aucun octet envoyé (prise UDP sans échange) : ${vu.sondes.join(', ')}`);
+    if (vu && vu.details.length) console.log('réseau, détail :', JSON.stringify(vu.details));
     if (dehors === null) { console.log('ÉCHEC : le journal réseau de Chromium est illisible, rien ne prouve que l\'application reste sur le PC'); ok = false; }
     else if (dehors.length) { console.log('ÉCHEC : Compta Blonay a tenté de sortir du PC'); ok = false; }
     try { fs.unlinkSync(journalReseau); } catch (e) { /* déjà parti */ }

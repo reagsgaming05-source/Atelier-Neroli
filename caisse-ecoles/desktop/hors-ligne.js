@@ -36,6 +36,11 @@ const COMMUTATEURS = [
   ['disable-sync'],
   ['no-pings'],
   ['disable-features', 'OptimizationHints,MediaRouter,NetworkTimeServiceQuerying,InterestFeedContentSuggestions,AutofillServerCommunication,CertificateTransparencyComponentUpdater'],
+  // Avant de résoudre un nom, Chromium demande au système s'il a une route IPv6 en « visant » une
+  // adresse témoin de Google (2001:4860:4860::8888) par une prise UDP — sans rien envoyer, mais
+  // autant ne viser personne : on lui dit de tenir IPv6 pour joignable sans poser la question.
+  // (Le test de fumée écrit « route seulement interrogée » si cette sonde a quand même eu lieu.)
+  ['enable-features', 'EnableIPv6ReachabilityOverride'],
 ];
 
 // Domaine en .invalid : n'existe nulle part (RFC 2606).

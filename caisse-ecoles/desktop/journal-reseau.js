@@ -41,31 +41,73 @@ function sort(h) {
   return !LOCAUX.has(hoteSeul(x));
 }
 
+const inverse = (o) => { const m = new Map(); for (const k of Object.keys(o && typeof o === 'object' ? o : {})) m.set(o[k], k); return m; };
+
 /**
- * Les hôtes hors du poste que le journal mentionne, triés, sans doublon ; [] si rien n'est sorti
- * ni n'a tenté de sortir ; null si le journal est illisible (le test doit alors échouer : un
- * contrôle qui ne lit rien ne prouve rien).
+ * Le journal, source par source. Rend null s'il est illisible (le test doit alors échouer : un
+ * contrôle qui ne lit rien ne prouve rien), sinon :
+ *  - dehors : les hôtes hors du poste que quelque chose a cherché à joindre, triés, sans doublon ;
+ *  - sondes : les adresses qu'une prise UDP a seulement « visées » sans rien envoyer. Chromium
+ *    demande ainsi au système s'il a une route IPv6 (adresse témoin 2001:4860:4860::8888) : aucun
+ *    octet ne part, mais on le dit plutôt que de le taire ;
+ *  - details : pour chaque source en cause, son genre, ses événements et ce qui l'a déclenchée.
  */
-function horsDuPoste(texte) {
+function analyser(texte) {
   const j = lire(texte);
   if (!j || !Array.isArray(j.events)) return null;
-  const vus = new Set();
-  const noter = (h) => { if (sort(h)) vus.add(String(h).trim().toLowerCase()); };
-  const parcourir = (v, cle) => {
-    if (v == null) return;
-    if (typeof v === 'string') {
-      let m; let avecSchema = false;
-      AVEC_SCHEMA.lastIndex = 0;
-      while ((m = AVEC_SCHEMA.exec(v))) { avecSchema = true; noter(m[1]); }
-      // hôte nu : seulement dans les champs faits pour cela, et s'il en a la forme
-      if (!avecSchema && cle && CLES_HOTE.has(cle) && /^[a-z0-9.\-\[\]:~_]+$/i.test(v.trim()) && /[.:]/.test(v)) noter(v);
-      return;
-    }
-    if (Array.isArray(v)) { for (const x of v) parcourir(x, cle); return; }
-    if (typeof v === 'object') { for (const k of Object.keys(v)) parcourir(v[k], k); }
+  const evenements = inverse(j.constants && j.constants.logEventTypes);
+  const genres = inverse(j.constants && j.constants.logSourceType);
+  const sources = new Map();
+  let sansSource = 0;
+  const source = (e) => {
+    const id = e && e.source && e.source.id != null ? `s${e.source.id}` : `sans-source-${sansSource++}`;
+    if (!sources.has(id)) sources.set(id, { genre: (e && e.source && genres.get(e.source.type)) || '', evenements: new Set(), hotes: new Set(), origine: null, noms: new Set() });
+    return sources.get(id);
   };
-  for (const e of j.events) parcourir(e && e.params, '');
-  return [...vus].sort();
+  for (const e of j.events) {
+    const s = source(e);
+    if (e && e.type != null && evenements.has(e.type)) s.evenements.add(evenements.get(e.type));
+    const p = e && e.params;
+    if (p && p.source_dependency && p.source_dependency.id != null) s.origine = `s${p.source_dependency.id}`;
+    for (const k of ['host', 'url', 'qname', 'dns_query_name']) if (p && typeof p[k] === 'string') s.noms.add(p[k].slice(0, 120));
+    const noter = (h) => { if (sort(h)) s.hotes.add(String(h).trim().toLowerCase()); };
+    const parcourir = (v, cle) => {
+      if (v == null) return;
+      if (typeof v === 'string') {
+        let m; let avecSchema = false;
+        AVEC_SCHEMA.lastIndex = 0;
+        while ((m = AVEC_SCHEMA.exec(v))) { avecSchema = true; noter(m[1]); }
+        // hôte nu : seulement dans les champs faits pour cela, et s'il en a la forme
+        if (!avecSchema && cle && CLES_HOTE.has(cle) && /^[a-z0-9.\-\[\]:~_]+$/i.test(v.trim()) && /[.:]/.test(v)) noter(v);
+        return;
+      }
+      if (Array.isArray(v)) { for (const x of v) parcourir(x, cle); return; }
+      if (typeof v === 'object') { for (const k of Object.keys(v)) parcourir(v[k], k); }
+    };
+    parcourir(p, '');
+  }
+  const dehors = new Set(); const sondes = new Set(); const details = [];
+  const ECHANGE = ['UDP_BYTES_SENT', 'UDP_BYTES_RECEIVED', 'UDP_SEND_ERROR'];
+  for (const s of sources.values()) {
+    if (!s.hotes.size) continue;
+    // une prise UDP « connectée » qui n'a rien envoyé ni reçu : rien n'est parti sur le réseau
+    const sonde = s.genre === 'UDP_SOCKET' && !ECHANGE.some((n) => s.evenements.has(n));
+    for (const h of s.hotes) (sonde ? sondes : dehors).add(h);
+    const o = s.origine && sources.get(s.origine);
+    details.push({ hotes: [...s.hotes].sort(), genre: s.genre || '?', sonde, evenements: [...s.evenements].sort().slice(0, 12),
+      declenchePar: o ? { genre: o.genre || '?', noms: [...o.noms].slice(0, 4), evenements: [...o.evenements].sort().slice(0, 8) } : null });
+  }
+  for (const h of dehors) sondes.delete(h); // vu ailleurs que dans une sonde : c'est une sortie
+  return { dehors: [...dehors].sort(), sondes: [...sondes].sort(), details: details.slice(0, 20) };
 }
 
-module.exports = { lire, horsDuPoste, sort };
+/**
+ * Les hôtes hors du poste que le journal mentionne, triés, sans doublon ; [] si rien n'est sorti
+ * ni n'a tenté de sortir ; null si le journal est illisible.
+ */
+function horsDuPoste(texte) {
+  const a = analyser(texte);
+  return a ? a.dehors : null;
+}
+
+module.exports = { lire, analyser, horsDuPoste, sort };

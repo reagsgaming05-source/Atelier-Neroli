@@ -254,3 +254,32 @@ test('la page n\'a le droit de joindre que ce poste (politique de contenu), sans
   assert.deepStrictEqual(regles['form-action'], ["'none'"]);
   assert.deepStrictEqual(regles['base-uri'], ["'none'"]);
 });
+
+test('journal réseau : une prise UDP qui vise une adresse sans rien envoyer est dite, pas confondue avec une sortie', () => {
+  const constantes = { logEventTypes: { UDP_CONNECT: 1, UDP_BYTES_SENT: 2, SOCKET_ALIVE: 3, HOST_RESOLVER_MANAGER_REQUEST: 4, UDP_SEND_ERROR: 5 }, logSourceType: { UDP_SOCKET: 10, HOST_RESOLVER_IMPL_REQUEST: 11, URL_REQUEST: 12 } };
+  const journalAvec = (events) => JSON.stringify({ constants: constantes, events });
+  const sonde = [
+    { type: 4, source: { id: 7, type: 11 }, phase: 1, params: { host: 'http://127.0.0.1:5000' } },
+    { type: 3, source: { id: 8, type: 10 }, phase: 1, params: { source_dependency: { id: 7, type: 11 } } },
+    { type: 1, source: { id: 8, type: 10 }, phase: 1, params: { address: '[2001:4860:4860::8888]:443' } },
+    { type: 3, source: { id: 8, type: 10 }, phase: 2 },
+  ];
+  const a = J.analyser(journalAvec(sonde));
+  assert.deepStrictEqual(a.dehors, []);
+  assert.deepStrictEqual(a.sondes, ['[2001:4860:4860::8888]:443']);
+  assert.equal(a.details[0].sonde, true);
+  assert.deepStrictEqual(a.details[0].declenchePar.noms, ['http://127.0.0.1:5000'], 'on sait ce qui a déclenché la sonde');
+  assert.deepStrictEqual(J.horsDuPoste(journalAvec(sonde)), []);
+  // la même prise, si un seul octet part (ou tente de partir) : c'est une sortie
+  for (const type of [2, 5]) {
+    const envoi = sonde.concat([{ type, source: { id: 8, type: 10 }, phase: 0, params: { byte_count: 40 } }]);
+    assert.deepStrictEqual(J.analyser(journalAvec(envoi)).dehors, ['[2001:4860:4860::8888]:443']);
+    assert.deepStrictEqual(J.analyser(journalAvec(envoi)).sondes, []);
+  }
+  // une requête ordinaire vers la même adresse : une sortie, sonde ou pas
+  const requete = sonde.concat([{ type: 4, source: { id: 9, type: 12 }, phase: 1, params: { url: 'https://[2001:4860:4860::8888]:443/' } }]);
+  assert.deepStrictEqual(J.analyser(journalAvec(requete)).dehors, ['[2001:4860:4860::8888]:443']);
+  assert.deepStrictEqual(J.analyser(journalAvec(requete)).sondes, []);
+  // sans les constantes du journal, on ne sait pas de quelle prise il s'agit : compté comme une sortie
+  assert.deepStrictEqual(J.horsDuPoste(JSON.stringify({ events: sonde })), ['[2001:4860:4860::8888]:443']);
+});
